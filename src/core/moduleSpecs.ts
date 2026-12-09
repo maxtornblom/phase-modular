@@ -60,6 +60,11 @@ export const DRUM_STYLES = optsL(
   ['motorik', 'Motor'],
   ['synthpop', 'Pop'],
   ['italo', 'Italo'],
+  ['jungle', 'Jungle'],
+  ['ukg', 'UKG'],
+  ['ebm', 'EBM'],
+  ['bigbeat', 'BigBt'],
+  ['electronic', 'Elec'],
 );
 
 export const BASS_STYLES = optsL(
@@ -73,6 +78,8 @@ export const BASS_STYLES = optsL(
   ['octave', 'Octave'],
   ['eighths', '8ths'],
   ['arpbass', 'Arp'],
+  ['reese', 'Reese'],
+  ['stepbass', 'Step'],
 );
 
 export const SPECS: Record<ModuleType, ModuleSpec> = {
@@ -169,7 +176,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     patterned: true,
     ports: [clkIn, noteIn, cutMod, { id: 'pitch', label: 'PITCH', type: 'mod', dir: 'in' }, audioOut, noteOut],
     params: [
-      sel('mode', 'MODE', optsL(['melody', 'Melo'], ['arp', 'Arp'], ['stab', 'Stab'], ['riff', 'Riff']), 'melody'),
+      sel('mode', 'MODE', optsL(['melody', 'Melo'], ['arp', 'Arp'], ['stab', 'Stab'], ['riff', 'Riff'], ['cell', 'Cell']), 'melody'),
       sel('arpDir', 'ARP', optsL(['up', 'Up'], ['down', 'Down'], ['updown', 'Up/Dn'], ['random', 'Rand']), 'up'),
       sel('wave', 'OSC A', waves, 'saw'),
       sel('wave2', 'OSC B', optsL(['none', 'Off'], ['saw', 'Saw'], ['square', 'Sqr'], ['triangle', 'Tri'], ['sine', 'Sine']), 'square'),

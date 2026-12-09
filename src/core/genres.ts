@@ -146,6 +146,46 @@ export const GENRES: Genre[] = [
     density: [0.45, 0.65], bassWaves: ['square', 'triangle'], bassCutoff: [300, 1000], bassRes: [2, 8], bassDrive: [0.1, 0.4],
     leadWaves: ['square', 'triangle'], padMoves: ['sustain', 'pulse'], kickDecay: [0.2, 0.4], sweep: 0.2,
   },
+  {
+    id: 'dnb', label: 'Drum & Bass', bpm: [160, 175], swing: [0, 0.1], groove: [0.05, 0.2],
+    scales: ['minor', 'minorPent', 'dorian'], drumStyles: ['jungle', 'broken'], bassStyles: ['reese', 'rolling', 'sub'],
+    leadModes: ['stab', 'riff'], progressions: [[0], [0, 5], [0, 3, 0, 5]], barsPerChord: [2, 4],
+    parts: { lead: 0.6, pad: 0.5, sequencer: 0.3, lfo: 0.5 }, fx: { reverb: 0.6, delay: 0.5, compressor: 0.8, distortion: 0.3 },
+    density: [0.5, 0.75], bassWaves: ['saw', 'square'], bassCutoff: [300, 1000], bassRes: [2, 8], bassDrive: [0.2, 0.6],
+    leadWaves: ['saw', 'square'], padMoves: ['sustain', 'pulse'], kickDecay: [0.4, 0.7], sweep: 0.3,
+  },
+  {
+    id: 'ukg', label: 'UK Garage', bpm: [130, 136], swing: [0.1, 0.3], groove: [0.1, 0.3],
+    scales: ['minor', 'dorian', 'mixolydian'], drumStyles: ['ukg', 'house'], bassStyles: ['stepbass', 'sub', 'offbeat'],
+    leadModes: ['stab', 'melody'], progressions: [[0, 5, 3, 4], [0, 3, 6, 2], [1, 4, 0, 0]], barsPerChord: [1, 2],
+    parts: { lead: 0.8, pad: 0.9, sequencer: 0.3, lfo: 0.5 }, fx: { reverb: 0.8, delay: 0.7, compressor: 0.6, lowpass: 0.3 },
+    density: [0.4, 0.6], bassWaves: ['sine', 'triangle', 'square'], bassCutoff: [300, 900], bassRes: [0, 4], bassDrive: [0, 0.2],
+    leadWaves: ['triangle', 'square', 'sine'], padMoves: ['stab', 'sustain', 'swell'], kickDecay: [0.3, 0.5], sweep: 0.1,
+  },
+  {
+    id: 'ebm', label: 'EBM', bpm: [125, 145], swing: [0, 0.05], groove: [0, 0.1],
+    scales: ['phrygian', 'minor', 'locrian'], drumStyles: ['ebm', 'industrial', 'four'], bassStyles: ['eighths', 'octave', 'pulse'],
+    leadModes: ['stab', 'riff'], progressions: [[0], [0, 1], [0, 0, 1, 0]], barsPerChord: [2, 4],
+    parts: { lead: 0.7, pad: 0.3, sequencer: 0.6, lfo: 0.5 }, fx: { distortion: 0.7, reverb: 0.6, compressor: 0.9, bitcrusher: 0.3 },
+    density: [0.6, 0.85], bassWaves: ['square', 'saw'], bassCutoff: [300, 1200], bassRes: [2, 8], bassDrive: [0.3, 0.8],
+    leadWaves: ['square', 'saw'], padMoves: ['pulse', 'sustain'], kickDecay: [0.4, 0.8], sweep: 0.1,
+  },
+  {
+    id: 'bigbeat', label: 'Big Beat', bpm: [110, 130], swing: [0.05, 0.2], groove: [0.1, 0.25],
+    scales: ['minor', 'blues', 'minorPent', 'dorian'], drumStyles: ['bigbeat', 'broken', 'electro'], bassStyles: ['rolling', 'arpbass', 'offbeat'],
+    leadModes: ['riff', 'stab', 'arp'], progressions: [[0, 0, 5, 6], [0, 3], [0, 5, 0, 3]], barsPerChord: [1, 2],
+    parts: { lead: 0.9, pad: 0.6, sequencer: 0.5, lfo: 0.4 }, fx: { distortion: 0.5, compressor: 0.7, delay: 0.6, reverb: 0.5 },
+    density: [0.55, 0.75], bassWaves: ['saw', 'square'], bassCutoff: [400, 1400], bassRes: [2, 8], bassDrive: [0.2, 0.6],
+    leadWaves: ['saw', 'square', 'triangle'], padMoves: ['stab', 'pulse'], kickDecay: [0.4, 0.6], sweep: 0.1,
+  },
+  {
+    id: 'krautrock', label: 'Krautrock', bpm: [112, 126], swing: [0, 0.02], groove: [0, 0.05],
+    scales: ['minor', 'phrygian', 'dorian'], drumStyles: ['electronic', 'motorik'], bassStyles: ['eighths', 'pulse', 'octave'],
+    leadModes: ['cell', 'cell', 'arp', 'riff'], progressions: [[0], [0, 3], [0, 5, 3, 0], [0, 0, 3, 0]], barsPerChord: [2, 4],
+    parts: { lead: 1, pad: 0.8, sequencer: 0.7, lfo: 0.3, drums: 1 }, fx: { delay: 0.8, reverb: 0.3, compressor: 0.5 },
+    density: [0.6, 0.85], bassWaves: ['sine', 'square', 'triangle'], bassCutoff: [800, 3000], bassRes: [0, 2], bassDrive: [0, 0.05],
+    leadWaves: ['square', 'triangle', 'sine'], padMoves: ['pulse', 'sustain'], kickDecay: [0.2, 0.35], sweep: 0.1,
+  },
 ];
 
 export function getGenre(id: string): Genre {

@@ -124,6 +124,58 @@ export function generateDrums(rng: Rng, style: string): DrumPattern {
       sixteenths('chh', 0.55, 0.2);
       [13, 14, 15].forEach((s) => set('perc', s, rng.range(0.35, 0.6), 0.5 + (s - 13) * 0.15));
       break;
+    case 'jungle':
+      // broken amen-style: displaced kick, ghost snares, busy 16th hats
+      set('kick', 0, 1, 1);
+      set('kick', rng.pick([10, 11]), rng.range(0.8, 1), 0.9);
+      if (rng.chance(0.5)) set('kick', rng.pick([6, 7]), rng.range(0.5, 0.75), 0.75);
+      backbeat('snare', 1);
+      sprinkle('snare', 3, 0.2, 0.55, [4, 12]);
+      sixteenths('chh', 0.6, 0.25);
+      sprinkle('ohh', 2, 0.4, 0.75);
+      sprinkle('perc', 3, 0.35, 0.8, [0, 8]);
+      break;
+    case 'ukg':
+      // 2-step garage: displaced kick, snap clap, syncopated hats
+      set('kick', 0, 1, 1);
+      set('kick', 10, rng.range(0.85, 1), 0.9);
+      if (rng.chance(0.5)) set('kick', rng.pick([3, 6]), rng.range(0.4, 0.7), 0.7);
+      backbeat('clap', 1);
+      if (rng.chance(0.4)) set('snare', rng.pick([9, 13]), rng.range(0.4, 0.7), 0.7);
+      offHats('ohh', rng.range(0.7, 1));
+      for (let s = 0; s < len; s += 2) set('chh', s, rng.range(0.5, 0.9), 0.65);
+      sprinkle('chh', 3, 0.25, 0.55);
+      sprinkle('perc', 2, 0.4, 0.75, [0, 10]);
+      break;
+    case 'ebm':
+      // marching EBM: kick on 1 and 3 with pickups, hard snare
+      set('kick', 0, 1, 1);
+      set('kick', 8, 1, 0.95);
+      set('kick', rng.pick([2, 3]), rng.range(0.6, 0.85), 0.75);
+      set('kick', rng.pick([10, 11]), rng.range(0.6, 0.85), 0.75);
+      backbeat('snare', 1);
+      if (rng.chance(0.5)) backbeat('clap', rng.range(0.5, 0.8));
+      for (let s = 0; s < len; s += 2) set('chh', s, rng.range(0.75, 1), 0.7);
+      sprinkle('perc', 4, 0.4, 0.9, [0, 4, 8, 12]);
+      break;
+    case 'bigbeat':
+      // funky breakbeat: syncopated kick, snare on 2 and 4, busy hats
+      set('kick', 0, 1, 1);
+      set('kick', rng.pick([6, 7]), rng.range(0.8, 1), 0.9);
+      set('kick', 10, rng.range(0.7, 0.95), 0.85);
+      if (rng.chance(0.4)) set('kick', 3, rng.range(0.4, 0.65), 0.7);
+      backbeat('snare', 1);
+      sprinkle('snare', 2, 0.25, 0.55, [4, 12]);
+      for (let s = 0; s < len; s++) set('chh', s, s % 2 === 0 ? rng.range(0.75, 1) : rng.range(0.3, 0.6), s % 4 === 0 ? 0.6 : 0.75);
+      if (rng.chance(0.6)) offHats('ohh', rng.range(0.6, 0.9));
+      sprinkle('perc', 3, 0.4, 0.85, [0, 4, 8, 12]);
+      break;
+    case 'electronic':
+      // robotic drum machine: perfect four-on-floor, hard clap backbeat, steady 16th hats — no variation
+      four();
+      backbeat('clap', 1);
+      for (let s = 0; s < len; s++) set('chh', s, 1, s % 4 === 0 ? 0.45 : s % 2 === 0 ? 0.75 : 0.6);
+      break;
     case 'sparse':
       set('kick', 0, rng.range(0.6, 1), 0.8);
       set('kick', rng.pick([10, 11]), rng.range(0.2, 0.45), 0.6);

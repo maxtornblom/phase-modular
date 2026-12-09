@@ -67,6 +67,19 @@ export function generateBass(rng: Rng, style: string): NotePattern {
       for (let i = 0; i < n; i++) put(steps, rng.pick([2, 3, 6, 7, 9, 10, 11, 14, 15]), { w: rng.range(0.6, 1), deg: rng.pick([0, 0, -3, 2]), len: rng.pick([1, 2]) });
       break;
     }
+    case 'reese':
+      // long sustained root notes with slow movement — DnB reese bass pattern
+      put(steps, 0, { len: rng.pick([6, 8]), w: 1, deg: 0 });
+      put(steps, rng.pick([8, 9]), { len: rng.pick([4, 6]), w: 0.9, deg: rng.pick([0, 0, -3]) });
+      if (rng.chance(0.5)) put(steps, 14, { w: 0.6, deg: rng.pick([-1, 2, -3]) });
+      break;
+    case 'stepbass': {
+      // syncopated 16ths skipping the grid — UK Garage feel
+      const slots = [0, 2, 3, 6, 8, 10, 11, 14];
+      for (const s of slots) if (rng.chance(0.65)) put(steps, s, { w: s % 4 === 0 ? 1 : rng.range(0.5, 0.9), deg: rng.pick([0, 0, 4, 7]), len: rng.pick([1, 1, 2]) });
+      put(steps, 0, { w: 1, deg: 0, len: 1 });
+      break;
+    }
     case 'offbeat':
     default:
       for (const s of [2, 6, 10, 14]) put(steps, s, { w: 1, deg: rng.chance(0.8) ? 0 : rng.pick([2, 4, 7]), len: rng.pick([1, 2]), acc: s === 6 || s === 14 });
@@ -83,6 +96,21 @@ export function generateLead(rng: Rng, mode: string): NotePattern {
     case 'arp':
       for (let s = 0; s < len; s++) put(steps, s, { w: s % 2 === 0 ? 1 : rng.range(0.45, 0.95), acc: s % 4 === 0 });
       break;
+    case 'cell': {
+      // short repeating cell of chord tones — all notes fire, non-power-of-2 length phases against the bar
+      const cellLen = rng.pick([3, 4, 4, 5, 6]);
+      const tones = [0, 0, 0, 2, 4, 4, 4, 7];
+      const cell = Array.from({ length: cellLen }, () => ({
+        deg: rng.pick(tones),
+        oct: rng.chance(0.2) ? 1 : 0,
+      }));
+      cell[0].oct = 0; // first note of cell always anchors to lower octave
+      for (let s = 0; s < len; s++) {
+        const c = cell[s % cellLen];
+        put(steps, s, { w: 1, deg: c.deg, oct: c.oct, acc: s % 4 === 0, len: rng.chance(0.1) ? 2 : 1 });
+      }
+      break;
+    }
     case 'stab': {
       const spots = rng.pick([[2, 6, 10, 14], [3, 6, 11, 14], [2, 7, 10], [0, 3, 6, 10, 13]]);
       for (const s of spots) put(steps, s, { w: rng.range(0.7, 1), len: rng.pick([1, 1, 2]), acc: rng.chance(0.4) });

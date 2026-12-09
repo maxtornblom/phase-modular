@@ -1,11 +1,58 @@
 import { useEffect, useRef, useState } from 'react';
 import { GENRES } from '../core/genres';
+import { SPECS } from '../core/moduleSpecs';
 import { parsePatch, serializePatch } from '../core/patch';
 import { NOTE_NAMES, SCALES, degreeLabel } from '../core/theory';
-import { loadPatch, newPatch, randomizeAll, regenerateHarmony, setGlobal, toggleHarmonyLock } from '../state/actions';
+import type { ModuleType } from '../core/types';
+import { addPart, loadPatch, newPatch, randomizeAll, regenerateHarmony, setGlobal, toggleHarmonyLock } from '../state/actions';
 import { engine } from '../state/engine';
 import { openTextFile, saveFile } from '../state/files';
 import { store, usePatch } from '../state/store';
+
+const ADDABLE: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo'];
+
+function AddPartButton() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const modules = usePatch((p) => p.modules);
+  const present = new Set(modules.map((m) => m.type));
+  const missing = ADDABLE.filter((t) => !present.has(t));
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
+
+  if (missing.length === 0) return null;
+
+  return (
+    <div className="add-part-wrap" ref={ref}>
+      <button className="add-part-btn" onClick={() => setOpen((x) => !x)} title="Add a part to the current patch">
+        + ADD
+      </button>
+      {open && (
+        <div className="add-part-pop">
+          {missing.map((t) => (
+            <button
+              key={t}
+              onClick={() => {
+                addPart(t);
+                setOpen(false);
+              }}
+            >
+              <i style={{ background: SPECS[t].color }} />
+              {SPECS[t].label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 import { onFrame } from './activity';
 import { Icon } from './Icon';
 
@@ -99,6 +146,10 @@ export function TopBar({ transport }: { transport: ReturnType<typeof useTranspor
   return (
     <div className="topbar">
       <div className="brand">
+        <svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true" className="brand-icon">
+          <path d="M 4,32 C 9,32 13,20 18,20 C 23,20 27,32 32,32 C 37,32 41,44 46,44 C 51,44 55,32 60,32" fill="none" stroke="#ff9f43" strokeWidth="4" strokeLinecap="round" className="brand-wave-o" />
+          <path d="M 4,20 C 9,20 13,32 18,32 C 23,32 27,44 32,44 C 37,44 41,32 46,32 C 51,32 55,20 60,20" fill="none" stroke="#4cc9f0" strokeWidth="4" strokeLinecap="round" className="brand-wave-c" />
+        </svg>
         PHASE<span>modular</span>
       </div>
       <button className={`play${transport.playing ? ' on' : ''}`} onClick={transport.toggle} title="Play / Stop (Space)">
@@ -158,6 +209,7 @@ export function TopBar({ transport }: { transport: ReturnType<typeof useTranspor
         <button className="randomize" onClick={() => randomizeAll()} title="Generate a new machine. Locked modules are kept. (R)">
           <Icon name="dice" size={15} /> RANDOMIZE
         </button>
+        <AddPartButton />
       </div>
       <div className="spacer" />
       {msg && <div className="toast">{msg}</div>}
