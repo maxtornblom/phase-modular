@@ -1,0 +1,95 @@
+// Patch construction, ids, validation and (de)serialization.
+import { SPECS, defaultParams } from './moduleSpecs';
+import type { Cable, ModuleState, ModuleType, Patch } from './types';
+
+let counter = 0;
+export function newId(prefix: string): string {
+  counter = (counter + 1) % 1e6;
+  return `${prefix}-${Date.now().toString(36).slice(-4)}${Math.floor(Math.random() * 1e6).toString(36)}${counter.toString(36)}`;
+}
+
+export function createModule(type: ModuleType, x: number, y: number): ModuleState {
+  return { id: newId(type), type, x, y, params: defaultParams(type), locked: false };
+}
+
+export function createEmptyPatch(): Patch {
+  return {
+    version: 1,
+    bpm: 128,
+    swing: 0.1,
+    groove: 0.15,
+    key: 9,
+    scale: 'minor',
+    genre: 'minimal',
+    harmony: { progression: [0, 0, 5, 3], barsPerChord: 2, locked: false },
+    master: { volume: 0.8, lowcut: 25, highcut: 18000, drive: 0.1, glue: 0.4 },
+    modules: [createModule('output', 1420, 300)],
+    cables: [],
+    view: { x: 40, y: 20, zoom: 0.8 },
+  };
+}
+
+export function cableKey(c: Cable): string {
+  return `${c.from.module}:${c.from.port}>${c.to.module}:${c.to.port}`;
+}
+
+/** Rough panel height, mirrors the CSS layout of ModulePanel. */
+export function estimateHeight(type: ModuleType): number {
+  const spec = SPECS[type];
+  const cols = Math.max(1, Math.floor((spec.width - 36) / 54));
+  const rows = Math.ceil(spec.params.length / cols);
+  const extra = type === 'drums' ? 92 : spec.patterned ? 44 : type === 'pad' ? 28 : 0;
+  return 40 + extra + rows * 66 + 12;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+
+/** Validate and normalize a loaded patch. Throws on structurally invalid data. */
+export function parsePatch(json: string): Patch {
+  const raw = JSON.parse(json) as unknown;
+  if (!isObj(raw) || raw.version !== 1 || !Array.isArray(raw.modules) || !Array.isArray(raw.cables)) {
+    throw new Error('Not a PHASE patch file');
+  }
+  const base = createEmptyPatch();
+  const modules: ModuleState[] = [];
+  for (const m of raw.modules as unknown[]) {
+    if (!isObj(m) || typeof m.id !== 'string' || !(String(m.type) in SPECS)) continue;
+    const type = m.type as ModuleType;
+    modules.push({
+      id: m.id,
+      type,
+      x: Number(m.x) || 0,
+      y: Number(m.y) || 0,
+      params: { ...defaultParams(type), ...(isObj(m.params) ? (m.params as ModuleState['params']) : {}) },
+      pattern: isObj(m.pattern) ? (m.pattern as unknown as ModuleState['pattern']) : undefined,
+      locked: !!m.locked,
+    });
+  }
+  if (!modules.some((m) => m.type === 'output')) modules.push(base.modules[0]);
+  const ids = new Set(modules.map((m) => m.id));
+  const cables = (raw.cables as Cable[]).filter((c) => isObj(c) && ids.has(c.from?.module) && ids.has(c.to?.module));
+  const p = raw as Partial<Patch>;
+  return {
+    ...base,
+    bpm: clampNum(p.bpm, 80, 180, base.bpm),
+    swing: clampNum(p.swing, 0, 1, base.swing),
+    groove: clampNum(p.groove, 0, 1, base.groove),
+    key: clampNum(p.key, 0, 11, base.key),
+    scale: typeof p.scale === 'string' ? p.scale : base.scale,
+    genre: typeof p.genre === 'string' ? p.genre : base.genre,
+    harmony: isObj(p.harmony) && Array.isArray(p.harmony.progression) && p.harmony.progression.length ? { ...base.harmony, ...p.harmony } : base.harmony,
+    master: { ...base.master, ...(isObj(p.master) ? p.master : {}) },
+    view: { ...base.view, ...(isObj(p.view) ? p.view : {}) },
+    modules,
+    cables,
+  };
+}
+
+function clampNum(v: unknown, lo: number, hi: number, def: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
+}
+
+export function serializePatch(p: Patch): string {
+  return JSON.stringify(p, null, 1);
+}

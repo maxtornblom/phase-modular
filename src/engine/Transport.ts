@@ -1,0 +1,80 @@
+// Lookahead step scheduler. It is pumped by an AudioWorklet heartbeat (audio thread), never by setInterval,
+// and schedules each 16th-note step at an exact AudioContext time slightly ahead of playback.
+
+/** Base scheduling horizon. Grows adaptively (up to MAX_LOOKAHEAD) after a main-thread stall. */
+export const LOOKAHEAD = 0.25;
+export const MAX_LOOKAHEAD = 0.5;
+
+export interface TransportHost {
+  ctx: BaseAudioContext;
+  bpm(): number;
+  swing(): number;
+  onStep(globalStep: number, time: number, dur: number): void;
+}
+
+export class Transport {
+  playing = false;
+  globalStep = 0;
+  nextTime = 0;
+  startTime = 0;
+  /** steps that had to be dropped because the main thread stalled */
+  lateSteps = 0;
+  /** rolling average of scheduler callback time (ms) */
+  loadMs = 0;
+  /** current scheduling horizon in seconds */
+  lookahead = LOOKAHEAD;
+  private lastPump = 0;
+
+  constructor(private host: TransportHost) {}
+
+  stepDur(): number {
+    return 60 / this.host.bpm() / 4;
+  }
+
+  start(at: number) {
+    this.lastPump = 0;
+    this.playing = true;
+    this.globalStep = 0;
+    this.startTime = at;
+    this.nextTime = at;
+  }
+
+  stop() {
+    this.playing = false;
+  }
+
+  /** Time of the next bar line that has not yet been scheduled. */
+  nextBarTime(): number {
+    const rem = (16 - (this.globalStep % 16)) % 16;
+    return this.nextTime + rem * this.stepDur();
+  }
+
+  pump() {
+    if (!this.playing) return;
+    const t0 = performance.now();
+    const now = this.host.ctx.currentTime;
+    // Adaptive safety margin: a long gap between heartbeats means the UI thread stalled; widen the
+    // horizon so a repeat stall cannot starve the audio, then relax slowly back to the base value.
+    if (this.lastPump) {
+      const gap = (t0 - this.lastPump) / 1000;
+      if (gap > this.lookahead * 0.5) this.lookahead = Math.min(MAX_LOOKAHEAD, Math.max(this.lookahead, gap * 1.6));
+      else this.lookahead = Math.max(LOOKAHEAD, this.lookahead - 0.0005);
+    }
+    this.lastPump = t0;
+    // Recover from a stall: skip steps that are already in the past instead of bursting them.
+    while (this.nextTime < now - 0.02) {
+      this.nextTime += this.stepDur();
+      this.globalStep++;
+      this.lateSteps++;
+    }
+    const horizon = now + this.lookahead;
+    while (this.nextTime < horizon) {
+      const dur = this.stepDur();
+      const swing = this.globalStep % 2 === 1 ? this.host.swing() * 0.42 * dur : 0;
+      this.host.onStep(this.globalStep, this.nextTime + swing, dur);
+      this.nextTime += dur;
+      this.globalStep++;
+    }
+    this.loadMs = this.loadMs * 0.95 + (performance.now() - t0) * 0.05;
+  }
+}

@@ -1,0 +1,153 @@
+// Genre presets: each one biases tempo, rhythm, sound selection and density.
+import type { ModuleType } from './types';
+
+type Range = [number, number];
+
+export interface Genre {
+  id: string;
+  label: string;
+  bpm: Range;
+  swing: Range;
+  groove: Range;
+  scales: string[];
+  drumStyles: string[];
+  bassStyles: string[];
+  leadModes: string[];
+  progressions: number[][];
+  barsPerChord: number[];
+  /** probability that each part is included */
+  parts: Partial<Record<ModuleType, number>>;
+  /** probability that each effect is used somewhere */
+  fx: Partial<Record<ModuleType, number>>;
+  density: Range;
+  bassWaves: string[];
+  bassCutoff: Range;
+  bassRes: Range;
+  bassDrive: Range;
+  leadWaves: string[];
+  padMoves: string[];
+  kickDecay: Range;
+  /** use resonant LFO sweeps on the bass (acid) */
+  sweep: number;
+}
+
+const minorish = ['minor', 'dorian', 'phrygian', 'minorPent'];
+
+export const GENRES: Genre[] = [
+  {
+    id: 'minimal', label: 'Minimal Techno', bpm: [124, 130], swing: [0.05, 0.25], groove: [0.1, 0.3],
+    scales: ['minor', 'dorian', 'minorPent'], drumStyles: ['minimal', 'four', 'rolling'], bassStyles: ['minimal', 'offbeat', 'sub'],
+    leadModes: ['stab', 'riff'], progressions: [[0], [0, 0, 3, 0], [0, 6]], barsPerChord: [2, 4],
+    parts: { lead: 0.6, pad: 0.25, sequencer: 0.4, lfo: 0.7 }, fx: { delay: 0.8, reverb: 0.6, lowpass: 0.3, compressor: 0.5, highpass: 0.2 },
+    density: [0.35, 0.55], bassWaves: ['sine', 'triangle', 'square'], bassCutoff: [250, 900], bassRes: [1, 6], bassDrive: [0, 0.3],
+    leadWaves: ['square', 'triangle', 'sine'], padMoves: ['sustain', 'pulse'], kickDecay: [0.3, 0.5], sweep: 0.2,
+  },
+  {
+    id: 'detroit', label: 'Detroit Techno', bpm: [126, 134], swing: [0.05, 0.2], groove: [0.1, 0.25],
+    scales: ['minor', 'dorian'], drumStyles: ['four', 'broken', 'rolling'], bassStyles: ['offbeat', 'house', 'rolling'],
+    leadModes: ['stab', 'melody', 'arp'], progressions: [[0, 5, 3, 4], [0, 3, 0, 4], [0, 6, 5, 6], [1, 4, 0, 0]], barsPerChord: [1, 2],
+    parts: { lead: 0.95, pad: 0.85, sequencer: 0.3, lfo: 0.5 }, fx: { reverb: 0.8, delay: 0.7, compressor: 0.5, distortion: 0.2 },
+    density: [0.5, 0.7], bassWaves: ['saw', 'square'], bassCutoff: [400, 1400], bassRes: [2, 8], bassDrive: [0.1, 0.4],
+    leadWaves: ['saw', 'square'], padMoves: ['sustain', 'stab', 'swell'], kickDecay: [0.35, 0.6], sweep: 0.2,
+  },
+  {
+    id: 'melodic', label: 'Melodic Techno', bpm: [120, 126], swing: [0, 0.1], groove: [0.05, 0.2],
+    scales: ['minor', 'harmonicMinor', 'phrygian'], drumStyles: ['four', 'rolling'], bassStyles: ['rolling', 'pulse', 'offbeat'],
+    leadModes: ['arp', 'melody', 'riff'], progressions: [[0, 5, 2, 6], [0, 3, 5, 4], [0, 5, 3, 6], [5, 6, 0, 0]], barsPerChord: [2, 4],
+    parts: { lead: 1, pad: 0.9, sequencer: 0.5, lfo: 0.8 }, fx: { reverb: 1, delay: 0.9, compressor: 0.4, lowpass: 0.2 },
+    density: [0.5, 0.75], bassWaves: ['saw', 'square'], bassCutoff: [300, 900], bassRes: [1, 5], bassDrive: [0.1, 0.3],
+    leadWaves: ['saw', 'square', 'triangle'], padMoves: ['swell', 'sustain', 'pulse'], kickDecay: [0.4, 0.6], sweep: 0.3,
+  },
+  {
+    id: 'industrial', label: 'Industrial Techno', bpm: [132, 145], swing: [0, 0.08], groove: [0.05, 0.2],
+    scales: ['phrygian', 'minor', 'minorPent'], drumStyles: ['industrial', 'rolling', 'four'], bassStyles: ['rolling', 'offbeat', 'pulse'],
+    leadModes: ['stab', 'riff'], progressions: [[0], [0, 1], [0, 0, 0, 1]], barsPerChord: [2, 4],
+    parts: { lead: 0.5, pad: 0.4, sequencer: 0.5, lfo: 0.6 }, fx: { distortion: 0.9, bitcrusher: 0.5, reverb: 0.7, compressor: 0.8, highpass: 0.3 },
+    density: [0.6, 0.85], bassWaves: ['saw', 'square'], bassCutoff: [300, 1200], bassRes: [2, 10], bassDrive: [0.5, 0.95],
+    leadWaves: ['saw', 'square'], padMoves: ['sustain', 'pulse'], kickDecay: [0.5, 1.0], sweep: 0.3,
+  },
+  {
+    id: 'acid', label: 'Acid Techno', bpm: [130, 140], swing: [0.05, 0.2], groove: [0.1, 0.25],
+    scales: ['minor', 'phrygian', 'dorian', 'minorPent'], drumStyles: ['four', 'rolling', 'industrial'], bassStyles: ['acid'],
+    leadModes: ['stab', 'riff'], progressions: [[0], [0, 0, 0, 5], [0, 3]], barsPerChord: [2, 4],
+    parts: { lead: 0.35, pad: 0.25, sequencer: 0.3, lfo: 1 }, fx: { delay: 0.8, distortion: 0.6, reverb: 0.5, compressor: 0.4 },
+    density: [0.55, 0.8], bassWaves: ['saw', 'square'], bassCutoff: [250, 700], bassRes: [12, 19], bassDrive: [0.3, 0.7],
+    leadWaves: ['square', 'saw'], padMoves: ['sustain'], kickDecay: [0.35, 0.6], sweep: 1,
+  },
+  {
+    id: 'deephouse', label: 'Deep House', bpm: [118, 124], swing: [0.2, 0.45], groove: [0.2, 0.4],
+    scales: ['dorian', 'minor', 'mixolydian'], drumStyles: ['house'], bassStyles: ['house', 'sub', 'offbeat'],
+    leadModes: ['stab', 'melody'], progressions: [[1, 4, 0, 0], [0, 3, 6, 2], [0, 5, 3, 4], [1, 0]], barsPerChord: [1, 2],
+    parts: { lead: 0.8, pad: 1, sequencer: 0.2, lfo: 0.5 }, fx: { reverb: 0.9, delay: 0.6, compressor: 0.6, lowpass: 0.3 },
+    density: [0.45, 0.65], bassWaves: ['sine', 'triangle', 'square'], bassCutoff: [300, 1000], bassRes: [0, 4], bassDrive: [0, 0.25],
+    leadWaves: ['triangle', 'square', 'sine'], padMoves: ['stab', 'sustain', 'swell'], kickDecay: [0.3, 0.45], sweep: 0.1,
+  },
+  {
+    id: 'proghouse', label: 'Progressive House', bpm: [122, 128], swing: [0.02, 0.12], groove: [0.05, 0.2],
+    scales: ['minor', 'dorian', 'major'], drumStyles: ['house', 'four', 'rolling'], bassStyles: ['rolling', 'pulse', 'offbeat'],
+    leadModes: ['arp', 'melody', 'riff'], progressions: [[0, 5, 2, 6], [0, 4, 5, 3], [5, 3, 0, 4]], barsPerChord: [2],
+    parts: { lead: 1, pad: 0.9, sequencer: 0.5, lfo: 0.8 }, fx: { reverb: 0.9, delay: 0.9, compressor: 0.5, highpass: 0.2 },
+    density: [0.5, 0.7], bassWaves: ['saw', 'square'], bassCutoff: [400, 1200], bassRes: [1, 6], bassDrive: [0.05, 0.3],
+    leadWaves: ['saw', 'square', 'triangle'], padMoves: ['swell', 'pulse', 'sustain'], kickDecay: [0.35, 0.5], sweep: 0.4,
+  },
+  {
+    id: 'trance', label: 'Trance', bpm: [136, 142], swing: [0, 0.04], groove: [0, 0.1],
+    scales: ['minor', 'harmonicMinor'], drumStyles: ['trance'], bassStyles: ['pulse', 'rolling'],
+    leadModes: ['arp', 'melody'], progressions: [[0, 5, 2, 6], [5, 6, 0, 0], [0, 3, 5, 4], [0, 5, 3, 4]], barsPerChord: [2],
+    parts: { lead: 1, pad: 1, sequencer: 0.6, lfo: 0.7 }, fx: { reverb: 1, delay: 1, compressor: 0.5 },
+    density: [0.65, 0.85], bassWaves: ['saw'], bassCutoff: [500, 1500], bassRes: [1, 5], bassDrive: [0.1, 0.3],
+    leadWaves: ['saw', 'square'], padMoves: ['sustain', 'pulse', 'swell'], kickDecay: [0.35, 0.55], sweep: 0.4,
+  },
+  {
+    id: 'ambient', label: 'Ambient', bpm: [80, 100], swing: [0, 0.2], groove: [0.2, 0.5],
+    scales: ['major', 'lydian', 'majorPent', 'dorian', ...minorish.slice(0, 1)], drumStyles: ['sparse'], bassStyles: ['sub', 'minimal'],
+    leadModes: ['melody', 'arp'], progressions: [[0, 5, 2, 3], [0, 3], [0, 4, 5, 3], [3, 0]], barsPerChord: [4, 8],
+    parts: { lead: 0.8, pad: 1, sequencer: 0.6, lfo: 0.9, drums: 0.5 }, fx: { reverb: 1, delay: 0.9, lowpass: 0.5 },
+    density: [0.25, 0.45], bassWaves: ['sine', 'triangle'], bassCutoff: [200, 600], bassRes: [0, 3], bassDrive: [0, 0.1],
+    leadWaves: ['triangle', 'sine', 'square'], padMoves: ['swell', 'sustain'], kickDecay: [0.5, 1.0], sweep: 0.2,
+  },
+  {
+    id: 'synthpop', label: 'Synth Pop', bpm: [110, 124], swing: [0, 0.05], groove: [0, 0.1],
+    scales: ['major', 'minor', 'dorian', 'mixolydian'], drumStyles: ['synthpop', 'motorik'], bassStyles: ['octave', 'eighths', 'arpbass'],
+    leadModes: ['melody', 'arp', 'riff'], progressions: [[0, 5, 3, 4], [0, 3, 4, 3], [5, 3, 0, 4], [0, 4, 5, 3]], barsPerChord: [1, 2],
+    parts: { lead: 1, pad: 0.8, sequencer: 0.5, lfo: 0.2 }, fx: { delay: 0.7, reverb: 0.7, compressor: 0.4 },
+    density: [0.55, 0.75], bassWaves: ['square', 'saw'], bassCutoff: [500, 1600], bassRes: [1, 6], bassDrive: [0, 0.15],
+    leadWaves: ['square', 'triangle', 'saw'], padMoves: ['stab', 'sustain', 'pulse'], kickDecay: [0.25, 0.45], sweep: 0,
+  },
+  {
+    id: 'electro', label: 'Electro', bpm: [120, 132], swing: [0.05, 0.2], groove: [0.05, 0.2],
+    scales: ['minor', 'phrygian', 'dorian', 'minorPent'], drumStyles: ['electro'], bassStyles: ['arpbass', 'eighths', 'octave'],
+    leadModes: ['stab', 'riff', 'arp'], progressions: [[0], [0, 0, 5, 6], [0, 3]], barsPerChord: [2, 4],
+    parts: { lead: 0.8, pad: 0.4, sequencer: 0.6, lfo: 0.3 }, fx: { delay: 0.6, reverb: 0.5, bitcrusher: 0.2, compressor: 0.5 },
+    density: [0.55, 0.75], bassWaves: ['square', 'saw'], bassCutoff: [400, 1200], bassRes: [3, 10], bassDrive: [0.1, 0.4],
+    leadWaves: ['square', 'saw'], padMoves: ['stab'], kickDecay: [0.5, 0.9], sweep: 0.1,
+  },
+  {
+    id: 'motorik', label: 'Motorik', bpm: [116, 130], swing: [0, 0.05], groove: [0.05, 0.15],
+    scales: ['major', 'mixolydian', 'dorian'], drumStyles: ['motorik'], bassStyles: ['eighths', 'octave'],
+    leadModes: ['arp', 'melody'], progressions: [[0], [0, 3], [0, 6, 3, 0]], barsPerChord: [4, 8],
+    parts: { lead: 0.9, pad: 0.7, sequencer: 0.7, lfo: 0.6 }, fx: { delay: 0.9, reverb: 0.8 },
+    density: [0.6, 0.8], bassWaves: ['saw', 'square'], bassCutoff: [500, 1500], bassRes: [2, 7], bassDrive: [0.05, 0.25],
+    leadWaves: ['saw', 'square', 'triangle'], padMoves: ['sustain', 'swell'], kickDecay: [0.3, 0.5], sweep: 0.3,
+  },
+  {
+    id: 'italo', label: 'Italo Disco', bpm: [116, 126], swing: [0, 0.05], groove: [0, 0.1],
+    scales: ['minor', 'harmonicMinor', 'dorian'], drumStyles: ['italo'], bassStyles: ['octave', 'arpbass'],
+    leadModes: ['melody', 'arp'], progressions: [[0, 5, 3, 4], [0, 6, 5, 6], [0, 3, 6, 2]], barsPerChord: [1, 2],
+    parts: { lead: 1, pad: 0.9, sequencer: 0.4, lfo: 0.2 }, fx: { reverb: 0.9, delay: 0.8, compressor: 0.4 },
+    density: [0.6, 0.8], bassWaves: ['saw', 'square'], bassCutoff: [600, 1800], bassRes: [2, 6], bassDrive: [0.05, 0.2],
+    leadWaves: ['saw', 'square'], padMoves: ['sustain', 'stab'], kickDecay: [0.3, 0.45], sweep: 0.1,
+  },
+  {
+    id: 'minimalwave', label: 'Minimal Wave', bpm: [100, 120], swing: [0, 0.08], groove: [0.05, 0.2],
+    scales: ['minor', 'phrygian', 'minorPent'], drumStyles: ['motorik', 'electro', 'synthpop'], bassStyles: ['eighths', 'octave', 'minimal'],
+    leadModes: ['riff', 'melody'], progressions: [[0, 5], [0, 6], [0, 3, 0, 6]], barsPerChord: [2, 4],
+    parts: { lead: 0.8, pad: 0.5, sequencer: 0.6, lfo: 0.4 }, fx: { reverb: 0.8, delay: 0.6, bitcrusher: 0.3, distortion: 0.2 },
+    density: [0.45, 0.65], bassWaves: ['square', 'triangle'], bassCutoff: [300, 1000], bassRes: [2, 8], bassDrive: [0.1, 0.4],
+    leadWaves: ['square', 'triangle'], padMoves: ['sustain', 'pulse'], kickDecay: [0.2, 0.4], sweep: 0.2,
+  },
+];
+
+export function getGenre(id: string): Genre {
+  return GENRES.find((g) => g.id === id) ?? GENRES[0];
+}

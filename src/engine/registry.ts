@@ -1,0 +1,42 @@
+import type { ModuleType } from '../core/types';
+import type { EngineEnv, EngineModule } from './modules/base';
+import { BassModule } from './modules/bass';
+import { ClockModule, LfoModule, OutputModule, SequencerModule } from './modules/control';
+import { DrumsModule } from './modules/drums';
+import { BitcrusherModule, CompressorModule, DelayModule, DistortionModule, FilterModule, ReverbModule } from './modules/effects';
+import { LeadModule } from './modules/lead';
+import { PadModule } from './modules/pad';
+
+export function createEngineModule(type: ModuleType, id: string, env: EngineEnv): EngineModule {
+  switch (type) {
+    case 'output':
+      return new OutputModule(id, env);
+    case 'clock':
+      return new ClockModule(id, env);
+    case 'drums':
+      return new DrumsModule(id, env);
+    case 'bass':
+      return new BassModule(id, env);
+    case 'lead':
+      return new LeadModule(id, env);
+    case 'pad':
+      return new PadModule(id, env);
+    case 'sequencer':
+      return new SequencerModule(id, env);
+    case 'lfo':
+      return new LfoModule(id, env);
+    case 'reverb':
+      return new ReverbModule(id, env);
+    case 'delay':
+      return new DelayModule(id, env);
+    case 'distortion':
+      return new DistortionModule(id, env);
+    case 'lowpass':
+    case 'highpass':
+      return new FilterModule(id, type, env);
+    case 'compressor':
+      return new CompressorModule(id, env);
+    case 'bitcrusher':
+      return new BitcrusherModule(id, env);
+  }
+}

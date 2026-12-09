@@ -1,0 +1,200 @@
+// All patch mutations. Pure functions of the current state; the engine follows via subscription.
+import { generateProgression } from '../core/generate/melodic';
+import { randomizeModule as randomizeOne, regeneratePattern } from '../core/generate/params';
+import { buildSetup, factoryPreset } from '../core/generate/setup';
+import { getGenre } from '../core/genres';
+import { SPECS, portDef } from '../core/moduleSpecs';
+import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
+import { Rng } from '../core/rng';
+import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, ViewState } from '../core/types';
+import { store } from './store';
+
+/** Params whose change requires a new pattern (structure changes). */
+const STRUCTURAL: Partial<Record<ModuleType, string[]>> = {
+  drums: ['style'],
+  bass: ['style'],
+  lead: ['mode'],
+  sequencer: ['length', 'mode', 'range'],
+};
+
+const mapModule = (id: string, fn: (m: ModuleState) => ModuleState) =>
+  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id ? fn(m) : m)) }));
+
+export function setGlobal(part: Partial<Pick<Patch, 'bpm' | 'swing' | 'groove' | 'key' | 'scale' | 'genre'>>) {
+  store.updatePatch((p) => ({ ...p, ...part }));
+}
+
+export function setMaster(part: Partial<MasterState>) {
+  store.updatePatch((p) => ({ ...p, master: { ...p.master, ...part } }));
+}
+
+export function setView(view: ViewState) {
+  store.updatePatch((p) => ({ ...p, view }));
+}
+
+export function select(id: string | null) {
+  store.set({ selected: id });
+}
+
+export function addModule(type: ModuleType, x: number, y: number): string {
+  const m = createModule(type, Math.round(x), Math.round(y));
+  const pattern = regeneratePattern(m, new Rng());
+  if (pattern) m.pattern = pattern;
+  store.updatePatch((p) => {
+    const cables = [...p.cables];
+    // convenience: clock new generators from an existing clock
+    const clock = p.modules.find((x) => x.type === 'clock');
+    if (clock && SPECS[type].ports.some((pt) => pt.id === 'clk' && pt.dir === 'in')) {
+      cables.push({ id: newId('c'), from: { module: clock.id, port: 'out' }, to: { module: m.id, port: 'clk' } });
+    }
+    return { ...p, modules: [...p.modules, m], cables };
+  });
+  store.set({ selected: m.id });
+  return m.id;
+}
+
+export function removeModule(id: string) {
+  store.updatePatch((p) => {
+    const m = p.modules.find((x) => x.id === id);
+    if (!m || m.type === 'output') return p;
+    return {
+      ...p,
+      modules: p.modules.filter((x) => x.id !== id),
+      cables: p.cables.filter((c) => c.from.module !== id && c.to.module !== id),
+    };
+  });
+  if (store.get().selected === id) store.set({ selected: null });
+}
+
+export function duplicateModule(id: string) {
+  const src = store.get().patch.modules.find((m) => m.id === id);
+  if (!src || src.type === 'output') return;
+  const copy: ModuleState = { ...src, id: newId(src.type), x: src.x + 40, y: src.y + 40, locked: false, params: { ...src.params } };
+  store.updatePatch((p) => ({ ...p, modules: [...p.modules, copy] }));
+  store.set({ selected: copy.id });
+}
+
+export function moveModule(id: string, x: number, y: number) {
+  mapModule(id, (m) => ({ ...m, x: Math.round(x), y: Math.round(y) }));
+}
+
+export function setParam(id: string, key: string, value: ParamValue) {
+  mapModule(id, (m) => {
+    const next = { ...m, params: { ...m.params, [key]: value } };
+    if (STRUCTURAL[m.type]?.includes(key)) next.pattern = regeneratePattern(next, new Rng());
+    return next;
+  });
+}
+
+export function toggleLock(id: string) {
+  mapModule(id, (m) => ({ ...m, locked: !m.locked }));
+}
+
+export function randomizeModule(id: string) {
+  const p = store.get().patch;
+  mapModule(id, (m) => randomizeOne(m, getGenre(p.genre), new Rng()));
+}
+
+export function newPattern(id: string) {
+  mapModule(id, (m) => (m.locked ? m : { ...m, pattern: regeneratePattern(m, new Rng()) }));
+}
+
+export function toggleDrumStep(id: string, lane: DrumLane, step: number) {
+  mapModule(id, (m) => {
+    if (m.pattern?.kind !== 'drums') return m;
+    const l = m.pattern.lanes[lane];
+    const on = l.w[step] > 0;
+    const w = [...l.w];
+    const v = [...l.v];
+    w[step] = on ? 0 : 1;
+    v[step] = on ? v[step] : 0.85;
+    return { ...m, pattern: { ...m.pattern, lanes: { ...m.pattern.lanes, [lane]: { w, v } } } };
+  });
+}
+
+export function toggleNoteStep(id: string, step: number) {
+  mapModule(id, (m) => {
+    if (m.pattern?.kind !== 'notes') return m;
+    const steps = m.pattern.steps.map((s, i) => (i === step ? { ...s, w: s.w > 0 ? 0 : 1 } : s));
+    return { ...m, pattern: { ...m.pattern, steps } };
+  });
+}
+
+/** Connect two ports; normalizes direction and validates signal types. Returns false if invalid. */
+export function connect(a: PortRef & { dir: 'in' | 'out' }, b: PortRef & { dir: 'in' | 'out' }): boolean {
+  if (a.dir === b.dir || a.module === b.module) return false;
+  const [from, to] = a.dir === 'out' ? [a, b] : [b, a];
+  const p = store.get().patch;
+  const fm = p.modules.find((m) => m.id === from.module);
+  const tm = p.modules.find((m) => m.id === to.module);
+  if (!fm || !tm) return false;
+  const fo = portDef(fm.type, from.port, 'out');
+  const ti = portDef(tm.type, to.port, 'in');
+  if (!fo || !ti || fo.type !== ti.type) return false;
+  const cable = { id: newId('c'), from: { module: from.module, port: from.port }, to: { module: to.module, port: to.port } };
+  if (p.cables.some((c) => cableKey(c) === cableKey(cable))) return false;
+  store.updatePatch((q) => ({ ...q, cables: [...q.cables, cable] }));
+  return true;
+}
+
+export function disconnect(cableId: string) {
+  store.updatePatch((p) => ({ ...p, cables: p.cables.filter((c) => c.id !== cableId) }));
+}
+
+export function requestFit() {
+  store.set({ fitTick: store.get().fitTick + 1 });
+}
+
+export function randomizeAll(genre?: string) {
+  const first = store.get().patch.modules.length <= 1;
+  store.updatePatch((p) => buildSetup(p, genre ?? p.genre, new Rng()));
+  if (first || genre) requestFit();
+}
+
+export function loadFactoryPreset(genre: string) {
+  const seeds: Record<string, number> = { minimal: 11, detroit: 23, melodic: 37, industrial: 41, acid: 53, deephouse: 67, proghouse: 71, trance: 83, ambient: 97, synthpop: 101, electro: 113, motorik: 127, italo: 131, minimalwave: 139 };
+  const base = createEmptyPatch();
+  store.set({ patch: { ...factoryPreset(base, genre, seeds[genre] ?? 1), view: store.get().patch.view }, selected: null });
+  requestFit();
+}
+
+export function regenerateHarmony() {
+  store.updatePatch((p) => {
+    if (p.harmony.locked) return p;
+    const g = getGenre(p.genre);
+    const rng = new Rng();
+    return { ...p, harmony: { ...p.harmony, progression: generateProgression(rng, g.progressions), barsPerChord: rng.pick(g.barsPerChord) } };
+  });
+}
+
+/** Step one chord of the progression up/down the scale (wraps within 0..6). */
+export function stepChord(index: number, delta: number) {
+  store.updatePatch((p) => {
+    if (p.harmony.locked) return p;
+    const progression = p.harmony.progression.map((d, i) => (i === index ? (((d + delta) % 7) + 7) % 7 : d));
+    return { ...p, harmony: { ...p.harmony, progression } };
+  });
+}
+
+/** Cycle how many bars each chord lasts: 1 → 2 → 4 → 8. */
+export function cycleBarsPerChord() {
+  const order = [1, 2, 4, 8];
+  store.updatePatch((p) => {
+    if (p.harmony.locked) return p;
+    const next = order[(order.indexOf(p.harmony.barsPerChord) + 1) % order.length];
+    return { ...p, harmony: { ...p.harmony, barsPerChord: next } };
+  });
+}
+
+export function toggleHarmonyLock() {
+  store.updatePatch((p) => ({ ...p, harmony: { ...p.harmony, locked: !p.harmony.locked } }));
+}
+
+export function loadPatch(p: Patch) {
+  store.set({ patch: p, selected: null });
+  requestFit();
+}
+
+export function newPatch() {
+  store.set({ patch: { ...createEmptyPatch(), view: store.get().patch.view }, selected: null });
+}
