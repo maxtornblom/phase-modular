@@ -195,6 +195,8 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('modRate', 'M.RATE', 0.1, 12, 4, { curve: 'exp', unit: 'Hz' }),
       knob('modDepth', 'M.DPTH', 0, 1, 0.1),
       sel('modDest', 'M.DEST', optsL(['cutoff', 'Cutoff'], ['pitch', 'Pitch']), 'cutoff'),
+      knob('fmAmt', 'FM', 0, 1, 0),
+      knob('fmRatio', 'FM.RT', 0.5, 8, 2),
       knob('level', 'LEVEL', 0, 1, 0.55),
     ],
     description: 'Melodies, riffs, stabs and arpeggios with dual oscillators and ADSR.',
@@ -354,10 +356,41 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [knob('bits', 'BITS', 1, 16, 8, { int: true }), knob('rate', 'DOWN', 1, 40, 4, { int: true }), mix(0.5)],
     description: 'Bit depth and sample-rate reduction (AudioWorklet).',
   },
+  chorus: {
+    type: 'chorus',
+    label: 'Chorus',
+    short: 'CHO',
+    category: 'effect',
+    color: '#8ecae6',
+    width: 190,
+    ports: [audioIn, audioOut],
+    params: [
+      knob('rate', 'RATE', 0.1, 5, 0.8, { curve: 'exp', unit: 'Hz' }),
+      knob('depth', 'DEPTH', 0, 1, 0.5),
+      mix(0.5),
+    ],
+    description: 'Stereo chorus with LFO-modulated delay lines.',
+  },
+  flanger: {
+    type: 'flanger',
+    label: 'Flanger',
+    short: 'FLG',
+    category: 'effect',
+    color: '#8ecae6',
+    width: 190,
+    ports: [audioIn, audioOut],
+    params: [
+      knob('rate', 'RATE', 0.05, 3, 0.3, { curve: 'exp', unit: 'Hz' }),
+      knob('depth', 'DEPTH', 0, 1, 0.5),
+      knob('feedback', 'FDBK', 0, 0.95, 0.6),
+      mix(0.5),
+    ],
+    description: 'Flanger with LFO-modulated comb filter and feedback.',
+  },
 };
 
 export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo'];
-export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher'];
+export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};

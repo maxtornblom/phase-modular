@@ -202,3 +202,86 @@ export class BitcrusherModule extends EngineModule {
     p.get('mix')!.setTargetAtTime(this.num('mix'), now, 0.02);
   }
 }
+
+export class ChorusModule extends WetDry {
+  private delayL: DelayNode;
+  private delayR: DelayNode;
+  private lfoL: OscillatorNode;
+  private lfoR: OscillatorNode;
+  private lfoGainL: GainNode;
+  private lfoGainR: GainNode;
+
+  constructor(id: string, env: EngineEnv) {
+    super(id, 'chorus', env);
+    const ctx = this.ctx;
+    this.delayL = ctx.createDelay(0.05);
+    this.delayR = ctx.createDelay(0.05);
+    this.delayL.delayTime.value = 0.008;
+    this.delayR.delayTime.value = 0.008;
+    this.lfoL = ctx.createOscillator();
+    this.lfoR = ctx.createOscillator();
+    this.lfoGainL = ctx.createGain();
+    this.lfoGainR = ctx.createGain();
+    this.lfoL.connect(this.lfoGainL).connect(this.delayL.delayTime);
+    this.lfoR.connect(this.lfoGainR).connect(this.delayR.delayTime);
+    const merger = ctx.createChannelMerger(2);
+    this.input.connect(this.delayL);
+    this.input.connect(this.delayR);
+    this.delayL.connect(merger, 0, 0);
+    this.delayR.connect(merger, 0, 1);
+    merger.connect(this.wet);
+    this.lfoL.start();
+    this.lfoR.start();
+  }
+
+  protected apply() {
+    const rate = this.num('rate');
+    glideTo(this.lfoL.frequency, rate, this.ctx);
+    glideTo(this.lfoR.frequency, rate * 0.98, this.ctx);
+    const depth = this.num('depth') * 0.006;
+    glideTo(this.lfoGainL.gain, depth, this.ctx);
+    glideTo(this.lfoGainR.gain, depth, this.ctx);
+    this.setMix(this.num('mix'));
+  }
+
+  dispose() {
+    super.dispose();
+    this.lfoL.stop();
+    this.lfoR.stop();
+  }
+}
+
+export class FlangerModule extends WetDry {
+  private delay: DelayNode;
+  private lfo: OscillatorNode;
+  private lfoGain: GainNode;
+  private fb: GainNode;
+
+  constructor(id: string, env: EngineEnv) {
+    super(id, 'flanger', env);
+    const ctx = this.ctx;
+    this.delay = ctx.createDelay(0.03);
+    this.delay.delayTime.value = 0.003;
+    this.lfo = ctx.createOscillator();
+    this.lfoGain = ctx.createGain();
+    this.fb = ctx.createGain();
+    this.lfo.connect(this.lfoGain).connect(this.delay.delayTime);
+    this.lfo.start();
+    this.input.connect(this.delay).connect(this.wet);
+    this.delay.connect(this.fb).connect(this.delay);
+  }
+
+  protected apply() {
+    glideTo(this.lfo.frequency, this.num('rate'), this.ctx);
+    const depth = this.num('depth') * 0.0025;
+    glideTo(this.lfoGain.gain, depth, this.ctx);
+    glideTo(this.fb.gain, this.num('feedback') * 0.9, this.ctx);
+    this.setMix(this.num('mix'));
+  }
+
+  dispose() {
+    super.dispose();
+    this.lfo.stop();
+    this.fb.disconnect();
+  }
+}

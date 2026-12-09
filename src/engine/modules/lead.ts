@@ -128,6 +128,7 @@ export class LeadModule extends EngineModule {
     const det = this.num('detune');
     const vca = ctx.createGain();
     const srcs: OscillatorNode[] = [];
+    const carriers: OscillatorNode[] = [];
     const mk = (type: string, cents: number, gain: number) => {
       const o = ctx.createOscillator();
       o.type = oscType(type);
@@ -138,10 +139,23 @@ export class LeadModule extends EngineModule {
       g.gain.value = gain;
       o.connect(g).connect(vca);
       srcs.push(o);
+      carriers.push(o);
     };
     const w2 = this.str('wave2');
     mk(this.str('wave'), -det / 2, w2 === 'none' ? 1 : 0.6);
     if (w2 !== 'none') mk(w2, det / 2, 0.5);
+    const fmAmt = this.num('fmAmt');
+    if (fmAmt > 0.001) {
+      const mod = ctx.createOscillator();
+      mod.type = 'sine';
+      mod.frequency.value = freq * this.num('fmRatio');
+      this.pitchBus.connect(mod.detune);
+      const fmGain = ctx.createGain();
+      fmGain.gain.value = fmAmt * freq * 3;
+      mod.connect(fmGain);
+      for (const carrier of carriers) fmGain.connect(carrier.frequency);
+      srcs.push(mod);
+    }
     vca.connect(this.filter);
     const end = adsr(vca.gain, t, ev.dur, this.num('attack'), this.num('decay'), this.num('sustain'), this.num('release'), ev.vel * 0.35);
     for (const o of srcs) {
