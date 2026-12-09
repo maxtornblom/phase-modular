@@ -1,6 +1,6 @@
 # PHASE modular
 
-![PHASE modular screenshot](docs/screenshot-arrange.png)
+![PHASE modular screenshot](docs/screenshot.png)
 
 Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time through the Web Audio API with no samples.
 
