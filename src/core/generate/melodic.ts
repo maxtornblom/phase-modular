@@ -80,6 +80,21 @@ export function generateBass(rng: Rng, style: string): NotePattern {
       put(steps, 0, { w: 1, deg: 0, len: 1 });
       break;
     }
+    case 'robot': {
+      // Kraftwerk-style sequenced bass: one fixed 8th-note figure with octave jumps, repeated exactly
+      const figure = rng.pick([
+        [[0, 0], [0, 1], [0, 0], [0, 1], [0, 0], [0, 1], [0, 0], [0, 1]],
+        [[0, 0], [0, 0], [0, 1], [0, 0], [4, 0], [0, 0], [0, 1], [-1, 0]],
+        [[0, 0], [0, 1], [4, 0], [0, 1], [0, 0], [0, 1], [5, 0], [4, 0]],
+        [[0, 0], [0, 0], [0, 1], [0, 1], [-3, 0], [-3, 0], [-3, 1], [-1, 0]],
+      ]);
+      const doubled = rng.chance(0.3);
+      figure.forEach(([deg, oct], i) => {
+        put(steps, i * 2, { w: 1, deg, oct, acc: i % 4 === 0 });
+        if (doubled) put(steps, i * 2 + 1, { w: 1, deg, oct });
+      });
+      break;
+    }
     case 'offbeat':
     default:
       for (const s of [2, 6, 10, 14]) put(steps, s, { w: 1, deg: rng.chance(0.8) ? 0 : rng.pick([2, 4, 7]), len: rng.pick([1, 2]), acc: s === 6 || s === 14 });
@@ -97,17 +112,15 @@ export function generateLead(rng: Rng, mode: string): NotePattern {
       for (let s = 0; s < len; s++) put(steps, s, { w: s % 2 === 0 ? 1 : rng.range(0.45, 0.95), acc: s % 4 === 0 });
       break;
     case 'cell': {
-      // short repeating cell of chord tones — all notes fire, non-power-of-2 length phases against the bar
-      const cellLen = rng.pick([3, 4, 4, 5, 6]);
-      const tones = [0, 0, 0, 2, 4, 4, 4, 7];
-      const cell = Array.from({ length: cellLen }, () => ({
-        deg: rng.pick(tones),
-        oct: rng.chance(0.2) ? 1 : 0,
-      }));
-      cell[0].oct = 0; // first note of cell always anchors to lower octave
-      for (let s = 0; s < len; s++) {
-        const c = cell[s % cellLen];
-        put(steps, s, { w: 1, deg: c.deg, oct: c.oct, acc: s % 4 === 0, len: rng.chance(0.1) ? 2 : 1 });
+      // Kraftwerk-style sequence: a fixed figure of chord tones locked to the bar, repeated exactly
+      const cellLen = rng.pick([4, 8, 8, 16]);
+      const grid = cellLen === 16 ? 1 : rng.pick([1, 2]);
+      const tones = [0, 0, 2, 4, 4, 7];
+      const cell = Array.from({ length: cellLen }, () => ({ deg: rng.pick(tones), oct: rng.chance(0.3) ? 1 : 0 }));
+      cell[0] = { deg: 0, oct: 0 };
+      for (let s = 0; s < len; s += grid) {
+        const c = cell[(s / grid) % cellLen];
+        put(steps, s, { w: 1, deg: c.deg, oct: c.oct, acc: s % 4 === 0, len: grid });
       }
       break;
     }

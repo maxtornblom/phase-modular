@@ -179,12 +179,12 @@ export const GENRES: Genre[] = [
     leadWaves: ['saw', 'square', 'triangle'], padMoves: ['stab', 'pulse'], kickDecay: [0.4, 0.6], sweep: 0.1,
   },
   {
-    id: 'krautrock', label: 'Krautrock', bpm: [112, 126], swing: [0, 0.02], groove: [0, 0.05],
-    scales: ['minor', 'phrygian', 'dorian'], drumStyles: ['electronic', 'motorik'], bassStyles: ['eighths', 'pulse', 'octave'],
-    leadModes: ['cell', 'cell', 'arp', 'riff'], progressions: [[0], [0, 3], [0, 5, 3, 0], [0, 0, 3, 0]], barsPerChord: [2, 4],
-    parts: { lead: 1, pad: 0.8, sequencer: 0.7, lfo: 0.3, drums: 1 }, fx: { flanger: 0.4, delay: 0.8, reverb: 0.3, compressor: 0.5 },
-    density: [0.6, 0.85], bassWaves: ['sine', 'square', 'triangle'], bassCutoff: [800, 3000], bassRes: [0, 2], bassDrive: [0, 0.05],
-    leadWaves: ['square', 'triangle', 'sine'], padMoves: ['pulse', 'sustain'], kickDecay: [0.2, 0.35], sweep: 0.1,
+    id: 'krautrock', label: 'Krautrock', bpm: [108, 128], swing: [0, 0], groove: [0, 0],
+    scales: ['minor', 'minor', 'dorian', 'major'], drumStyles: ['electronic'], bassStyles: ['robot', 'robot', 'octave', 'eighths'],
+    leadModes: ['cell', 'cell', 'melody', 'arp'], progressions: [[0], [0, 3], [0, 5, 3, 0], [0, 0, 3, 0], [0, 6]], barsPerChord: [2, 4],
+    parts: { lead: 1, pad: 0.7, sequencer: 0, lfo: 0.15, drums: 1 }, fx: { chorus: 0.4, delay: 0.6, reverb: 0.25, compressor: 0.5 },
+    density: [0.8, 0.9], bassWaves: ['saw', 'square'], bassCutoff: [700, 2000], bassRes: [1, 4], bassDrive: [0, 0.05],
+    leadWaves: ['square', 'square', 'saw', 'triangle'], padMoves: ['sustain', 'swell'], kickDecay: [0.15, 0.3], sweep: 0,
   },
 ];
 
