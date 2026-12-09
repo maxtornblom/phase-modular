@@ -36,11 +36,11 @@ Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, l
 
 - **Drums** — kick, snare, clap, hi-hats with per-step velocity and swing
 - **Bass** — oscillator + filter with styles: acid, rolling, sub, house, reese, stepbass, and more
-- **Lead** — melodic voice with modes: melody, arp, riff, cell (Kraftwerk-style repeating phrase)
+- **Lead** — melodic voice with modes: melody, arp, riff, cell (Kraftwerk-style repeating phrase), plus optional FM for bell and metallic tones
 - **Pad** — chord voice with sustain, pulse, or shimmer movement
 - **Sequencer** — step sequencer for melodic or rhythmic patterns
 - **LFO** — modulates filter cutoff, pitch, or volume on any target module
-- **Effects** — delay, reverb, compressor, distortion
+- **Effects** — delay, reverb, chorus, flanger, compressor, distortion, bitcrusher, lowpass and highpass filters
 
 ## Getting started
 

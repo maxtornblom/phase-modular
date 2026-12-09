@@ -126,11 +126,18 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), 
     if (fxOn('lowpass')) fx.push((filterForLfo = b.get('lowpass', COL.fx1)));
     else if (fxOn('highpass')) fx.push(b.get('highpass', COL.fx1));
     if (fxOn('bitcrusher') && !b.modules.some((m) => m.type === 'bitcrusher')) fx.push(b.get('bitcrusher', COL.fx1));
+    if (fxOn('flanger')) fx.push(b.get('flanger', COL.fx1));
+    else if (!src.pad && fxOn('chorus')) fx.push(b.get('chorus', COL.fx1));
     if (fxOn('delay')) fx.push(b.get('delay', COL.fx1));
     if (reverb) fx.push(reverb);
     b.chain(src.lead, fx, out);
   }
-  if (src.pad) b.chain(src.pad, reverb ? [reverb] : [], out);
+  if (src.pad) {
+    const fx: ModuleState[] = [];
+    if (fxOn('chorus')) fx.push(b.get('chorus', COL.fx1));
+    if (reverb) fx.push(reverb);
+    b.chain(src.pad, fx, out);
+  }
 
   // sequencer drives the lead or adds a percussion layer
   if (src.sequencer && !b.hasOut(src.sequencer, 'nout')) {

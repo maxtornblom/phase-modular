@@ -58,6 +58,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
         melody: [R(0.005, 0.05), R(0.2, 0.6), R(0.3, 0.6), R(0.2, 0.8)],
         arp: [0.002, R(0.08, 0.25), R(0.1, 0.3), R(0.08, 0.3)],
         riff: [0.003, R(0.1, 0.3), R(0.1, 0.4), R(0.1, 0.3)],
+        cell: [0.003, R(0.1, 0.25), R(0.2, 0.4), R(0.1, 0.25)],
       };
       const [a, d, s, rl] = env[mode];
       Object.assign(p, {
@@ -65,6 +66,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
         density: Math.min(1, dens() + (mode === 'arp' ? 0.25 : 0)), prob: R(0.1, 0.35), variation: R(0.1, 0.45), octave: mode === 'stab' ? 4 : rng.pick([4, 5]),
         detune: R(3, 20), attack: a, decay: d, sustain: s, release: rl, cutoff: R(900, 5000), res: R(0, 9), envAmt: R(0.2, 0.7),
         modRate: R(0.2, 6), modDepth: R(0, 0.3), modDest: rng.pick(['cutoff', 'cutoff', 'pitch']), level: R(0.38, 0.52),
+        fmAmt: rng.chance(0.25) ? R(0.1, 0.5) : 0, fmRatio: rng.pick([0.5, 1, 2, 3, 3.5, 4]),
       });
       break;
     }
@@ -90,6 +92,12 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       break;
     case 'delay':
       Object.assign(p, { time: rng.pick(['0.75', '0.5', '1', '1.5']), feedback: R(0.3, 0.6), tone: R(2000, 6000), pingpong: rng.chance(0.7), mix: R(0.15, 0.35) });
+      break;
+    case 'chorus':
+      Object.assign(p, { rate: R(0.3, 1.5), depth: R(0.3, 0.7), mix: R(0.3, 0.6) });
+      break;
+    case 'flanger':
+      Object.assign(p, { rate: R(0.08, 0.6), depth: R(0.4, 0.9), feedback: R(0.2, 0.7), mix: R(0.3, 0.6) });
       break;
     case 'distortion':
       Object.assign(p, { mode: rng.pick(['soft', 'hard', 'fold']), drive: R(0.2, 0.7), tone: R(2000, 8000), mix: R(0.3, 0.8), level: R(0.6, 0.75) });
