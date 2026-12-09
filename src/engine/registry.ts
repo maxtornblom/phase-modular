@@ -3,7 +3,7 @@ import type { EngineEnv, EngineModule } from './modules/base';
 import { BassModule } from './modules/bass';
 import { ClockModule, LfoModule, OutputModule, SequencerModule } from './modules/control';
 import { DrumsModule } from './modules/drums';
-import { BitcrusherModule, CompressorModule, DelayModule, DistortionModule, FilterModule, ReverbModule } from './modules/effects';
+import { BitcrusherModule, ChorusModule, CompressorModule, DelayModule, DistortionModule, FilterModule, FlangerModule, ReverbModule } from './modules/effects';
 import { LeadModule } from './modules/lead';
 import { PadModule } from './modules/pad';
 
@@ -38,5 +38,9 @@ export function createEngineModule(type: ModuleType, id: string, env: EngineEnv)
       return new CompressorModule(id, env);
     case 'bitcrusher':
       return new BitcrusherModule(id, env);
+    case 'chorus':
+      return new ChorusModule(id, env);
+    case 'flanger':
+      return new FlangerModule(id, env);
   }
 }
