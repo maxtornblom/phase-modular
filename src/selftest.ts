@@ -56,7 +56,7 @@ async function centroid(ms: number): Promise<number> {
 }
 
 const GEN = ['drums', 'bass', 'lead', 'pad', 'sequencer'];
-const AUDIO = ['bass', 'drums', 'lead', 'pad', 'reverb', 'delay', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher'];
+const AUDIO = ['bass', 'drums', 'lead', 'pad', 'reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher'];
 
 /** A small patch: a clock feeding generators, audio modules chained in order into the output. */
 function testPatch(types: ModuleType[]): Patch {
@@ -270,7 +270,7 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   check('Parameters change sound live', bright > dark * 1.5 && muted < 0.001, `centroid ${dark.toFixed(0)} Hz -> ${bright.toFixed(0)} Hz; master volume 0 RMS ${muted.toFixed(4)}`);
 
   // 7. Every effect passes and processes audio
-  const fxTypes: ModuleType[] = ['reverb', 'delay', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher'];
+  const fxTypes: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher'];
   const fxRes: string[] = [];
   let fxOk = true;
   for (const fx of fxTypes) {
