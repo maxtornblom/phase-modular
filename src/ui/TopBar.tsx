@@ -7,7 +7,9 @@ import type { ModuleType } from '../core/types';
 import { addPart, loadPatch, newPatch, randomizeAll, regenerateHarmony, setGlobal, toggleHarmonyLock } from '../state/actions';
 import { engine } from '../state/engine';
 import { openTextFile, saveFile } from '../state/files';
+import { getSettings } from '../state/settings';
 import { store, usePatch } from '../state/store';
+import { songTotalBars } from '../core/song';
 
 const ADDABLE: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo'];
 
@@ -94,7 +96,7 @@ function DragNumber({ value, min, max, onChange, label, fmt = (v) => String(v) }
   );
 }
 
-export function TopBar({ transport }: { transport: ReturnType<typeof useTransport> }) {
+export function TopBar({ transport, composerOpen, onToggleComposer, onOpenSettings }: { transport: ReturnType<typeof useTransport>; composerOpen: boolean; onToggleComposer: () => void; onOpenSettings: () => void }) {
   const bpm = usePatch((p) => p.bpm);
   const swing = usePatch((p) => p.swing);
   const groove = usePatch((p) => p.groove);
@@ -102,8 +104,10 @@ export function TopBar({ transport }: { transport: ReturnType<typeof useTranspor
   const scale = usePatch((p) => p.scale);
   const genre = usePatch((p) => p.genre);
   const harmony = usePatch((p) => p.harmony);
+  const song = usePatch((p) => p.song);
+  const songBars = songTotalBars(song);
   const [exporting, setExporting] = useState<number | null>(null);
-  const [bars, setBars] = useState(16);
+  const [bars, setBars] = useState<number | 'song'>(getSettings().exportBars);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -133,9 +137,10 @@ export function TopBar({ transport }: { transport: ReturnType<typeof useTranspor
     }
     setExporting(0);
     try {
-      const wav = await engine.exportWav(bars, (f) => setExporting(f));
-      const path = await saveFile(`phase-${genre}-${bpm}bpm-${bars}bars.wav`, wav, 'wav', 'WAV audio');
-      if (path) setMsg('WAV exported');
+      const mode = bars === 'song' && songBars === 0 ? 16 : bars;
+      const wav = mode === 'song' ? await engine.exportSong((f) => setExporting(f)) : await engine.exportWav(mode, (f) => setExporting(f));
+      const path = await saveFile(`phase-${genre}-${bpm}bpm-${mode === 'song' ? 'arrangement' : `${mode}bars`}.wav`, wav, 'wav', 'WAV audio');
+      if (path) setMsg('Recording saved');
     } catch (e) {
       setMsg((e as Error).message);
     } finally {
@@ -210,6 +215,10 @@ export function TopBar({ transport }: { transport: ReturnType<typeof useTranspor
           <Icon name="dice" size={15} /> RANDOMIZE
         </button>
         <AddPartButton />
+        <button className={`song-btn${composerOpen ? ' on' : ''}`} onClick={onToggleComposer} aria-pressed={composerOpen} title="Arrange: build a track from parts with per-part mutes">
+          ARRANGE
+          {song.enabled && <i className="song-dot" />}
+        </button>
       </div>
       <div className="spacer" />
       {msg && <div className="toast">{msg}</div>}
@@ -224,18 +233,22 @@ export function TopBar({ transport }: { transport: ReturnType<typeof useTranspor
           <Icon name="open" /> <span className="lbl">LOAD</span>
         </button>
         <span className="export">
-          <select value={bars} onChange={(e) => setBars(Number(e.target.value))} title="Bars to record" disabled={exporting !== null}>
+          <select value={bars === 'song' && songBars === 0 ? 16 : bars} onChange={(e) => setBars(e.target.value === 'song' ? 'song' : Number(e.target.value))} title="Bars to record" disabled={exporting !== null}>
             {[4, 8, 16, 32, 64].map((b) => (
               <option key={b} value={b}>
                 {b} bars
               </option>
             ))}
+            {songBars > 0 && <option value="song">Arrange ({songBars})</option>}
           </select>
           <button onClick={exportWav} className={exporting !== null ? 'rec' : ''} title="Record bars from the next downbeat to a WAV file">
             <Icon name="wave" />
-            {exporting !== null ? `REC ${Math.round(exporting * 100)}%` : 'WAV'}
+            {exporting !== null ? `REC ${Math.round(exporting * 100)}%` : 'RECORD'}
           </button>
         </span>
+        <button className="gear-btn" onClick={onOpenSettings} title="Settings" aria-label="Settings">
+          <Icon name="settings" size={15} />
+        </button>
       </div>
     </div>
   );

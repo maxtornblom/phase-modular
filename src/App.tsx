@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { parsePatch, serializePatch } from './core/patch';
 import { duplicateModule, loadPatch, randomizeAll, removeModule } from './state/actions';
 import { openTextFile, saveFile } from './state/files';
 import { store } from './state/store';
 import { BottomBar } from './ui/BottomBar';
+import { Composer } from './ui/composer/Composer';
+import { SettingsModal } from './ui/settings/SettingsModal';
 import { Sidebar } from './ui/Sidebar';
 import { TopBar, useTransport } from './ui/TopBar';
 import { Workspace } from './ui/workspace/Workspace';
@@ -15,10 +17,13 @@ const isTyping = (e: KeyboardEvent) => {
 
 export function App() {
   const transport = useTransport();
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
       if (isTyping(e)) return;
+      if (settingsOpen && e.code !== 'Space') return;
       const sel = store.get().selected;
       const mod = e.ctrlKey || e.metaKey;
       if (e.code === 'Space') {
@@ -48,10 +53,12 @@ export function App() {
 
   return (
     <div className="app">
-      <TopBar transport={transport} />
+      <TopBar transport={transport} composerOpen={composerOpen} onToggleComposer={() => setComposerOpen((x) => !x)} onOpenSettings={() => setSettingsOpen(true)} />
       <Sidebar />
       <Workspace />
+      {composerOpen && <Composer onClose={() => setComposerOpen(false)} />}
       <BottomBar />
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
     </div>
   );
 }

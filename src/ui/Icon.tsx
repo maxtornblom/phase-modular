@@ -14,6 +14,7 @@ const PATHS = {
   wave: 'M3 12h3l3-7 4 14 3-9 2 2h3',
   plus: 'M12 5v14 M5 12h14',
   fit: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
+  settings: 'M4 7h9 M17 7h3 M4 17h3 M11 17h9 M13 5v4h4V5z M7 15v4h4v-4z',
   trash: 'M5 7h14 M9 7V4h6v3 M7 7l1 13h8l1-13',
 } as const;
 

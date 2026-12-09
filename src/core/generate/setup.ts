@@ -77,7 +77,7 @@ class Builder {
 }
 
 /** Randomize the whole machine in the given genre. Locked modules and harmony survive untouched. */
-export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = []): Patch {
+export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked): Patch {
   const g = getGenre(genreId);
   let keep = patch.modules.filter((m) => m.locked || m.type === 'output');
   // on a fresh rack, put the output where the layout expects it
@@ -163,7 +163,6 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), 
     }
   }
 
-  const keepHarmony = patch.harmony.locked;
   const bpm = patch.bpm >= g.bpm[0] && patch.bpm <= g.bpm[1] && patch.genre === g.id ? patch.bpm : Math.round(rng.range(g.bpm[0], g.bpm[1]));
   return {
     ...patch,
@@ -173,7 +172,7 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), 
     groove: Math.round(rng.range(g.groove[0], g.groove[1]) * 100) / 100,
     key: keepHarmony ? patch.key : rng.int(0, 11),
     scale: keepHarmony ? patch.scale : rng.pick(g.scales),
-    harmony: keepHarmony ? patch.harmony : { progression: generateProgression(rng, g.progressions), barsPerChord: rng.pick(g.barsPerChord), locked: false },
+    harmony: keepHarmony ? patch.harmony : { progression: generateProgression(rng, g.progressions), barsPerChord: rng.pick(g.barsPerChord), locked: patch.harmony.locked },
     modules: b.modules,
     cables: b.cables,
   };

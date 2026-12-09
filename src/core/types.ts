@@ -122,8 +122,24 @@ export interface ViewState {
   zoom: number;
 }
 
+export interface SongPart {
+  id: string;
+  name: string;
+  /** whole bars, 1..128 */
+  bars: number;
+  /** module ids silenced in this part; any module not listed plays */
+  muted: string[];
+}
+
+export interface Song {
+  /** true: play the arrangement; false: loop the rack with every module playing */
+  enabled: boolean;
+  parts: SongPart[];
+}
+
 export interface Patch {
   version: 1;
+  song: Song;
   bpm: number;
   swing: number;
   groove: number;

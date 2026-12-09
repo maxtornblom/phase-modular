@@ -2,11 +2,12 @@
 // reconciled against the patch on every change, so edits never interrupt playback.
 import { portDef } from '../core/moduleSpecs';
 import { cableKey, createEmptyPatch } from '../core/patch';
+import { partAtBar, SONG_ACTIVITY_ID, SONG_TRACK_TYPES, songTotalBars } from '../core/song';
 import type { Cable, NoteEvent, Patch } from '../core/types';
 import { MasterBus } from './MasterBus';
 import { Recorder } from './Recorder';
 import { createEngineModule } from './registry';
-import { makeNoise } from './synth/util';
+import { holdAt, makeNoise } from './synth/util';
 import { Transport } from './Transport';
 import { encodeWav } from './wav';
 import type { EngineEnv, EngineModule, Tick } from './modules/base';
@@ -42,6 +43,19 @@ interface AudioLink {
   dst: AudioNode;
 }
 
+/** Per-track mute gate inserted after a track module's `out` (song mode mutes audio only). */
+interface MuteGate {
+  /** the module's own output node */
+  inner: AudioNode;
+  gate: GainNode;
+  /** last scheduled target gain (0 or 1) */
+  target: number;
+}
+
+/** Gate changes start this far before the bar line so humanized notes (up to ~7 ms early) are not clipped. */
+const GATE_LEAD = 0.012;
+const GATE_TC = 0.002;
+
 const workletUrl = (src: string) => URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
 
 export class AudioEngine {
@@ -59,6 +73,16 @@ export class AudioEngine {
   private noteDepth = 0;
   private heartbeat?: AudioWorkletNode;
   private env!: EngineEnv;
+  private gates = new Map<string, MuteGate>();
+  /** last master bar handed to onBar (-1 = none since start) */
+  private lastBar = -1;
+  /** master bar at which song part 1 bar 0 sounds */
+  private songOrigin = 0;
+  /** forces song mode on (used by exportSong) */
+  private songOverride = false;
+  private outputLevel = 1;
+  private exporting = false;
+  private exportCancelled = false;
   /** optional observer of every activity event (used by the self-test) */
   activityTap?: (e: ActivityEvent) => void;
   ready: Promise<void>;
@@ -78,6 +102,7 @@ export class AudioEngine {
     const ctx = this.ctx;
     for (const src of [clockSrc, crusherSrc, recorderSrc]) await ctx.audioWorklet.addModule(workletUrl(src));
     this.master = new MasterBus(ctx);
+    this.master.setMonitor(this.outputLevel);
     this.recorder = new Recorder(ctx, this.master.output);
     this.env = {
       ctx,
@@ -117,7 +142,16 @@ export class AudioEngine {
     await this.ready;
     if (this.ctx.state !== 'running') await this.ctx.resume();
     if (this.transport.playing) return;
-    const at = this.ctx.currentTime + 0.08;
+    const now = this.ctx.currentTime;
+    const at = now + 0.08;
+    // The song always starts at part 1; gates settle to the bar-0 mutes well before the first step.
+    this.songOrigin = 0;
+    this.lastBar = -1;
+    for (const [id, g] of this.gates) {
+      g.target = this.gateTarget(id, 0);
+      holdAt(g.gate.gain, now);
+      g.gate.gain.setTargetAtTime(g.target, now, 0.01);
+    }
     for (const m of this.modules.values()) m.onStart(at);
     this.transport.start(at);
   }
@@ -125,14 +159,73 @@ export class AudioEngine {
   stop() {
     this.transport.stop();
     for (const m of this.modules.values()) m.onStop();
+    // Drop bar changes scheduled past the stop point but keep the current mutes, so internal tails of
+    // muted tracks (still running behind their gates) stay silent. play() re-arms the gates.
+    const now = this.ctx.currentTime;
+    for (const g of this.gates.values()) holdAt(g.gate.gain, now);
+    this.lastBar = -1;
     this.activityQueue.length = 0;
+  }
+
+  /** App-level monitor gain (0..1). Not included in exports. */
+  setOutputLevel(v: number) {
+    if (!Number.isFinite(v)) return;
+    this.outputLevel = Math.max(0, Math.min(1, v));
+    this.master?.setMonitor(this.outputLevel);
+  }
+
+  /** Base scheduler lookahead in seconds (clamped 0.05..0.6). */
+  setLookahead(seconds: number) {
+    this.transport.setBaseLookahead(seconds);
   }
 
   // ---------- scheduling ----------
 
   private step(globalStep: number, time: number, dur: number) {
+    // Bar changes are detected by bar number, not `% 16 === 0`: after a stall the transport skips late
+    // steps without calling onStep, so the downbeat itself may never arrive here.
+    const bar = Math.floor(globalStep / 16);
+    if (bar !== this.lastBar) {
+      this.lastBar = bar;
+      // Unswung time of this step is transport.nextTime (advanced after onStep); walk back to the bar line.
+      // In the stall case that bar line is already past, and the change simply lands as soon as possible.
+      const barTime = this.transport.nextTime - (globalStep - bar * 16) * dur;
+      this.onBar(bar, barTime);
+    }
     const tick: Tick = { index: globalStep, globalStep, time, dur };
     for (const m of this.modules.values()) m.onStep(tick);
+  }
+
+  private songActive(p: Patch = this.patch): boolean {
+    return !!p.song && (p.song.enabled || this.songOverride) && songTotalBars(p.song) > 0;
+  }
+
+  /** Song bar (0..total-1) a master bar maps to, or null when song mode is off. */
+  private songBarAt(bar: number): number | null {
+    if (!this.songActive()) return null;
+    const total = songTotalBars(this.patch.song);
+    return (((bar - this.songOrigin) % total) + total) % total;
+  }
+
+  /** Gate gain a track should have during a master bar under the current patch. */
+  private gateTarget(id: string, bar: number): number {
+    const sb = this.songBarAt(bar);
+    if (sb === null) return 1;
+    return partAtBar(this.patch.song, sb)?.part.muted.includes(id) ? 0 : 1;
+  }
+
+  /** Called once per master bar at schedule time; `time` is when the bar line sounds. */
+  private onBar(bar: number, time: number) {
+    const sb = this.songBarAt(bar);
+    const part = sb === null ? null : partAtBar(this.patch.song, sb);
+    const muted = new Set(part?.part.muted ?? []);
+    for (const [id, g] of this.gates) {
+      const target = muted.has(id) ? 0 : 1;
+      if (target === g.target) continue;
+      g.target = target;
+      g.gate.gain.setTargetAtTime(target, Math.max(this.ctx.currentTime, time - GATE_LEAD), GATE_TC);
+    }
+    if (sb !== null) this.env.activity(SONG_ACTIVITY_ID, time, sb);
   }
 
   private emitClock(from: string, port: string, tick: Tick) {
@@ -155,30 +248,62 @@ export class AudioEngine {
     const prev = this.patch;
     this.patch = patch;
     if (!this.env) return; // init() applies once ready
+    // Song switched on mid-playback: part 1 starts on the next bar that has not been scheduled yet.
+    // Other song edits (mutes, parts) take effect at that bar too, via onBar.
+    if (this.transport.playing && !this.songActive(prev) && this.songActive(patch)) {
+      this.songOrigin = Math.ceil(this.transport.globalStep / 16);
+    }
     this.master.update(patch.master);
     const seen = new Set<string>();
     for (const ms of patch.modules) {
       seen.add(ms.id);
       let m = this.modules.get(ms.id);
       if (m && m.type !== ms.type) {
-        m.dispose();
+        this.disposeModule(ms.id, m);
         m = undefined;
       }
       if (!m) {
         m = createEngineModule(ms.type, ms.id, this.env);
         this.modules.set(ms.id, m);
+        this.addGate(ms.id, m);
         m.update(ms);
         if (this.transport.playing) m.onStart(this.ctx.currentTime);
       } else if (m.state !== ms) m.update(ms);
     }
     for (const [id, m] of this.modules) {
       if (!seen.has(id)) {
-        m.dispose();
+        this.disposeModule(id, m);
         this.modules.delete(id);
       }
     }
     if (prev.bpm !== patch.bpm) for (const m of this.modules.values()) m.onGlobal();
     this.routeCables(patch.cables);
+  }
+
+  /** Insert a mute gate after a track module's output; cables then route from the gate. */
+  private addGate(id: string, m: EngineModule) {
+    const inner = m.outputs.out;
+    if (!inner || !SONG_TRACK_TYPES.includes(m.type)) return;
+    const gate = this.ctx.createGain();
+    // Match the most recently scheduled bar; play() sets the bar-0 mutes on every gate anyway.
+    const target = this.transport.playing && this.lastBar >= 0 ? this.gateTarget(id, this.lastBar) : 1;
+    gate.gain.value = target;
+    inner.connect(gate);
+    m.outputs.out = gate;
+    this.gates.set(id, { inner, gate, target });
+  }
+
+  private disposeModule(id: string, m: EngineModule) {
+    m.dispose(); // disconnects m.outputs.out, i.e. the gate
+    const g = this.gates.get(id);
+    if (g) {
+      try {
+        g.inner.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+      this.gates.delete(id);
+    }
   }
 
   private routeCables(cables: Cable[]) {
@@ -255,14 +380,71 @@ export class AudioEngine {
   }
 
   get recording() {
-    return this.recorder?.busy ?? false;
+    return this.exporting || (this.recorder?.busy ?? false);
   }
 
   /** Record `bars` bars of the live master output, starting on the next bar line, and return a WAV file. */
   async exportWav(bars: number, onProgress?: (fraction: number) => void): Promise<ArrayBuffer> {
+    if (this.exporting) throw new Error('Recording already in progress');
     await this.play();
     const start = this.transport.nextBarTime();
     const end = start + bars * 16 * this.transport.stepDur();
+    return this.recordWav(start, end, onProgress);
+  }
+
+  /**
+   * Render the whole song once, from part 1 bar 0, by recording the live master in real time.
+   * Restarts the transport; if it was stopped before, it is stopped again afterwards.
+   */
+  async exportSong(onProgress?: (fraction: number) => void): Promise<ArrayBuffer> {
+    if (songTotalBars(this.patch.song ?? { enabled: false, parts: [] }) <= 0) throw new Error('The song has no parts');
+    if (this.exporting || this.recorder?.busy) throw new Error('Recording already in progress');
+    this.exporting = true;
+    this.exportCancelled = false;
+    const wasPlaying = this.transport.playing;
+    // cancelExport() before the recording starts has nothing to reject, so it is checked here instead
+    const checkCancel = () => {
+      if (this.exportCancelled) throw new Error('Export cancelled');
+    };
+    try {
+      await this.ready;
+      this.stop();
+      this.songOverride = true;
+      await this.waitForSilence(3);
+      checkCancel();
+      if (this.transport.playing) this.stop(); // started by the user during the wait
+      await this.play();
+      checkCancel();
+      // Read after the wait: the song may have been edited meanwhile.
+      const total = songTotalBars(this.patch.song);
+      if (total <= 0) throw new Error('The song has no parts');
+      // Steps are scheduled from transport.startTime onward, and nothing has been scheduled yet.
+      const start = this.transport.startTime;
+      const end = start + total * 16 * this.transport.stepDur();
+      return await this.recordWav(start, end, onProgress);
+    } finally {
+      this.exporting = false;
+      this.songOverride = false;
+      if (!wasPlaying) this.stop();
+    }
+  }
+
+  /** Resolve once the master is (near) silent, so the previous tails don't bleed into an export. */
+  private async waitForSilence(maxSeconds: number) {
+    const a = this.master.analyser;
+    const buf = new Float32Array(a.fftSize);
+    const deadline = performance.now() + maxSeconds * 1000;
+    while (performance.now() < deadline) {
+      if (this.ctx.state !== 'running') return;
+      a.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      if (Math.sqrt(sum / buf.length) < 1e-4) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
+  private async recordWav(start: number, end: number, onProgress?: (fraction: number) => void): Promise<ArrayBuffer> {
     let raf = 0;
     const tickProgress = () => {
       onProgress?.(Math.max(0, Math.min(1, (this.ctx.currentTime - start) / (end - start))));
@@ -278,6 +460,7 @@ export class AudioEngine {
   }
 
   cancelExport() {
+    this.exportCancelled = true;
     this.recorder.cancel();
   }
 }

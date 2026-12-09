@@ -5,6 +5,8 @@ interface PhaseBridge {
   openFile(opts: { filters: { name: string; extensions: string[] }[] }): Promise<{ path: string; text: string } | null>;
   cpuUsage(): number;
   platform: string;
+  setZoom?(factor: number): void;
+  ephemeral?: boolean;
 }
 
 declare global {

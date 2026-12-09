@@ -1,4 +1,5 @@
-// Master chain: low cut → high cut → drive → glue compressor → limiter → volume → analyser/destination.
+// Master chain: low cut → high cut → drive → glue compressor → limiter → volume → analyser/recorder tap
+// → monitor (app output level, not part of exports) → destination.
 import type { MasterState } from '../core/types';
 import { glideTo, shaperCurve } from './synth/util';
 
@@ -6,6 +7,8 @@ export class MasterBus {
   readonly input: GainNode;
   readonly output: GainNode;
   readonly analyser: AnalyserNode;
+  /** app-level monitor gain after the export/analyser tap point */
+  readonly monitor: GainNode;
   private lowcut: BiquadFilterNode;
   private highcut: BiquadFilterNode;
   private shaper: WaveShaperNode;
@@ -48,7 +51,8 @@ export class MasterBus {
     this.highcut.connect(this.shaper).connect(this.driveWet).connect(sum);
     sum.connect(this.glue).connect(this.limiter).connect(this.output);
     this.output.connect(this.analyser);
-    this.output.connect(ctx.destination);
+    this.monitor = ctx.createGain();
+    this.output.connect(this.monitor).connect(ctx.destination);
   }
 
   update(m: MasterState) {
@@ -64,6 +68,13 @@ export class MasterBus {
     glideTo(this.driveDry.gain, 1 - m.drive * 0.6, ctx);
     this.glue.threshold.setTargetAtTime(-6 - m.glue * 24, ctx.currentTime, 0.05);
     this.glue.ratio.setTargetAtTime(1.5 + m.glue * 4, ctx.currentTime, 0.05);
+  }
+
+  /** Monitor level 0..1 (squared for a perceptual taper). Does not affect exports or the analyser. */
+  setMonitor(level: number) {
+    if (!Number.isFinite(level)) return;
+    const v = Math.max(0, Math.min(1, level));
+    glideTo(this.monitor.gain, v * v, this.ctx, 0.03);
   }
 
   /** limiter + glue gain reduction (dB, negative) */

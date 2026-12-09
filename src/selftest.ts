@@ -3,10 +3,13 @@
 import { regeneratePattern } from './core/generate/params';
 import { createModule, parsePatch, serializePatch } from './core/patch';
 import { Rng } from './core/rng';
+import { createSongPart, SONG_ACTIVITY_ID } from './core/song';
 import type { Cable, ModuleState, ModuleType, Patch } from './core/types';
 import { parseWavHeader } from './engine/wav';
 import { loadFactoryPreset, loadPatch, randomizeAll, setMaster, setParam, toggleLock } from './state/actions';
 import { engine } from './state/engine';
+import { autoArrangeSong, setSongEnabled } from './state/songActions';
+import { resetSettings } from './state/settings';
 import { store } from './state/store';
 
 interface Result {
@@ -159,6 +162,120 @@ async function uiChecks(): Promise<Result> {
   return { name: 'Workspace interactions (cables, knobs, drag)', ok: cablesOk && audible && knobOk && moveOk && removeOk, detail: notes.join(', ') };
 }
 
+
+// ---------- song / composer / settings ----------
+
+const rms16 = (pcm: Int16Array, fromFrame: number, toFrame: number) => {
+  let s = 0;
+  for (let i = fromFrame * 2; i < toFrame * 2; i++) s += (pcm[i] / 32768) ** 2;
+  return Math.sqrt(s / Math.max(1, (toFrame - fromFrame) * 2));
+};
+
+async function songMuteCheck(): Promise<Result> {
+  const base = testPatch(['clock', 'drums']);
+  const drumsMod = base.modules.find((m) => m.type === 'drums')!;
+  const drumsId = drumsMod.id;
+  // guarantee a full-velocity kick on the downbeat so the bar boundary is audible
+  if (drumsMod.pattern?.kind === 'drums') {
+    drumsMod.pattern.lanes.kick.w[0] = 1;
+    drumsMod.pattern.lanes.kick.v[0] = 1;
+  }
+  loadPatch({ ...base, song: { enabled: false, parts: [createSongPart('Silent', 1, [drumsId]), createSongPart('Full', 1)] } });
+  await sleep(500);
+  try {
+    const onsetOf = (buf: ArrayBuffer, from = 0) => {
+      const q = new Int16Array(buf, 44);
+      for (let i = from * 2; i < q.length; i++) if (Math.abs(q[i]) > 500) return (i / 2 - from) / engine.ctx.sampleRate * 1000;
+      return -1;
+    };
+    const baseOnset = onsetOf(await engine.exportWav(1)); // the kick's own latency after a bar line
+    const wav = await engine.exportSong();
+    const info = parseWavHeader(wav);
+    const sr = engine.ctx.sampleRate;
+    const bar = Math.round(16 * (60 / base.bpm / 4) * sr);
+    const pcm = new Int16Array(wav, 44);
+    const guard = Math.round(0.015 * sr);
+    const r1 = rms16(pcm, 0, bar - guard);
+    const r2 = rms16(pcm, bar, info.frames);
+    let peak = 0;
+    for (let i = bar * 2; i < Math.min(pcm.length, (bar + Math.round(0.03 * sr)) * 2); i++) peak = Math.max(peak, Math.abs(pcm[i]));
+    const first = onsetOf(wav, bar);
+    const ok = Math.abs(info.frames - 2 * bar) <= 2 && r1 < 1e-3 && r2 > 0.01 && peak > 500 && first >= 0 && Math.abs(first - baseOnset) < 1.5;
+    return { name: 'Song mutes are bar-accurate', ok, detail: `${info.frames} frames (expected ${2 * bar}), bar 1 RMS ${r1.toExponential(1)}, bar 2 RMS ${r2.toFixed(3)}, peak in first 30 ms ${peak} (kick onset +${first.toFixed(1)} ms vs ${baseOnset.toFixed(1)} ms unmuted)` };
+  } finally {
+    store.updatePatch((q) => ({ ...q, song: { ...q.song, enabled: false } }));
+  }
+}
+
+async function mutedSyncCheck(): Promise<Result> {
+  const base = testPatch(['clock', 'drums']);
+  const drumsId = base.modules.find((m) => m.type === 'drums')!.id;
+  loadPatch({ ...base, song: { enabled: true, parts: [createSongPart('Silent', 2, [drumsId]), createSongPart('Full', 2)] } });
+  engine.stop();
+  await engine.play();
+  const events: { id: string; time: number; value: number }[] = [];
+  engine.activityTap = (e) => events.push(e);
+  await sleep(6000);
+  engine.activityTap = undefined;
+  engine.stop();
+  const p = store.get().patch;
+  const stepDur = 60 / p.bpm / 4;
+  const barDur = stepDur * 16;
+  const start = engine.transport.startTime;
+  const drum = events.filter((e) => e.id === drumsId);
+  const offGrid = drum.filter((e) => {
+    const k = (e.time - start) / stepDur;
+    return Math.abs(k - Math.round(k)) * stepDur > 0.0005;
+  }).length;
+  const mismatch = drum.filter((e) => Math.round((e.time - start) / stepDur) % 16 !== e.value).length;
+  const songEv = events.filter((e) => e.id === SONG_ACTIVITY_ID);
+  const perBar = songEv.filter((e, i) => i === 0 || Math.abs(e.time - songEv[i - 1].time - barDur) < 0.002).length === songEv.length;
+  const expectedBars = 6 / barDur;
+  const ok = drum.length > 10 && offGrid === 0 && mismatch === 0 && songEv.length >= expectedBars - 1.5 && songEv.length <= expectedBars + 1.5 && perBar;
+  store.updatePatch((q) => ({ ...q, song: { ...q.song, enabled: false } }));
+  return { name: 'Muted modules keep sync', ok, detail: `${drum.length} drum ticks, ${offGrid} off-grid, ${mismatch} step mismatches, ${songEv.length} song events in 6 s (~${expectedBars.toFixed(1)} bars), one per bar: ${perBar}` };
+}
+
+async function composerSettingsUi(): Promise<Result> {
+  const notes: string[] = [];
+  loadFactoryPreset('trance');
+  await sleep(500);
+  (document.querySelector('.song-btn') as HTMLElement).click();
+  await sleep(150);
+  const composer = document.querySelector('.composer');
+  const auto = [...document.querySelectorAll<HTMLElement>('.composer .cp-btn')].find((b) => b.textContent?.includes('AUTO-ARRANGE'));
+  auto?.click();
+  await sleep(150);
+  const parts = store.get().patch.song.parts;
+  const arrangeOk = !!composer && parts.length === 6;
+  notes.push(`${parts.length} parts`);
+  const snap = () => JSON.stringify(store.get().patch.song.parts.map((x) => x.muted));
+  const b = snap();
+  (document.querySelector('.composer .cp-cell') as HTMLElement | null)?.click();
+  await sleep(100);
+  const cellOk = snap() !== b;
+  notes.push(`cell toggled ${cellOk}`);
+  (document.querySelector('.song-btn') as HTMLElement).click();
+  await sleep(100);
+  const closedOk = !document.querySelector('.composer');
+
+  (document.querySelector('.gear-btn') as HTMLElement).click();
+  await sleep(150);
+  const modal = !!document.querySelector('.settings-modal');
+  const straight = [...document.querySelectorAll<HTMLElement>('.settings-modal .seg button')].find((x) => x.textContent === 'Straight');
+  straight?.click();
+  await sleep(150);
+  const d = document.querySelector('.cable-line')?.getAttribute('d') ?? '';
+  const straightOk = d.includes('L');
+  notes.push(`modal ${modal}, straight path ${straightOk}`);
+  resetSettings();
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+  await sleep(150);
+  const modalClosed = !document.querySelector('.settings-modal');
+  notes.push(`modal closed ${modalClosed}`);
+  return { name: 'Composer and Settings UI', ok: arrangeOk && cellOk && closedOk && modal && straightOk && modalClosed, detail: notes.join(', ') };
+}
+
 export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuffer }> {
   const results: Result[] = [];
   const longTasks: number[] = [];
@@ -175,6 +292,7 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
     longTasks.length = 0;
   };
   let wav: ArrayBuffer | undefined;
+  const storedBefore = ['phase.settings.v1', 'phase.autosave.v1'].map((k) => localStorage.getItem(k));
   await engine.ready;
 
   // 1. PLAY generates continuous music
@@ -321,6 +439,25 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
     check('Workspace interactions (cables, knobs, drag)', false, String(e));
   }
 
+  // 10b. Song, composer, settings
+  for (const [name, fn] of [
+    ['Song mutes are bar-accurate', songMuteCheck],
+    ['Muted modules keep sync', mutedSyncCheck],
+    ['Composer and Settings UI', composerSettingsUi],
+  ] as const) {
+    try {
+      const r = await fn();
+      check(r.name, r.ok, r.detail);
+    } catch (e) {
+      check(name, false, String(e));
+    }
+  }
+  const storedAfter = ['phase.settings.v1', 'phase.autosave.v1'].map((k) => localStorage.getItem(k));
+  const eph = (window as unknown as { phase?: { ephemeral?: boolean } }).phase?.ephemeral === true;
+  check('Ephemeral run leaves storage untouched', eph && storedBefore.every((v, i) => v === storedAfter[i]), `ephemeral ${eph}, storage unchanged ${storedBefore.every((v, i) => v === storedAfter[i])}`);
+
+  if (!engine.playing) await engine.play(); // the song checks stop the transport
+
   // 11. Steady-state stability: a full machine playing for 20 s with the UI animating must not drop a step.
   const swapDrops = engine.transport.lateSteps;
   loadFactoryPreset('trance');
@@ -332,7 +469,7 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   check(
     'Steady playback without dropouts (20 s)',
     steadyDrops === 0 && steady.filter((r) => r > 0.003).length / steady.length > 0.9,
-    `dropped steps: ${steadyDrops}; avg scheduler ${st.loadMs.toFixed(3)} ms; horizon ${(engine.transport.lookahead * 1000).toFixed(0)} ms; ` +
+    `audible ${(steady.filter((r) => r > 0.003).length / steady.length * 100).toFixed(0)}%, ctx ${engine.ctx.state}, dropped steps: ${steadyDrops}; avg scheduler ${st.loadMs.toFixed(3)} ms; horizon ${(engine.transport.lookahead * 1000).toFixed(0)} ms; ` +
       `during full-rack swaps earlier: ${swapDrops} dropped ${stalls.join(', ')}; long tasks: ${allLong.sort((a, b) => b - a).slice(0, 5).join(', ') || 'none'}`,
   );
   engine.stop();
@@ -349,8 +486,17 @@ export function registerSelfTest() {
       await w.phase?.reportSelfTest?.({ results: [{ name: 'self-test crashed', ok: false, detail: String((e as Error).stack ?? e) }] });
     }
   };
-  w.__phaseDemo = async (genre = 'melodic', zoom = 0) => {
+  w.__phaseDemo = async (spec = 'melodic', zoom = 0) => {
+    // screenshot mode: --genre=krautrock+composer+settings also opens the composer (with an arrangement) and/or settings
+    const [genre, ...ui] = spec.split('+');
     loadFactoryPreset(genre);
+    if (ui.includes('composer')) {
+      autoArrangeSong();
+      setSongEnabled(true);
+      await sleep(100);
+      (document.querySelector('.song-btn') as HTMLElement | null)?.click();
+    }
+    if (ui.includes('settings')) (document.querySelector('.gear-btn') as HTMLElement | null)?.click();
     await engine.play();
     if (zoom > 0) {
       await sleep(100);
