@@ -13,7 +13,9 @@ Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, l
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
 - **Genres** — 19 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
-- **WAV export** — render any number of bars to a lossless WAV file
+- **Record** — record any number of bars to a lossless WAV file
+- **Arrange** — build a track from parts (name, bars) with per-part mutes for drums, bass, lead and pad; AUTO-ARRANGE builds one from the rack; RECORD can capture the whole arrangement
+- **Settings** — audio (output level, scheduler lookahead), generation defaults (startup genre, part length, harmony lock on RANDOMIZE), interface (knob sensitivity, cable style, meters, UI scale) and autosave
 - **Save / load patches** — JSON patch files preserve the full rack state
 
 ## Genres

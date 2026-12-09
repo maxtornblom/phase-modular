@@ -6,7 +6,9 @@ import { getGenre } from '../core/genres';
 import { SPECS, portDef } from '../core/moduleSpecs';
 import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
 import { Rng } from '../core/rng';
+import { pruneSong, remapSongIds } from '../core/song';
 import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, ViewState } from '../core/types';
+import { getSettings } from './settings';
 import { store } from './store';
 
 /** Params whose change requires a new pattern (structure changes). */
@@ -61,6 +63,7 @@ export function removeModule(id: string) {
       ...p,
       modules: p.modules.filter((x) => x.id !== id),
       cables: p.cables.filter((c) => c.from.module !== id && c.to.module !== id),
+      song: pruneSong(p.song, new Set(p.modules.filter((x) => x.id !== id).map((x) => x.id))),
     };
   });
   if (store.get().selected === id) store.set({ selected: null });
@@ -70,7 +73,11 @@ export function duplicateModule(id: string) {
   const src = store.get().patch.modules.find((m) => m.id === id);
   if (!src || src.type === 'output') return;
   const copy: ModuleState = { ...src, id: newId(src.type), x: src.x + 40, y: src.y + 40, locked: false, params: { ...src.params } };
-  store.updatePatch((p) => ({ ...p, modules: [...p.modules, copy] }));
+  store.updatePatch((p) => ({
+    ...p,
+    modules: [...p.modules, copy],
+    song: { ...p.song, parts: p.song.parts.map((part) => (part.muted.includes(id) ? { ...part, muted: [...part.muted, copy.id] } : part)) },
+  }));
   store.set({ selected: copy.id });
 }
 
@@ -147,7 +154,11 @@ export function requestFit() {
 
 export function randomizeAll(genre?: string) {
   const first = store.get().patch.modules.length <= 1;
-  store.updatePatch((p) => buildSetup(p, genre ?? p.genre, new Rng()));
+  store.updatePatch((p) => {
+    const keepHarmony = getSettings().randomizeRespectsHarmonyLock ? p.harmony.locked : false;
+    const next = buildSetup(p, genre ?? p.genre, new Rng(), [], keepHarmony);
+    return { ...next, song: remapSongIds(p.song, p.modules, next.modules) };
+  });
   if (first || genre) requestFit();
 }
 
@@ -202,5 +213,5 @@ export function loadPatch(p: Patch) {
 }
 
 export function newPatch() {
-  store.set({ patch: { ...createEmptyPatch(), view: store.get().patch.view }, selected: null });
+  store.set({ patch: { ...createEmptyPatch(), genre: getSettings().startupGenre, view: store.get().patch.view }, selected: null });
 }

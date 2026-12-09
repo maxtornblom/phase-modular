@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getSettings } from '../../state/settings';
 
 interface Props {
   id?: string;
@@ -64,7 +65,7 @@ export function Knob({ id, label, value, min, max, def, curve, unit, int, size =
       e.preventDefault();
       e.stopPropagation();
       const step = int ? 1 / Math.max(1, max - min) : e.shiftKey ? 0.005 : 0.025;
-      emit(state.current.n + (e.deltaY < 0 ? step : -step));
+      emit(state.current.n + (e.deltaY < 0 ? step : -step) * (int ? 1 : getSettings().knobSensitivity));
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
@@ -86,7 +87,7 @@ export function Knob({ id, label, value, min, max, def, curve, unit, int, size =
     if (!state.current.drag) return;
     const dy = state.current.y - e.clientY;
     state.current.y = e.clientY;
-    emit(state.current.n + dy / (e.shiftKey ? 700 : 160));
+    emit(state.current.n + (dy * getSettings().knobSensitivity) / (e.shiftKey ? 700 : 160));
   };
   const end = () => {
     state.current.drag = false;

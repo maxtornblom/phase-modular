@@ -1,5 +1,6 @@
 // Patch construction, ids, validation and (de)serialization.
 import { SPECS, defaultParams } from './moduleSpecs';
+import { defaultSong, normalizeSong } from './song';
 import type { Cable, ModuleState, ModuleType, Patch } from './types';
 
 let counter = 0;
@@ -15,6 +16,7 @@ export function createModule(type: ModuleType, x: number, y: number): ModuleStat
 export function createEmptyPatch(): Patch {
   return {
     version: 1,
+    song: defaultSong(),
     bpm: 128,
     swing: 0.1,
     groove: 0.15,
@@ -82,6 +84,7 @@ export function parsePatch(json: string): Patch {
     view: { ...base.view, ...(isObj(p.view) ? p.view : {}) },
     modules,
     cables,
+    song: normalizeSong(p.song, ids),
   };
 }
 

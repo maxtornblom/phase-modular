@@ -58,7 +58,7 @@ input:focus-visible {
 
 .app {
   display: grid;
-  grid-template-rows: 50px 1fr 88px;
+  grid-template-rows: 50px 1fr auto 88px;
   grid-template-columns: 196px 1fr;
   height: 100vh;
 }
@@ -269,6 +269,34 @@ input:focus-visible {
   font-size: 11px;
   letter-spacing: 0.06em;
 }
+.song-btn {
+  position: relative;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.song-btn:hover,
+.song-btn.on {
+  color: var(--text);
+  border-color: var(--note);
+}
+.song-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--note);
+}
+.files .gear-btn {
+  padding: 5px 7px;
+}
 .files button:hover {
   border-color: var(--line-2);
   background: var(--panel-2);
@@ -276,6 +304,9 @@ input:focus-visible {
 .export {
   display: flex;
   gap: 4px;
+}
+.export select {
+  max-width: 92px;
 }
 .export button.rec {
   border-color: var(--hot);
@@ -298,7 +329,8 @@ input:focus-visible {
 
 /* ---------- sidebar ---------- */
 .sidebar {
-  grid-row: 2;
+  grid-column: 1;
+  grid-row: 2 / 4;
   border-right: 1px solid var(--line);
   background: #111215;
   overflow-y: auto;
@@ -400,6 +432,7 @@ input:focus-visible {
 
 /* ---------- workspace ---------- */
 .workspace {
+  grid-column: 2;
   grid-row: 2;
   position: relative;
   overflow: hidden;
@@ -978,7 +1011,13 @@ input:focus-visible {
 }
 
 /* ---------- bottom bar ---------- */
+.composer {
+  grid-row: 3;
+  grid-column: 2;
+  min-height: 0;
+}
 .bottombar {
+  grid-row: 4;
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
@@ -1062,7 +1101,19 @@ input:focus-visible {
   }
   .chord-chip > button:first-child {
     min-width: 0;
-    max-width: 150px;
+    max-width: 120px;
+  }
+  .topbar {
+    gap: 8px;
+  }
+  .group {
+    padding-left: 8px;
+    gap: 6px;
+  }
+  .add-part-btn,
+  .song-btn {
+    padding: 0 8px;
+    white-space: nowrap;
   }
 }
 @media (max-width: 1280px) {

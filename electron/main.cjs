@@ -27,6 +27,7 @@ function createWindow() {
       sandbox: true,
       nodeIntegration: false,
       backgroundThrottling: false,
+      additionalArguments: SELFTEST || SHOT ? ['--phase-ephemeral'] : [],
     },
   });
   if (DEV_URL) win.loadURL(DEV_URL);

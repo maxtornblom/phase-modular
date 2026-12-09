@@ -1,5 +1,7 @@
 // One rAF loop that turns scheduled engine events into visual feedback at the moment they sound.
 import { engine } from '../state/engine';
+import { getSettings } from '../state/settings';
+import { SONG_ACTIVITY_ID } from '../core/song';
 
 type Fn = (value: number) => void;
 const subs = new Map<string, Set<Fn>>();
@@ -17,7 +19,11 @@ export function onFrame(fn: () => void): () => void {
 }
 
 function loop() {
-  for (const e of engine.drainActivity()) subs.get(e.id)?.forEach((f) => f(e.value));
+  const meters = getSettings().showMeters;
+  for (const e of engine.drainActivity()) {
+    if (!meters && e.id !== SONG_ACTIVITY_ID) continue;
+    subs.get(e.id)?.forEach((f) => f(e.value));
+  }
   frameSubs.forEach((f) => f());
   requestAnimationFrame(loop);
 }

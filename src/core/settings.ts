@@ -1,0 +1,67 @@
+// App-level settings (not stored in patches).
+import { GENRES } from './genres';
+export type LookaheadMode = 'low' | 'balanced' | 'stable';
+export const LOOKAHEAD_SECONDS: Record<LookaheadMode, number> = { low: 0.12, balanced: 0.25, stable: 0.4 };
+
+export interface AppSettings {
+  version: 1;
+  /** 0..1 monitor gain after the master bus; not in exports */
+  outputLevel: number;
+  exportBars: 4 | 8 | 16 | 32 | 64 | 'song';
+  lookahead: LookaheadMode;
+  startupGenre: string;
+  partBars: 4 | 8 | 16 | 32;
+  randomizeRespectsHarmonyLock: boolean;
+  /** 0.25..4 */
+  knobSensitivity: number;
+  cableStyle: 'curved' | 'straight';
+  showMeters: boolean;
+  uiScale: 0.8 | 0.9 | 1 | 1.1 | 1.25 | 1.5;
+  autosave: boolean;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  version: 1,
+  outputLevel: 1,
+  exportBars: 16,
+  lookahead: 'balanced',
+  startupGenre: 'minimal',
+  partBars: 8,
+  randomizeRespectsHarmonyLock: true,
+  knobSensitivity: 1,
+  cableStyle: 'curved',
+  showMeters: true,
+  uiScale: 1,
+  autosave: true,
+};
+
+function num(v: unknown, lo: number, hi: number, def: number): number {
+  const n = typeof v === 'number' ? v : NaN;
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
+}
+function oneOf<T>(v: unknown, allowed: readonly T[], def: T): T {
+  return allowed.includes(v as T) ? (v as T) : def;
+}
+function bool(v: unknown, def: boolean): boolean {
+  return typeof v === 'boolean' ? v : def;
+}
+
+/** Never throws; fills gaps from defaults and snaps everything to valid values. */
+export function normalizeSettings(raw: unknown): AppSettings {
+  const d = DEFAULT_SETTINGS;
+  const r: Record<string, unknown> = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return {
+    version: 1,
+    outputLevel: num(r.outputLevel, 0, 1, d.outputLevel),
+    exportBars: oneOf<AppSettings['exportBars']>(r.exportBars, [4, 8, 16, 32, 64, 'song'], d.exportBars),
+    lookahead: oneOf<LookaheadMode>(r.lookahead, ['low', 'balanced', 'stable'], d.lookahead),
+    startupGenre: typeof r.startupGenre === 'string' && GENRES.some((g) => g.id === r.startupGenre) ? r.startupGenre : d.startupGenre,
+    partBars: oneOf<AppSettings['partBars']>(r.partBars, [4, 8, 16, 32], d.partBars),
+    randomizeRespectsHarmonyLock: bool(r.randomizeRespectsHarmonyLock, d.randomizeRespectsHarmonyLock),
+    knobSensitivity: num(r.knobSensitivity, 0.25, 4, d.knobSensitivity),
+    cableStyle: oneOf<AppSettings['cableStyle']>(r.cableStyle, ['curved', 'straight'], d.cableStyle),
+    showMeters: bool(r.showMeters, d.showMeters),
+    uiScale: oneOf<AppSettings['uiScale']>(r.uiScale, [0.8, 0.9, 1, 1.1, 1.25, 1.5], d.uiScale),
+    autosave: bool(r.autosave, d.autosave),
+  };
+}

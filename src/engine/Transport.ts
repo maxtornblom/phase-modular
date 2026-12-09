@@ -23,9 +23,18 @@ export class Transport {
   loadMs = 0;
   /** current scheduling horizon in seconds */
   lookahead = LOOKAHEAD;
+  /** user-chosen base horizon (seconds); the adaptive horizon relaxes back to this */
+  baseLookahead = LOOKAHEAD;
   private lastPump = 0;
 
   constructor(private host: TransportHost) {}
+
+  /** Set the base scheduling horizon (clamped to 0.05..0.6 s). Takes effect on the next pump. */
+  setBaseLookahead(seconds: number) {
+    if (!Number.isFinite(seconds)) return;
+    this.baseLookahead = Math.max(0.05, Math.min(0.6, seconds));
+    this.lookahead = this.baseLookahead;
+  }
 
   stepDur(): number {
     return 60 / this.host.bpm() / 4;
@@ -57,8 +66,9 @@ export class Transport {
     // horizon so a repeat stall cannot starve the audio, then relax slowly back to the base value.
     if (this.lastPump) {
       const gap = (t0 - this.lastPump) / 1000;
-      if (gap > this.lookahead * 0.5) this.lookahead = Math.min(MAX_LOOKAHEAD, Math.max(this.lookahead, gap * 1.6));
-      else this.lookahead = Math.max(LOOKAHEAD, this.lookahead - 0.0005);
+      const max = Math.max(MAX_LOOKAHEAD, this.baseLookahead * 2);
+      if (gap > this.lookahead * 0.5) this.lookahead = Math.min(max, Math.max(this.lookahead, gap * 1.6));
+      else this.lookahead = Math.max(this.baseLookahead, this.lookahead - 0.0005);
     }
     this.lastPump = t0;
     // Recover from a stall: skip steps that are already in the past instead of bursting them.
