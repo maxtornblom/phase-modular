@@ -1,0 +1,122 @@
+// Genre-aware randomization of a single module's sound and pattern.
+import type { Genre } from '../genres';
+import { Rng } from '../rng';
+import type { ModuleState, ParamValue } from '../types';
+import { generateDrums } from './drums';
+import { generateBass, generateLead, generateSequence } from './melodic';
+
+type P = Record<string, ParamValue>;
+const r2 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** Regenerate only the pattern of a module from its current params. */
+export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['pattern'] {
+  const p = m.params;
+  switch (m.type) {
+    case 'drums':
+      return generateDrums(rng, String(p.style));
+    case 'bass':
+      return generateBass(rng, String(p.style));
+    case 'lead':
+      return generateLead(rng, String(p.mode));
+    case 'sequencer':
+      return generateSequence(rng, Number(p.length), Number(p.range), String(p.mode));
+    default:
+      return undefined;
+  }
+}
+
+export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
+  const R = (a: number, b: number) => r2(rng.range(a, b));
+  const dens = () => R(g.density[0], g.density[1]);
+  const p: P = { ...m.params };
+  switch (m.type) {
+    case 'clock':
+      p.rate = rng.weighted([['1', 8], ['2', 1], ['0.5', 1]]);
+      break;
+    case 'drums':
+      Object.assign(p, {
+        style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.1, 0.5),
+        kickTune: R(42, 60), kickDecay: R(g.kickDecay[0], g.kickDecay[1]), kickDrive: g.id === 'industrial' ? R(0.4, 0.9) : R(0, 0.35),
+        snareTone: R(0.2, 0.8), hatDecay: R(0.1, 0.5), hatTone: R(0.3, 0.8), percTune: R(0.1, 0.9),
+        kickLevel: R(0.85, 0.95), snareLevel: R(0.45, 0.65), clapLevel: R(0.45, 0.65), hatLevel: R(0.35, 0.55), ohhLevel: R(0.3, 0.45), percLevel: R(0.3, 0.5),
+      });
+      break;
+    case 'bass': {
+      const style = rng.pick(g.bassStyles);
+      Object.assign(p, {
+        style, wave: rng.pick(g.bassWaves), density: Math.min(1, dens() + 0.15), prob: R(0.05, 0.25), variation: R(0.1, 0.4),
+        octave: style === 'acid' ? 2 : 1, sub: style === 'acid' ? 0 : R(0.2, 0.6), cutoff: R(g.bassCutoff[0], g.bassCutoff[1]),
+        res: R(g.bassRes[0], g.bassRes[1]), envAmt: style === 'acid' ? R(0.5, 0.9) : R(0.2, 0.6), decay: style === 'sub' ? R(0.3, 0.8) : R(0.08, 0.35),
+        drive: R(g.bassDrive[0], g.bassDrive[1]), glide: style === 'acid' ? R(0.04, 0.09) : R(0.01, 0.05), level: R(0.7, 0.82),
+      });
+      break;
+    }
+    case 'lead': {
+      const mode = rng.pick(g.leadModes);
+      const env: Record<string, [number, number, number, number]> = {
+        stab: [0.002, R(0.12, 0.3), R(0, 0.2), R(0.1, 0.3)],
+        melody: [R(0.005, 0.05), R(0.2, 0.6), R(0.3, 0.6), R(0.2, 0.8)],
+        arp: [0.002, R(0.08, 0.25), R(0.1, 0.3), R(0.08, 0.3)],
+        riff: [0.003, R(0.1, 0.3), R(0.1, 0.4), R(0.1, 0.3)],
+      };
+      const [a, d, s, rl] = env[mode];
+      Object.assign(p, {
+        mode, arpDir: rng.pick(['up', 'down', 'updown', 'random']), wave: rng.pick(g.leadWaves), wave2: rng.pick(['none', 'saw', 'square', 'triangle', 'sine']),
+        density: Math.min(1, dens() + (mode === 'arp' ? 0.25 : 0)), prob: R(0.1, 0.35), variation: R(0.1, 0.45), octave: mode === 'stab' ? 4 : rng.pick([4, 5]),
+        detune: R(3, 20), attack: a, decay: d, sustain: s, release: rl, cutoff: R(900, 5000), res: R(0, 9), envAmt: R(0.2, 0.7),
+        modRate: R(0.2, 6), modDepth: R(0, 0.3), modDest: rng.pick(['cutoff', 'cutoff', 'pitch']), level: R(0.38, 0.52),
+      });
+      break;
+    }
+    case 'pad': {
+      const movement = rng.pick(g.padMoves);
+      Object.assign(p, {
+        movement, voicing: rng.pick(['triad', 'seventh', 'seventh', 'ninth']), wave: rng.pick(['saw', 'saw', 'triangle', 'square']), octave: rng.pick([3, 4]),
+        detune: R(6, 25), attack: movement === 'swell' ? R(1.5, 3.5) : movement === 'stab' ? 0.01 : R(0.3, 1.2), release: movement === 'stab' ? R(0.2, 0.5) : R(1, 4),
+        cutoff: R(600, 3000), res: R(0, 4), chorus: R(0.3, 0.8), space: R(0.3, 0.8), level: R(0.28, 0.42),
+      });
+      break;
+    }
+    case 'sequencer':
+      Object.assign(p, {
+        length: rng.pick(['8', '12', '16', '16', '32']), density: dens(), prob: R(0.1, 0.4), evolve: R(0.1, 0.6), range: rng.int(4, 9), octave: rng.pick([3, 4]), gate: R(0.3, 1),
+      });
+      break;
+    case 'lfo':
+      Object.assign(p, { shape: rng.pick(['sine', 'triangle', 'sine', 'sawtooth', 'random']), rate: rng.pick(['4', '8', '16', '32', '2']), depth: R(0.2, 0.7) });
+      break;
+    case 'reverb':
+      Object.assign(p, { size: R(1.5, 6), damp: R(0.2, 0.6), predelay: R(0, 0.05), mix: R(0.2, 0.45) });
+      break;
+    case 'delay':
+      Object.assign(p, { time: rng.pick(['0.75', '0.5', '1', '1.5']), feedback: R(0.3, 0.6), tone: R(2000, 6000), pingpong: rng.chance(0.7), mix: R(0.15, 0.35) });
+      break;
+    case 'distortion':
+      Object.assign(p, { mode: rng.pick(['soft', 'hard', 'fold']), drive: R(0.2, 0.7), tone: R(2000, 8000), mix: R(0.3, 0.8), level: R(0.6, 0.75) });
+      break;
+    case 'lowpass':
+      Object.assign(p, { cutoff: R(1500, 6000), res: R(0, 6) });
+      break;
+    case 'highpass':
+      Object.assign(p, { cutoff: R(80, 300), res: R(0, 3) });
+      break;
+    case 'compressor':
+      Object.assign(p, { threshold: R(-24, -12), ratio: R(2, 6), attack: R(0.003, 0.03), release: R(0.1, 0.3), makeup: R(2, 6) });
+      break;
+    case 'bitcrusher':
+      Object.assign(p, { bits: rng.int(4, 10), rate: rng.int(1, 8), mix: R(0.2, 0.5) });
+      break;
+    default:
+      break;
+  }
+  return p;
+}
+
+/** Randomize a module's params and pattern. Locked modules are returned unchanged. */
+export function randomizeModule(m: ModuleState, g: Genre, rng: Rng): ModuleState {
+  if (m.locked) return m;
+  const params = randomParams(m, g, rng);
+  const next: ModuleState = { ...m, params };
+  const pattern = regeneratePattern(next, rng);
+  return pattern ? { ...next, pattern } : next;
+}

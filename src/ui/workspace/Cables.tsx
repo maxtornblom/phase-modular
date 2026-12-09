@@ -1,0 +1,67 @@
+import { portDef, portOffset } from '../../core/moduleSpecs';
+import type { Cable, ModuleState, SignalType } from '../../core/types';
+import { disconnect } from '../../state/actions';
+
+export const SIGNAL_COLORS: Record<SignalType, string> = {
+  audio: '#ff9f43',
+  note: '#4cc9f0',
+  mod: '#c792ea',
+  clock: '#7bd389',
+};
+
+export function cablePath(x1: number, y1: number, x2: number, y2: number): string {
+  const dist = Math.hypot(x2 - x1, y2 - y1);
+  const sag = Math.min(140, dist * 0.22) + 18;
+  const dx = Math.max(30, Math.abs(x2 - x1) * 0.35);
+  return `M ${x1} ${y1} C ${x1 + dx} ${y1 + sag}, ${x2 - dx} ${y2 + sag}, ${x2} ${y2}`;
+}
+
+export interface PendingCable {
+  type: SignalType;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  fromOut: boolean;
+}
+
+interface Props {
+  cables: Cable[];
+  modules: Map<string, ModuleState>;
+  pending: PendingCable | null;
+}
+
+export function Cables({ cables, modules, pending }: Props) {
+  return (
+    <svg className="cables">
+      {cables.map((c) => {
+        const a = modules.get(c.from.module);
+        const b = modules.get(c.to.module);
+        if (!a || !b) return null;
+        const def = portDef(a.type, c.from.port, 'out');
+        if (!def) return null;
+        const o1 = portOffset(a.type, c.from.port, 'out');
+        const o2 = portOffset(b.type, c.to.port, 'in');
+        const d = cablePath(a.x + o1.x, a.y + o1.y, b.x + o2.x, b.y + o2.y);
+        const color = SIGNAL_COLORS[def.type];
+        return (
+          <g key={c.id} className={`cable sig-${def.type}`} onClick={() => disconnect(c.id)}>
+            <title>Click to remove {def.type} cable</title>
+            <path d={d} className="cable-hit" />
+            <path d={d} className="cable-shadow" />
+            <path d={d} className="cable-line" stroke={color} />
+          </g>
+        );
+      })}
+      {pending && (
+        <g className="cable pending">
+          <path
+            d={pending.fromOut ? cablePath(pending.x1, pending.y1, pending.x2, pending.y2) : cablePath(pending.x2, pending.y2, pending.x1, pending.y1)}
+            className="cable-line"
+            stroke={SIGNAL_COLORS[pending.type]}
+          />
+        </g>
+      )}
+    </svg>
+  );
+}
