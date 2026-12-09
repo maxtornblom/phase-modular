@@ -118,10 +118,11 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       break;
   }
   if (g.id === 'krautrock') {
-    // machine-exact repetition: no probabilistic notes, no per-bar variation
-    if (m.type === 'drums') Object.assign(p, { prob: 0, variation: 0, hatDecay: R(0.05, 0.2), percTune: R(0.3, 0.8) });
-    if (m.type === 'bass') Object.assign(p, { prob: 0, variation: 0 });
-    if (m.type === 'lead') Object.assign(p, { prob: 0, variation: 0, modDepth: R(0, 0.06) });
+    // tight steps (no random note dropping), with slow structured change over several bars
+    if (m.type === 'drums') Object.assign(p, { prob: 0, variation: R(0.1, 0.2), hatDecay: R(0.05, 0.2), percTune: R(0.3, 0.8) });
+    if (m.type === 'bass') Object.assign(p, { prob: 0, variation: R(0.05, 0.12) });
+    if (m.type === 'lead') Object.assign(p, { prob: 0, variation: R(0.15, 0.3), modDepth: R(0, 0.06) });
+    if (m.type === 'lfo') Object.assign(p, { shape: rng.pick(['sine', 'triangle']), rate: rng.pick(['16', '32']), depth: R(0.2, 0.5) });
   }
   return p;
 }
