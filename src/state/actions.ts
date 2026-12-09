@@ -1,7 +1,7 @@
 // All patch mutations. Pure functions of the current state; the engine follows via subscription.
 import { generateProgression } from '../core/generate/melodic';
 import { randomizeModule as randomizeOne, regeneratePattern } from '../core/generate/params';
-import { buildSetup, factoryPreset } from '../core/generate/setup';
+import { addPartSetup, buildSetup, factoryPreset } from '../core/generate/setup';
 import { getGenre } from '../core/genres';
 import { SPECS, portDef } from '../core/moduleSpecs';
 import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
@@ -151,8 +151,14 @@ export function randomizeAll(genre?: string) {
   if (first || genre) requestFit();
 }
 
+/** Add a single source part to the current patch, properly generated and wired. */
+export function addPart(type: ModuleType) {
+  store.updatePatch((p) => addPartSetup(p, type, new Rng()));
+  requestFit();
+}
+
 export function loadFactoryPreset(genre: string) {
-  const seeds: Record<string, number> = { minimal: 11, detroit: 23, melodic: 37, industrial: 41, acid: 53, deephouse: 67, proghouse: 71, trance: 83, ambient: 97, synthpop: 101, electro: 113, motorik: 127, italo: 131, minimalwave: 139 };
+  const seeds: Record<string, number> = { minimal: 11, detroit: 23, melodic: 37, industrial: 41, acid: 53, deephouse: 67, proghouse: 71, trance: 83, ambient: 97, synthpop: 101, electro: 113, motorik: 127, italo: 131, minimalwave: 139, dnb: 151, ukg: 157, ebm: 163, bigbeat: 167, krautrock: 173 };
   const base = createEmptyPatch();
   store.set({ patch: { ...factoryPreset(base, genre, seeds[genre] ?? 1), view: store.get().patch.view }, selected: null });
   requestFit();

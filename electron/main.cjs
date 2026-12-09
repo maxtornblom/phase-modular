@@ -17,6 +17,7 @@ function createWindow() {
     minHeight: 640,
     backgroundColor: '#0d0e10',
     title: 'PHASE',
+    icon: path.join(__dirname, '..', 'build', 'icons', '512x512.png'),
     show: !SELFTEST && !SHOT,
     autoHideMenuBar: true,
     webPreferences: {

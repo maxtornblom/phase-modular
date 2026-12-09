@@ -12,6 +12,8 @@ export const SCALES: Record<string, { label: string; steps: number[] }> = {
   lydian: { label: 'Lydian', steps: [0, 2, 4, 6, 7, 9, 11] },
   minorPent: { label: 'Minor Pent.', steps: [0, 3, 5, 7, 10] },
   majorPent: { label: 'Major Pent.', steps: [0, 2, 4, 7, 9] },
+  locrian: { label: 'Locrian', steps: [0, 1, 3, 5, 6, 8, 10] },
+  blues: { label: 'Blues', steps: [0, 3, 5, 6, 7, 10] },
 };
 
 export type ScaleId = keyof typeof SCALES;

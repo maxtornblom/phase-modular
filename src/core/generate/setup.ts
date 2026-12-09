@@ -77,7 +77,7 @@ class Builder {
 }
 
 /** Randomize the whole machine in the given genre. Locked modules and harmony survive untouched. */
-export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng()): Patch {
+export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = []): Patch {
   const g = getGenre(genreId);
   let keep = patch.modules.filter((m) => m.locked || m.type === 'output');
   // on a fresh rack, put the output where the layout expects it
@@ -98,8 +98,9 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng()):
     pad: chance('pad', 0.5),
     sequencer: chance('sequencer', 0.3),
   };
-  // always honour locked modules
+  // always honour locked modules and forced parts
   for (const m of keep) if (SOURCES.includes(m.type)) want[m.type] = true;
+  for (const t of forceParts) want[t] = true;
 
   const src: Partial<Record<ModuleType, ModuleState>> = {};
   for (const t of SOURCES) if (want[t]) src[t] = b.get(t, SRC_COL[t]!);
@@ -168,6 +169,24 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng()):
     harmony: keepHarmony ? patch.harmony : { progression: generateProgression(rng, g.progressions), barsPerChord: rng.pick(g.barsPerChord), locked: false },
     modules: b.modules,
     cables: b.cables,
+  };
+}
+
+/**
+ * Add a single source part to an existing patch, properly wired.
+ * All existing modules are locked for this call so they're preserved as-is.
+ */
+export function addPartSetup(patch: Patch, type: ModuleType, rng: Rng = new Rng()): Patch {
+  const lockedPatch: Patch = {
+    ...patch,
+    modules: patch.modules.map((m) => ({ ...m, locked: true })),
+  };
+  const result = buildSetup(lockedPatch, patch.genre, rng, [type]);
+  // Restore original locked state for pre-existing modules
+  const origLocked = new Map(patch.modules.map((m) => [m.id, m.locked]));
+  return {
+    ...result,
+    modules: result.modules.map((m) => (origLocked.has(m.id) ? { ...m, locked: origLocked.get(m.id)! } : m)),
   };
 }
 

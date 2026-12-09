@@ -81,8 +81,8 @@ input:focus-visible {
   width: 158px;
   flex: none;
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
 }
 .brand span {
   font-weight: 400;
@@ -90,6 +90,9 @@ input:focus-visible {
   color: var(--muted);
   font-size: 11px;
 }
+.brand-icon { flex: none; }
+.brand-wave-o { filter: drop-shadow(0 0 2px #ff9f43); }
+.brand-wave-c { filter: drop-shadow(0 0 2px #4cc9f0); }
 .group {
   display: flex;
   align-items: center;
@@ -163,6 +166,59 @@ input:focus-visible {
 }
 .randomize svg {
   transition: transform 0.2s;
+}
+.add-part-wrap {
+  position: relative;
+}
+.add-part-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.add-part-btn:hover {
+  color: var(--text);
+  border-color: var(--note);
+}
+.add-part-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 100;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 130px;
+  box-shadow: 0 8px 24px #00000088;
+}
+.add-part-pop button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: none;
+  background: none;
+  text-align: left;
+  color: var(--text);
+}
+.add-part-pop button:hover {
+  background: var(--panel-2);
+}
+.add-part-pop button i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
 }
 .chord-chip {
   display: flex;
