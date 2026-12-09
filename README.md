@@ -2,9 +2,7 @@
 
 ![PHASE modular screenshot](docs/screenshot.png)
 
-A generative modular synthesizer that builds and plays a full electronic music machine from a single button press. Each patch is a rack of interconnected modules — drums, bass, lead, pad, sequencer, LFO, effects — wired together procedurally and shaped by a chosen genre.
-
-Built with Electron, Vite, React, TypeScript, and the Web Audio API.
+Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time through the Web Audio API with no samples.
 
 ---
 
