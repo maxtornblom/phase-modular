@@ -117,6 +117,12 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     default:
       break;
   }
+  if (g.id === 'krautrock') {
+    // machine-exact repetition: no probabilistic notes, no per-bar variation
+    if (m.type === 'drums') Object.assign(p, { prob: 0, variation: 0, hatDecay: R(0.05, 0.2), percTune: R(0.3, 0.8) });
+    if (m.type === 'bass') Object.assign(p, { prob: 0, variation: 0 });
+    if (m.type === 'lead') Object.assign(p, { prob: 0, variation: 0, modDepth: R(0, 0.06) });
+  }
   return p;
 }
 

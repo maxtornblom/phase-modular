@@ -171,11 +171,38 @@ export function generateDrums(rng: Rng, style: string): DrumPattern {
       sprinkle('perc', 3, 0.4, 0.85, [0, 4, 8, 12]);
       break;
     case 'electronic':
-      // robotic drum machine: perfect four-on-floor, hard clap backbeat, steady 16th hats — no variation
-      four();
-      backbeat('clap', 1);
-      for (let s = 0; s < len; s++) set('chh', s, 1, s % 4 === 0 ? 0.45 : s % 2 === 0 ? 0.75 : 0.6);
+    {
+      // Kraftwerk-style drum machine: fixed figures, every hit at full weight so each bar repeats exactly
+      const eighthHats = () => { for (let s = 0; s < len; s += 2) set('chh', s, 1, s % 4 === 0 ? 0.55 : 0.8); };
+      switch (rng.pick(['robots', 'trans', 'numbers'])) {
+        case 'robots': {
+          set('kick', 0, 1, 1);
+          set('kick', 8, 1, 1);
+          const pickup = rng.pick([6, 10, -1]);
+          if (pickup >= 0) set('kick', pickup, 1, 0.8);
+          backbeat('snare', 1);
+          eighthHats();
+          for (const s of rng.pick([[3, 11], [7, 15], [6, 14], []])) set('perc', s, 1, 0.75);
+          break;
+        }
+        case 'trans':
+          four();
+          backbeat('snare', 1);
+          backbeat('clap', 1);
+          eighthHats();
+          for (const s of [2, 6, 10, 14]) set('perc', s, 1, 0.6);
+          break;
+        default:
+          set('kick', 0, 1, 1);
+          set('kick', 6, 1, 0.9);
+          set('kick', 10, 1, 0.9);
+          backbeat('clap', 1);
+          set('snare', 12, 1, 0.7);
+          for (let s = 0; s < len; s++) set('chh', s, 1, s % 4 === 2 ? 0.85 : s % 2 === 0 ? 0.6 : 0.45);
+          for (const s of rng.pick([[3, 9, 13], [2, 7, 14], [5, 11, 15]])) set('perc', s, 1, 0.8);
+      }
       break;
+    }
     case 'sparse':
       set('kick', 0, rng.range(0.6, 1), 0.8);
       set('kick', rng.pick([10, 11]), rng.range(0.2, 0.45), 0.6);

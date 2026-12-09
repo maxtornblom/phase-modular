@@ -80,6 +80,7 @@ export const BASS_STYLES = optsL(
   ['arpbass', 'Arp'],
   ['reese', 'Reese'],
   ['stepbass', 'Step'],
+  ['robot', 'Robot'],
 );
 
 export const SPECS: Record<ModuleType, ModuleSpec> = {
