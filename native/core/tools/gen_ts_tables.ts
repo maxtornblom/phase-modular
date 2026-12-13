@@ -249,5 +249,48 @@ out.push('inline const SeqCase* const kSeqCases[] = {' + seqCases.map((c) => `&k
       }
   out.push('};');
 }
+// effects part 1: shaperCurve per mode (DistortionModule) and the real bitcrusher worklet process()
+{
+  const { shaperCurve } = await import('../../../src/engine/synth/util');
+  const f9 = (x: number) => Number(x.toPrecision(9)).toString();
+  out.push('struct ShaperCase { const char* mode; int modeId; double drive; double c[33]; }; // c[k] = curve[min(64k, 2047)]');
+  out.push('inline const ShaperCase kShaperCases[] = {');
+  for (const [mode, id] of [['soft', 0], ['hard', 1], ['fold', 2], ['bogus', 0]] as const)
+    for (const drive of [0, 0.4, 1]) {
+      const c = shaperCurve(drive, mode as any);
+      const v = Array.from({ length: 33 }, (_, k) => f9(c[Math.min(64 * k, 2047)]));
+      out.push(`  { "${mode}", ${id}, ${drive}, {${v.join(',')}} },`);
+    }
+  out.push('};');
+
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../../src/engine/worklets/bitcrusher.js', import.meta.url), 'utf8');
+  let Proc: any;
+  new Function('AudioWorkletProcessor', 'registerProcessor', src)(class {}, (_n: string, c: any) => (Proc = c));
+  const Q = 128, NQ = 5, N = Q * NQ;
+  const input = new Float32Array(N);
+  for (let i = 0; i < N; i++)
+    input[i] = i % 7 === 0 ? ((i % 33) - 16) / 32 : 0.95 * Math.sin(i * 0.05) + 0.03 * Math.sin(i * 0.71); // dyadic: rounding halves
+  out.push(`inline const double kCrushIn[${N}] = {` + Array.from(input, f9).join(',') + '};');
+  out.push(`struct CrushCase { double q[${NQ}][3]; double out[${N}]; }; // per quantum {bits, down, mix}`);
+  out.push('inline const CrushCase kCrushCases[] = {');
+  const cases: number[][][] = [
+    [[8, 4, 0.5]], [[1, 1, 1]], [[5, 3, 1]], [[16, 1, 0.25]], [[3.5, 7, 0.8]], [[4, 40, 1]], [[2, 2.5, 1]],
+    [[8, 4, 1], [2, 5, 1], [6, 64, 0.5], [1, 1, 1], [12, 3, 0.3]],
+  ];
+  for (const cs of cases) {
+    const p = new Proc();
+    const res = new Float32Array(N);
+    const sched = Array.from({ length: NQ }, (_, k) => cs[Math.min(k, cs.length - 1)]);
+    for (let k = 0; k < NQ; k++) {
+      const o = [new Float32Array(Q), new Float32Array(Q)];
+      const [bits, down, mix] = sched[k];
+      p.process([[input.subarray(k * Q, (k + 1) * Q)]], [o], { bits: Float32Array.of(bits), down: Float32Array.of(down), mix: Float32Array.of(mix) });
+      res.set(o[0], k * Q);
+    }
+    out.push(`  { {${sched.map((s) => `{${s.join(',')}}`).join(',')}}, {` + Array.from(res, f9).join(',') + '} },');
+  }
+  out.push('};');
+}
 out.push('} // namespace gen');
 console.log(out.join('\n'));

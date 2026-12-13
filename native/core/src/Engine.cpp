@@ -119,13 +119,13 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::lead: return NodeKind::lead;
         case ModuleType::pad: return NodeKind::pad;
         case ModuleType::lfo: return NodeKind::lfo;
+        case ModuleType::lowpass:
+        case ModuleType::highpass: return NodeKind::filter;
+        case ModuleType::distortion: return NodeKind::distortion;
+        case ModuleType::bitcrusher: return NodeKind::bitcrusher;
         case ModuleType::reverb:
         case ModuleType::delay:
-        case ModuleType::distortion:
-        case ModuleType::lowpass:
-        case ModuleType::highpass:
         case ModuleType::compressor:
-        case ModuleType::bitcrusher:
         case ModuleType::chorus:
         case ModuleType::flanger: return NodeKind::bypass;
         default: return NodeKind::silent;
@@ -138,6 +138,17 @@ struct Control
     double value = 0;
     uint64_t seedValue = 0;
 };
+
+/** An effect's `in`: the sum of its audio inputs, written into its own buffer (processed in place). */
+void sumInputs(const CompiledGraph& g, CompiledModule& m, int n) noexcept
+{
+    std::memset(m.buf, 0, sizeof(float) * (size_t) n);
+    for (int in : m.audioInputs)
+    {
+        const float* src = g.modules[(size_t) in].buf;
+        for (int i = 0; i < n; ++i) m.buf[i] += src[i];
+    }
+}
 
 struct PendingNote
 {
@@ -159,6 +170,10 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<PadState> pad;
         std::shared_ptr<SequencerState> seq;
         std::shared_ptr<LfoState> lfo;
+        std::shared_ptr<FilterState> filter;
+        std::shared_ptr<DistortionState> distortion;
+        std::shared_ptr<BitcrusherState> bitcrusher;
+        int curveMode = 0; // distortion curve cache key (with curveDrive)
         StepPattern lastNotes;
         bool hasPattern = false;
         DrumPattern lastPattern;
@@ -311,6 +326,9 @@ struct Engine::Impl final : ModuleHost
                 }
                 if (ms.type == ModuleType::sequencer) lv.seq = std::make_shared<SequencerState>(cm.handle);
                 if (ms.type == ModuleType::lfo) lv.lfo = std::make_shared<LfoState>(cm.handle);
+                if (cm.kind == NodeKind::filter) lv.filter = std::make_shared<FilterState>(cm.handle);
+                if (cm.kind == NodeKind::distortion) lv.distortion = std::make_shared<DistortionState>(cm.handle);
+                if (cm.kind == NodeKind::bitcrusher) lv.bitcrusher = std::make_shared<BitcrusherState>(cm.handle);
             }
             if (cm.kind == NodeKind::clock)
             {
@@ -498,6 +516,37 @@ struct Engine::Impl final : ModuleHost
                 cm.lfoParams = std::move(p);
                 cm.lfo = lv.lfo;
             }
+            else if (cm.kind == NodeKind::filter) // moduleSpecs defaults: lowpass 4000 / 2, highpass 200 / 1
+            {
+                const bool hp = ms.type == ModuleType::highpass;
+                cm.filterParams = std::make_unique<FilterParams>(
+                    FilterParams { hp, num(ms, "cutoff", hp ? 200.0 : 4000.0), num(ms, "res", hp ? 1.0 : 2.0) });
+                cm.filter = lv.filter;
+            }
+            else if (cm.kind == NodeKind::distortion)
+            {
+                auto p = std::make_unique<DistortionParams>();
+                p->mode = DistortionParams::modeOf(str(ms, "mode", "soft"));
+                p->drive = num(ms, "drive", 0.4);
+                p->tone = num(ms, "tone", 5000);
+                p->mix = num(ms, "mix", 0.7);
+                p->level = num(ms, "level", 0.7);
+                if (!(p->drive == lv.curveDrive) || p->mode != lv.curveMode || !lv.curve)
+                {
+                    lv.curveDrive = p->drive;
+                    lv.curveMode = p->mode;
+                    lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->drive, p->mode));
+                }
+                p->curve = lv.curve;
+                cm.distortionParams = std::move(p);
+                cm.distortion = lv.distortion;
+            }
+            else if (cm.kind == NodeKind::bitcrusher)
+            {
+                cm.bitcrusherParams = std::make_unique<BitcrusherParams>(
+                    BitcrusherParams { num(ms, "bits", 8), num(ms, "rate", 4), num(ms, "mix", 0.5) });
+                cm.bitcrusher = lv.bitcrusher;
+            }
             g->modules.push_back(std::move(cm));
         }
         // forget modules that left the patch (their state lives on in graphs that still reference it)
@@ -618,6 +667,9 @@ struct Engine::Impl final : ModuleHost
                     seedTrack(m);
                 }
             }
+            if (m.filter) m.filter->adopt(*m.filterParams, now);
+            if (m.distortion) m.distortion->adopt(*m.distortionParams, now);
+            if (m.bitcrusher) m.bitcrusher->adopt(*m.bitcrusherParams, now);
             if (!m.track) continue;
             if (m.drums) m.drums->adopt(*m.drumsParams);
             if (m.bass) m.bass->adopt(*m.bassParams, now);
@@ -832,6 +884,18 @@ struct Engine::Impl final : ModuleHost
                                                        modSum(G, m, ModPort::pitch, pitch, n));
                         break;
                     case NodeKind::pad: m.pad->render(*m.padParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n)); break;
+                    case NodeKind::filter:
+                        sumInputs(G, m, n);
+                        m.filter->process(*m.filterParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n));
+                        break;
+                    case NodeKind::distortion:
+                        sumInputs(G, m, n);
+                        m.distortion->process(*m.distortionParams, m.buf, n, grid, frame);
+                        break;
+                    case NodeKind::bitcrusher:
+                        sumInputs(G, m, n);
+                        m.bitcrusher->process(m.buf, n, grid, frame);
+                        break;
                     case NodeKind::bypass:
                     case NodeKind::output:
                         std::memset(m.buf, 0, sizeof(float) * (size_t) n);
