@@ -119,6 +119,17 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         s.cables.push_back(cable("c6", "led", "out", "out", "in"));
         s.song.parts[1].muted.push_back("led");
     }
+    const size_t padIdx = s.modules.size(); // pad with chorus + space (partitioned convolution), knob edits below
+    {
+        ModuleSnapshot pad;
+        pad.id = "pad";
+        pad.type = ModuleType::pad;
+        pad.params = { { "movement", std::string("pulse") }, { "voicing", std::string("ninth") }, { "chorus", 0.8 },
+                       { "space", 0.7 } };
+        s.modules.push_back(pad);
+        s.cables.push_back(cable("c7", "clk", "out", "pad", "clk"));
+        s.cables.push_back(cable("c8", "pad", "out", "out", "in"));
+    }
     Engine e;
     e.prepare(48000, 480);
     e.seed(3);
@@ -130,8 +141,15 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     NoteBlock notes { nb.data(), (int) nb.size(), 0 };
     long total = 0, totalFrees = 0;
     int noteCount = 0, bassNotes = 0, leadNotes = 0;
+    int padChords = 0;
     for (int i = 0; i < 3000; ++i)
     {
+        if (i % 97 == 0) // pad knob edits, applied by the setSnapshot below
+        {
+            setParam(s.modules[padIdx], "space", (i % 3) * 0.4);
+            setParam(s.modules[padIdx], "chorus", (i % 4) * 0.3);
+            setParam(s.modules[padIdx], "movement", std::string(i % 2 ? "sustain" : "pulse"));
+        }
         if (i % 97 == 0) // knob edit -> new graph (allocates on this "message thread", not in process)
         {
             setParam(s.modules[1], "kickDrive", (i % 5) * 0.2);
@@ -162,7 +180,7 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         std::string id;
         for (int k = 0; k < notes.count; ++k)
             if (e.handleToId(notes.data[k].sourceHandle, id) && id == "led") ++leadNotes;
-        e.drainActivity([](const ActivityOut&) {});
+        e.drainActivity([&](const ActivityOut& a) { padChords += e.handleToId(a.moduleHandle, id) && id == "pad" ? 1 : 0; });
         e.collectGarbage();
     }
     CHECK(total == 0);
@@ -170,4 +188,5 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     CHECK(noteCount > 100);
     CHECK(bassNotes > 50);
     CHECK(leadNotes > 50);
+    CHECK(padChords > 20);
 }

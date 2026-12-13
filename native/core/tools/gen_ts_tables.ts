@@ -1,5 +1,5 @@
 // Regenerate the TS reference tables: npx vite-node native/core/tools/gen_ts_tables.ts > native/core/tests/gen_ts_tables.h
-import { SCALES, degreeToMidi, midiToHz, midiToDegree, scaleLength, degreeToSemis } from '../../../src/core/theory';
+import { SCALES, chordDegrees, degreeToMidi, midiToHz, midiToDegree, scaleLength, degreeToSemis } from '../../../src/core/theory';
 import { chordRootAt } from '../../../src/core/semantics';
 import { Rng } from '../../../src/core/rng';
 import { NoteRuntime } from '../../../src/engine/modules/noteRuntime';
@@ -104,5 +104,24 @@ for (const [name, key, scale, prog, bpc, mode, arpDir, octave, density, prob, va
   out.push(`inline const LeadCase kLead_${name} = { "${name}", ${key}, "${scale}", {${pr.join(',')}}, ${prog.length}, ${bpc}, "${mode}", "${arpDir}", ${octave}, ${density}, ${prob}, ${variation}, ${groove}, ${seed}, {${steps}}, ${notes.length}, kLeadNotes_${name}, ${fmt(r.next())} };`);
 }
 out.push('inline const LeadCase* const kLeadCases[] = {' + leadCases.map((c) => `&kLead_${c[0]}`).join(',') + '};');
+// pad chord tones: PadModule.onClock/chord pitch path (chordRootAt -> root shift -> chordDegrees -> degreeToMidi)
+const PAD_SIZES: Record<string, number> = { triad: 3, seventh: 4, ninth: 5 };
+out.push('struct PadCase { int key; const char* scale; int prog[4]; int progN; int bpc; int octave; const char* voicing; int size; int root[8]; int midi[8][5]; };');
+out.push('inline const PadCase kPadCases[] = {');
+for (const voicing of ['triad', 'seventh', 'ninth', 'bogus'])
+  for (const [key, scale, prog, bpc, octave] of [[9, 'minor', [0, 5, 3, 4], 1, 3], [2, 'dorian', [0, 6, 2, 4], 2, 4], [0, 'minorPent', [3, 4], 1, 2]] as const) {
+    const roots: number[] = [];
+    const midis: string[] = [];
+    for (let bar = 0; bar < 8; bar++) {
+      const root = chordRootAt({ progression: [...prog], barsPerChord: bpc }, bar * 16);
+      const r = root > 3 ? root - scaleLength(scale) : root;
+      const degs = chordDegrees(r, PAD_SIZES[voicing] ?? 4);
+      roots.push(r);
+      midis.push('{' + [...degs.map((d) => degreeToMidi(key, scale, d, octave)), 0, 0, 0, 0, 0].slice(0, 5).join(',') + '}');
+    }
+    const pr = [...prog, 0, 0, 0, 0].slice(0, 4);
+    out.push(`  { ${key}, "${scale}", {${pr.join(',')}}, ${prog.length}, ${bpc}, ${octave}, "${voicing}", ${PAD_SIZES[voicing] ?? 4}, {${roots.join(',')}}, {${midis.join(',')}} },`);
+  }
+out.push('};');
 out.push('} // namespace gen');
 console.log(out.join('\n'));

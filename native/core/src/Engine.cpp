@@ -117,6 +117,7 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::drums: return NodeKind::drums;
         case ModuleType::bass: return NodeKind::bass;
         case ModuleType::lead: return NodeKind::lead;
+        case ModuleType::pad: return NodeKind::pad;
         case ModuleType::reverb:
         case ModuleType::delay:
         case ModuleType::distortion:
@@ -154,6 +155,7 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<DrumsState> drums;
         std::shared_ptr<BassState> bass;
         std::shared_ptr<LeadState> lead;
+        std::shared_ptr<PadState> pad;
         StepPattern lastNotes;
         bool hasPattern = false;
         DrumPattern lastPattern;
@@ -165,6 +167,17 @@ struct Engine::Impl final : ModuleHost
     std::unordered_map<uint32_t, std::string> handleNames;
     std::unordered_map<std::string, Live> live;
     uint32_t nextHandle = 2;
+    std::shared_ptr<const dsp::ConvolverIR> padIR; // pad `space` impulse at padIRsr (shared by all pads)
+    double padIRsr = 0;
+    const std::shared_ptr<const dsp::ConvolverIR>& padSpaceIR(double rate)
+    {
+        if (!padIR || padIRsr != rate)
+        {
+            padIR = makePadSpaceIR(rate);
+            padIRsr = rate;
+        }
+        return padIR;
+    }
 
     // ---------------- shared ----------------
     std::atomic<CompiledGraph*> pending { nullptr };
@@ -283,6 +296,11 @@ struct Engine::Impl final : ModuleHost
                 if (ms.type == ModuleType::drums) lv.drums = std::make_shared<DrumsState>(cm.handle);
                 if (ms.type == ModuleType::bass) lv.bass = std::make_shared<BassState>(cm.handle);
                 if (ms.type == ModuleType::lead) lv.lead = std::make_shared<LeadState>(cm.handle);
+                if (ms.type == ModuleType::pad)
+                {
+                    lv.pad = std::make_shared<PadState>(cm.handle);
+                    lv.pad->setSpaceIR(padSpaceIR(sr));
+                }
             }
             if (cm.kind == NodeKind::clock)
             {
@@ -414,6 +432,30 @@ struct Engine::Impl final : ModuleHost
                 cm.lead = lv.lead;
                 cm.track = cm.lead.get();
             }
+            else if (cm.kind == NodeKind::pad)
+            {
+                auto p = std::make_unique<PadParams>();
+                const std::string mv = str(ms, "movement", "sustain");
+                p->movement = mv == "pulse" ? PadParams::Movement::pulse
+                              : mv == "stab" ? PadParams::Movement::stab
+                              : mv == "swell" ? PadParams::Movement::swell
+                                              : PadParams::Movement::sustain;
+                const std::string vc = str(ms, "voicing", "seventh");
+                p->size = vc == "triad" ? 3 : vc == "ninth" ? 5 : 4; // SIZES[voicing] ?? 4
+                p->wave = oscType(str(ms, "wave", "saw"));
+                p->octave = num(ms, "octave", 3);
+                p->detune = num(ms, "detune", 12);
+                p->attack = num(ms, "attack", 0.8);
+                p->release = num(ms, "release", 1.5);
+                p->cutoff = num(ms, "cutoff", 1400);
+                p->res = num(ms, "res", 1);
+                p->chorus = num(ms, "chorus", 0.5);
+                p->space = num(ms, "space", 0.5);
+                p->level = num(ms, "level", 0.45);
+                cm.padParams = std::move(p);
+                cm.pad = lv.pad;
+                cm.track = cm.pad.get();
+            }
             g->modules.push_back(std::move(cm));
         }
         // forget modules that left the patch (their state lives on in graphs that still reference it)
@@ -434,6 +476,7 @@ struct Engine::Impl final : ModuleHost
                 if (a.kind == NodeKind::clock && (b.kind == NodeKind::drums || b.kind == NodeKind::bass))
                     a.clockTargets.push_back(ib->second);
                 if (a.kind == NodeKind::clock && b.kind == NodeKind::lead) a.clockTargets.push_back(ib->second);
+                if (a.kind == NodeKind::clock && b.kind == NodeKind::pad) a.clockTargets.push_back(ib->second);
             }
             else if (st == SignalType::note)
             {
@@ -441,6 +484,7 @@ struct Engine::Impl final : ModuleHost
                 // receives; note routing into bass is not ported yet, so such a bass stays silent).
                 if (b.kind == NodeKind::bass && c.to.port == "note") b.bassParams->noteConnected = true;
                 if (b.kind == NodeKind::lead && c.to.port == "note") b.leadParams->noteConnected = true; // likewise
+                if (b.kind == NodeKind::pad && c.to.port == "note") b.padParams->noteConnected = true;
             }
             else if (st == SignalType::audio)
             {
@@ -519,6 +563,7 @@ struct Engine::Impl final : ModuleHost
             if (m.drums) m.drums->adopt(*m.drumsParams);
             if (m.bass) m.bass->adopt(*m.bassParams, now);
             if (m.lead) m.lead->adopt(*m.leadParams, now);
+            if (m.pad) m.pad->adopt(*m.padParams, now);
             TrackState& st = *m.track;
             if (!st.seen)
             {
@@ -542,6 +587,7 @@ struct Engine::Impl final : ModuleHost
         if (m.drums) m.drums->seed(mixSeed(engineSeed, m.handle));
         if (m.bass) m.bass->seed(mixSeed(engineSeed, m.handle));
         if (m.lead) m.lead->seed(mixSeed(engineSeed, m.handle));
+        if (m.pad) m.pad->seed(mixSeed(engineSeed, m.handle));
     }
 
     void doPlay(double now) noexcept
@@ -563,6 +609,7 @@ struct Engine::Impl final : ModuleHost
                 st.gateTarget = current->gateTarget(st.handle, 0, 0);
                 st.gate.cancelAndHoldAtTime(now);
                 st.gate.setTargetAtTime(st.gateTarget, now, 0.01);
+                if (PadState* pad = current->modules[(size_t) ti].pad.get()) pad->onStart();
             }
         transport.start(now + kPlayLead);
     }
@@ -578,6 +625,7 @@ struct Engine::Impl final : ModuleHost
                 if (m.drums) m.drums->stopVoices(now);
                 if (m.bass) m.bass->stopVoices(now);
                 if (m.lead) m.lead->stopVoices(now);
+                if (m.pad) m.pad->stopVoices(now);
                 m.track->gate.cancelAndHoldAtTime(now);
             }
         lastBar = -1;
@@ -644,6 +692,7 @@ struct Engine::Impl final : ModuleHost
                         if (d.drums) d.drums->onClock(*d.drumsParams, t, G.groove, *this);
                         else if (d.bass) d.bass->onClock(*d.bassParams, G.harmony, t, G.groove, *this);
                         else if (d.lead) d.lead->onClock(*d.leadParams, G.harmony, t, G.groove, *this);
+                        else if (d.pad) d.pad->onClock(*d.padParams, G.harmony, t, G.bpm, *this);
                     }
                 },
                 [&](double at, double v) { activity(m.handle, at, (float) v); });
@@ -700,6 +749,7 @@ struct Engine::Impl final : ModuleHost
                     case NodeKind::drums: m.drums->render(*m.drumsParams, m.buf, n, grid, frame); break;
                     case NodeKind::bass: m.bass->render(*m.bassParams, m.buf, n, grid, frame); break;
                     case NodeKind::lead: m.lead->render(*m.leadParams, m.buf, n, grid, frame); break;
+                    case NodeKind::pad: m.pad->render(*m.padParams, m.buf, n, grid, frame); break;
                     case NodeKind::bypass:
                     case NodeKind::output:
                         std::memset(m.buf, 0, sizeof(float) * (size_t) n);
@@ -781,9 +831,16 @@ void Engine::prepare(double sampleRate, int)
             if (m.drums) m.drums->stopVoices(-1e300);
             if (m.bass) m.bass->stopVoices(-1e300);
             if (m.lead) m.lead->stopVoices(-1e300);
+            if (m.pad) m.pad->stopVoices(-1e300);
         }
     };
     clearVoices(I.current); // states only in the pending graph are new and have no voices
+    if (I.padIR && I.padIRsr != sampleRate) // the pad space IR depends on the sample rate (allocates: message thread)
+    {
+        const auto ir = I.padSpaceIR(sampleRate);
+        for (auto& [id, lv] : I.live)
+            if (lv.pad) lv.pad->setSpaceIR(ir);
+    }
 }
 
 void Engine::setSnapshot(const PatchSnapshot& s)
