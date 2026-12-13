@@ -6,7 +6,9 @@
 #include "modules/Bass.h"
 #include "modules/Clock.h"
 #include "modules/Drums.h"
+#include "ModRouting.h"
 #include "modules/Lead.h"
+#include "modules/Lfo.h"
 #include "modules/Pad.h"
 #include "phase/PatchSnapshot.h"
 
@@ -23,6 +25,7 @@ enum class NodeKind : uint8_t
     bass,
     lead,
     pad,
+    lfo,     // mod source: rendered before the audio nodes (modRenderSources)
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
 };
@@ -41,6 +44,9 @@ struct CompiledModule
     std::shared_ptr<LeadState> lead;
     std::unique_ptr<PadParams> padParams;
     std::shared_ptr<PadState> pad;
+    std::unique_ptr<LfoParams> lfoParams;
+    std::shared_ptr<LfoState> lfo;
+    ModInputs mod;                 // mod cables into this module's mod inputs (ModRouting.h)
     TrackState* track = nullptr;   // song-gated state (drums / bass), owned by the shared_ptr above
     std::vector<int> clockTargets; // module indices (drums / bass) fed by this clock's out (cable order, duplicates kept)
     std::vector<int> audioInputs;  // module indices whose `out` is cabled to this module's `in` (deduped)
@@ -64,6 +70,7 @@ struct CompiledGraph
     std::vector<CompiledModule> modules; // snapshot order (= onStep order)
     std::vector<int> audioOrder;         // topological order of audio-producing nodes (cycles excluded)
     std::vector<int> tracks;             // song-gated modules (drums, bass): CompiledModule::track is set
+    std::vector<int> lfos;               // mod sources (CompiledModule::lfo is set)
     std::vector<float> buffers;
 
     bool songActive() const noexcept { return songEnabled && songTotal > 0; }

@@ -141,7 +141,8 @@ void LeadState::voice(const LeadParams& p, double time, double midi, double vel,
     }
 }
 
-void LeadState::render(const LeadParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
+void LeadState::render(const LeadParams& p, float* out, int count, const TimeGrid& grid, int64_t f0,
+                       const float* cutCents, const float* pitchCents) noexcept
 {
     const double dt = grid.invSr;
     const double k = std::exp(-dt / 0.015); // glideTo default time constant
@@ -152,8 +153,10 @@ void LeadState::render(const LeadParams& p, float* out, int count, const TimeGri
         lfoFreq = p.modRate + (lfoFreq - p.modRate) * k;
         lfoGain = depth + (lfoGain - depth) * k;
         const double m = lfo.tick(lfoFreq, dt) * lfoGain;
-        pf[i] = p.modPitch ? (float) std::exp2(m / 1200) : 1.0f;
-        cents[i] = p.modPitch ? 0.0f : (float) m;
+        // pitchBus = internal LFO (pitch mode) + `pitch` input; filter.detune = internal LFO (cutoff mode) + `cut`
+        const double pc = (p.modPitch ? m : 0.0) + (pitchCents ? pitchCents[i] : 0.0);
+        pf[i] = p.modPitch || pitchCents ? (float) std::exp2(pc / 1200) : 1.0f;
+        cents[i] = (float) ((p.modPitch ? 0.0 : m) + (cutCents ? cutCents[i] : 0.0));
     }
 
     std::memset(voiceBuf, 0, sizeof(float) * (size_t) count);

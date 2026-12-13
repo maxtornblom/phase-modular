@@ -4,6 +4,7 @@ import { chordRootAt } from '../../../src/core/semantics';
 import { Rng } from '../../../src/core/rng';
 import { NoteRuntime } from '../../../src/engine/modules/noteRuntime';
 import { LeadModule } from '../../../src/engine/modules/lead';
+import { LfoModule } from '../../../src/engine/modules/control';
 import { generateLead } from '../../../src/core/generate/melodic';
 import { defaultParams } from '../../../src/core/moduleSpecs';
 import type { NoteEvent } from '../../../src/core/types';
@@ -123,5 +124,61 @@ for (const voicing of ['triad', 'seventh', 'ninth', 'bogus'])
     out.push(`  { ${key}, "${scale}", {${pr.join(',')}}, ${prog.length}, ${bpc}, ${octave}, "${voicing}", ${PAD_SIZES[voicing] ?? 4}, {${roots.join(',')}}, {${midis.join(',')}} },`);
   }
 out.push('};');
+// LFO: the real LfoModule driven with a recording AudioContext (src type / frequency / start time, S&H
+// setTargetAtTime calls and activity per master step, onGlobal glide); Math.random() is an Rng stream.
+{
+  const rec: any = {};
+  const param = (name: string, v: number) => ({
+    value: v,
+    cancelScheduledValues: () => {},
+    setTargetAtTime: (x: number, t: number, tc: number) => (rec[name] ??= []).push([x, t, tc]),
+  });
+  const g = globalThis as any; // instanceof targets used by LfoModule
+  g.OscillatorNode ??= class {};
+  g.ConstantSourceNode ??= class {};
+  const node = (extra: any, cls: any = Object) =>
+    Object.assign(Object.create(cls.prototype), { connect: (n: any) => n, disconnect: () => {}, start: (t: number) => (rec.start = t), stop: () => {}, ...extra });
+  const lctx: any = {
+    currentTime: 0.5,
+    createGain: () => node({ gain: param('gain', 1) }),
+    createAnalyser: () => node({ fftSize: 32, getFloatTimeDomainData: () => {} }),
+    createOscillator: () => (rec.osc = node({ type: 'sine', frequency: param('freq', 440) }, g.OscillatorNode)),
+    createConstantSource: () => (rec.osc = node({ type: '', offset: param('offset', 1) }, g.ConstantSourceNode)),
+  };
+  out.push('struct LfoCase { const char* shape; const char* rate; double bpm; const char* type; double freq, start;');
+  out.push('  unsigned seed; int nAct; int act[64]; int nSh; double sh[64][2]; double bpm2, glide, glideTc; };');
+  out.push('inline const LfoCase kLfoCases[] = {');
+  const rates = ['0.25', '0.5', '1', '2', '4', '8', '16', '32'];
+  let seed = 100;
+  for (const shape of ['sine', 'triangle', 'sawtooth', 'square', 'random', 'bogus'])
+    for (const rate of rates)
+      for (const bpm of [90, 128, 174]) {
+        for (const k of Object.keys(rec)) delete rec[k];
+        const patch: any = { bpm };
+        const acts: number[] = [];
+        let cur = -1;
+        const env: any = { ctx: lctx, patch: () => patch, activity: () => acts.push(cur) };
+        const m = new LfoModule('lfo', env);
+        m.update({ id: 'lfo', type: 'lfo', params: { ...defaultParams('lfo'), shape, rate } } as any);
+        m.onStart(1);
+        const type = rec.osc.type, freq = rec.osc.frequency?.value ?? 0, start = rec.start;
+        const r = new Rng(++seed);
+        const orig = Math.random;
+        Math.random = () => r.next();
+        const d16 = 60 / bpm / 4;
+        for (let g = 0; g < 64; g++) {
+          cur = g;
+          m.onStep({ index: g, globalStep: g, time: 1 + g * d16, dur: d16 });
+        }
+        Math.random = orig;
+        const sh = (rec.offset ?? []).map((c: number[]) => `{${fmt(c[0])},${fmt(c[1])}}`);
+        rec.freq = [];
+        patch.bpm = bpm * 1.25;
+        m.onGlobal();
+        const gl = rec.freq[0] ?? [0, 0, 0];
+        out.push(`  { "${shape}", "${rate}", ${bpm}, "${type}", ${fmt(freq)}, ${start}, ${seed}, ${acts.length}, {${acts.join(',')}}, ${sh.length}, {${sh.join(',')}}, ${patch.bpm}, ${fmt(gl[0])}, ${gl[2]} },`);
+      }
+  out.push('};');
+}
 out.push('} // namespace gen');
 console.log(out.join('\n'));

@@ -76,7 +76,9 @@ public:
     void onClock(const PadParams& p, const Harmony& h, const Tick& tick, double bpm, ModuleHost& host) noexcept;
     void chord(const PadParams& p, const Harmony& h, int rootDeg, double t, double dur, double vel, bool shortEnv,
                ModuleHost& host) noexcept;
-    void render(const PadParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** cutCents: summed `cut` modulation (filter detune, cents per sample) or nullptr (ModRouting.h). */
+    void render(const PadParams& p, float* out, int count, const TimeGrid& grid, int64_t f0,
+                const float* cutCents = nullptr) noexcept;
     void stopVoices(double now) noexcept;
     int activeVoices() const noexcept { return pool.activeCount(); }
 
@@ -104,7 +106,7 @@ private:
     dsp::AutomatedParam ffreq { 350 }, fq { 1 };                       // BiquadFilterNode defaults
     dsp::AutomatedParam chorusG { 1 }, depthG { 1 }, spaceG { 1 }, outG { 1 }; // GainNode defaults
     dsp::Biquad filter;
-    float lastF = -1, lastQ = -1;
+    float lastF = -1, lastQ = -1, lastDet = 0;
     dsp::Osc lfo[2];
     static constexpr int kDelayLen = 16384; // > 0.05 s (DelayNode max) at 192 kHz
     std::array<float, kDelayLen> dline[2] {};

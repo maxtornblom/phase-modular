@@ -159,7 +159,8 @@ void PadState::chord(const PadParams& p, const Harmony& h, int rootDeg, double t
     L.env = v.vca;
 }
 
-void PadState::render(const PadParams&, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
+void PadState::render(const PadParams&, float* out, int count, const TimeGrid& grid, int64_t f0,
+                      const float* cutCents) noexcept
 {
     std::memset(voiceBuf, 0, sizeof(float) * (size_t) count);
     pool.forEachActive([&](PadVoice& v) {
@@ -180,11 +181,14 @@ void PadState::render(const PadParams&, float* out, int count, const TimeGrid& g
     constexpr double kMaxDelay = 0.05;
     for (int i = 0; i < count; ++i)
     {
-        if (fb[i] != lastF || qb[i] != lastQ)
+        // computedFrequency = frequency * 2^(detune / 1200), detune = the `cut` input
+        const float det = cutCents ? cutCents[i] : 0.0f;
+        if (fb[i] != lastF || qb[i] != lastQ || det != lastDet)
         {
             lastF = fb[i];
             lastQ = qb[i];
-            filter.setLowpass(lastF, sr, lastQ);
+            lastDet = det;
+            filter.setLowpass(lastF * std::exp2(lastDet / 1200.0), sr, lastQ);
         }
         const float y = filter.process(voiceBuf[i]);
         dline[0][(size_t) dw] = dline[1][(size_t) dw] = y;

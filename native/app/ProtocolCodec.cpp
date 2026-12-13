@@ -93,7 +93,7 @@ double finite (double v, double fallback) noexcept { return std::isfinite (v) ? 
 const std::vector<ModuleType>& supportedModules()
 {
     // Native core (package C): clock, drums, bass, output. Keep in sync with native/core.
-    static const std::vector<ModuleType> s { ModuleType::output, ModuleType::clock, ModuleType::drums, ModuleType::bass, ModuleType::lead, ModuleType::pad };
+    static const std::vector<ModuleType> s { ModuleType::output, ModuleType::clock, ModuleType::drums, ModuleType::bass, ModuleType::lead, ModuleType::pad, ModuleType::lfo };
     return s;
 }
 

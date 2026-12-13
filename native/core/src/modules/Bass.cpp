@@ -122,7 +122,8 @@ void BassState::play(const BassParams& p, double time, double midi, double vel, 
     lastSerial = v.serial;
 }
 
-void BassState::render(const BassParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
+void BassState::render(const BassParams& p, float* out, int count, const TimeGrid& grid, int64_t f0,
+                       const float* cutCents) noexcept
 {
     std::memset(voiceBuf, 0, sizeof(float) * (size_t) count);
     pool.forEachActive([&](BassVoice& v) {
@@ -140,12 +141,15 @@ void BassState::render(const BassParams& p, float* out, int count, const TimeGri
     const int curveN = p.curve ? (int) p.curve->size() : 0;
     for (int i = 0; i < count; ++i)
     {
-        // a-rate frequency/Q: coefficients follow the automation per sample (as Chrome's BiquadFilterNode)
-        if (fb[i] != lastF || qb[i] != lastQ)
+        // a-rate frequency/detune/Q: coefficients follow the automation per sample (as Chrome's
+        // BiquadFilterNode); computedFrequency = frequency * 2^(detune / 1200), detune = the `cut` input
+        const float det = cutCents ? cutCents[i] : 0.0f;
+        if (fb[i] != lastF || qb[i] != lastQ || det != lastDet)
         {
             lastF = fb[i];
             lastQ = qb[i];
-            filter.setLowpass(lastF, grid.sr, lastQ);
+            lastDet = det;
+            filter.setLowpass(lastF * std::exp2(lastDet / 1200.0), grid.sr, lastQ);
         }
         const float y = shaper.process(filter.process(voiceBuf[i]), curve, curveN);
         postGain = post + (postGain - post) * k;
