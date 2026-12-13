@@ -10,6 +10,9 @@
 #include "modules/Lead.h"
 #include "modules/Lfo.h"
 #include "modules/Pad.h"
+#include "modules/Delay.h"
+#include "modules/Chorus.h"
+#include "modules/Flanger.h"
 #include "modules/Sequencer.h"
 #include "NoteRouting.h"
 #include "phase/PatchSnapshot.h"
@@ -28,6 +31,9 @@ enum class NodeKind : uint8_t
     lead,
     pad,
     lfo,     // mod source: rendered before the audio nodes (modRenderSources)
+    delay,   // time-based effects: audio in -> out (modules/Delay.h, Chorus.h, Flanger.h)
+    chorus,
+    flanger,
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
 };
@@ -51,6 +57,12 @@ struct CompiledModule
     std::vector<NoteRoute> noteRoutes; // this module's `nout` cables (cable order, duplicates kept)
     std::unique_ptr<LfoParams> lfoParams;
     std::shared_ptr<LfoState> lfo;
+    std::unique_ptr<DelayParams> delayParams;
+    std::shared_ptr<DelayState> delay;
+    std::unique_ptr<ChorusParams> chorusParams;
+    std::shared_ptr<ChorusState> chorus;
+    std::unique_ptr<FlangerParams> flangerParams;
+    std::shared_ptr<FlangerState> flanger;
     ModInputs mod;                 // mod cables into this module's mod inputs (ModRouting.h)
     TrackState* track = nullptr;   // song-gated state (drums / bass), owned by the shared_ptr above
     std::vector<int> clockTargets; // module indices (drums / bass) fed by this clock's out (cable order, duplicates kept)

@@ -158,6 +158,21 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         s.cables.push_back(cable("m3", "lfo", "out", "led", "pitch"));
         s.cables.push_back(cable("m4", "lfo", "out", "pad", "cut"));
     }
+    const size_t fxIdx = s.modules.size(); // delay / chorus / flanger (knob + ping-pong edits below)
+    {
+        for (auto [id, t] : { std::pair { "dly", ModuleType::delay }, { "cho", ModuleType::chorus }, { "flg", ModuleType::flanger } })
+        {
+            ModuleSnapshot fx;
+            fx.id = id;
+            fx.type = t;
+            fx.params = { { "feedback", 0.9 }, { "mix", 0.6 } };
+            s.modules.push_back(fx);
+            s.cables.push_back(cable(std::string("x") + id, id, "out", "out", "in"));
+        }
+        s.cables.push_back(cable("xi1", "drm", "out", "dly", "in"));
+        s.cables.push_back(cable("xi2", "pad", "out", "cho", "in"));
+        s.cables.push_back(cable("xi3", "bas", "out", "flg", "in"));
+    }
     Engine e;
     e.prepare(48000, 480);
     e.seed(3);
@@ -198,6 +213,13 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
             setParam(s.modules[lfoIdx], "shape", std::string(shapes[(i / 97) % 5]));
             setParam(s.modules[lfoIdx], "rate", std::string((i / 97) % 2 ? "0.25" : "1"));
             setParam(s.modules[lfoIdx], "depth", (i % 3) * 0.4);
+            setParam(s.modules[fxIdx], "time", std::string((i / 97) % 2 ? "0.25" : "1.5"));
+            setParam(s.modules[fxIdx], "pingpong", (i / 97) % 3 != 0);
+            setParam(s.modules[fxIdx], "tone", 800.0 + (i % 4) * 2000);
+            setParam(s.modules[fxIdx + 1], "rate", 0.2 + (i % 5));
+            setParam(s.modules[fxIdx + 1], "depth", (i % 3) * 0.5);
+            setParam(s.modules[fxIdx + 2], "depth", (i % 4) * 0.3);
+            setParam(s.modules[fxIdx + 2], "feedback", (i % 2) * 0.95);
             s.bpm = 120 + (i % 4) * 5;
             e.setSnapshot(s);
         }

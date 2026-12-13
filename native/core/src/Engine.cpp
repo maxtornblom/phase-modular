@@ -119,15 +119,15 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::lead: return NodeKind::lead;
         case ModuleType::pad: return NodeKind::pad;
         case ModuleType::lfo: return NodeKind::lfo;
+        case ModuleType::delay: return NodeKind::delay;
+        case ModuleType::chorus: return NodeKind::chorus;
+        case ModuleType::flanger: return NodeKind::flanger;
         case ModuleType::reverb:
-        case ModuleType::delay:
         case ModuleType::distortion:
         case ModuleType::lowpass:
         case ModuleType::highpass:
         case ModuleType::compressor:
-        case ModuleType::bitcrusher:
-        case ModuleType::chorus:
-        case ModuleType::flanger: return NodeKind::bypass;
+        case ModuleType::bitcrusher: return NodeKind::bypass;
         default: return NodeKind::silent;
     }
 }
@@ -159,6 +159,9 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<PadState> pad;
         std::shared_ptr<SequencerState> seq;
         std::shared_ptr<LfoState> lfo;
+        std::shared_ptr<DelayState> delay;
+        std::shared_ptr<ChorusState> chorus;
+        std::shared_ptr<FlangerState> flanger;
         StepPattern lastNotes;
         bool hasPattern = false;
         DrumPattern lastPattern;
@@ -311,6 +314,9 @@ struct Engine::Impl final : ModuleHost
                 }
                 if (ms.type == ModuleType::sequencer) lv.seq = std::make_shared<SequencerState>(cm.handle);
                 if (ms.type == ModuleType::lfo) lv.lfo = std::make_shared<LfoState>(cm.handle);
+                if (ms.type == ModuleType::delay) lv.delay = std::make_shared<DelayState>(cm.handle);
+                if (ms.type == ModuleType::chorus) lv.chorus = std::make_shared<ChorusState>(cm.handle);
+                if (ms.type == ModuleType::flanger) lv.flanger = std::make_shared<FlangerState>(cm.handle);
             }
             if (cm.kind == NodeKind::clock)
             {
@@ -498,6 +504,38 @@ struct Engine::Impl final : ModuleHost
                 cm.lfoParams = std::move(p);
                 cm.lfo = lv.lfo;
             }
+            else if (cm.kind == NodeKind::delay)
+            {
+                auto p = std::make_unique<DelayParams>();
+                const ParamValue* time = findParam(ms, "time");
+                p->time = time ? toNumber(*time) : 0.75; // Number(time): NaN for a bogus string
+                p->feedback = num(ms, "feedback", 0.45);
+                p->tone = num(ms, "tone", 3500);
+                const ParamValue* ping = findParam(ms, "pingpong");
+                p->pingpong = ping ? truthy(*ping) : true;
+                p->mix = num(ms, "mix", 0.3);
+                cm.delayParams = std::move(p);
+                cm.delay = lv.delay;
+            }
+            else if (cm.kind == NodeKind::chorus)
+            {
+                auto p = std::make_unique<ChorusParams>();
+                p->rate = num(ms, "rate", 0.8);
+                p->depth = num(ms, "depth", 0.5);
+                p->mix = num(ms, "mix", 0.5);
+                cm.chorusParams = std::move(p);
+                cm.chorus = lv.chorus;
+            }
+            else if (cm.kind == NodeKind::flanger)
+            {
+                auto p = std::make_unique<FlangerParams>();
+                p->rate = num(ms, "rate", 0.3);
+                p->depth = num(ms, "depth", 0.5);
+                p->feedback = num(ms, "feedback", 0.6);
+                p->mix = num(ms, "mix", 0.5);
+                cm.flangerParams = std::move(p);
+                cm.flanger = lv.flanger;
+            }
             g->modules.push_back(std::move(cm));
         }
         // forget modules that left the patch (their state lives on in graphs that still reference it)
@@ -618,6 +656,9 @@ struct Engine::Impl final : ModuleHost
                     seedTrack(m);
                 }
             }
+            if (m.delay) m.delay->adopt(*m.delayParams, g->bpm, now); // apply() + onGlobal() (BPM change)
+            if (m.chorus) m.chorus->adopt(*m.chorusParams, now);
+            if (m.flanger) m.flanger->adopt(*m.flangerParams, now);
             if (!m.track) continue;
             if (m.drums) m.drums->adopt(*m.drumsParams);
             if (m.bass) m.bass->adopt(*m.bassParams, now);
@@ -832,6 +873,21 @@ struct Engine::Impl final : ModuleHost
                                                        modSum(G, m, ModPort::pitch, pitch, n));
                         break;
                     case NodeKind::pad: m.pad->render(*m.padParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n)); break;
+                    case NodeKind::delay:
+                    case NodeKind::chorus:
+                    case NodeKind::flanger:
+                    {
+                        float in[kChunk] {};
+                        for (int a : m.audioInputs)
+                        {
+                            const float* src = G.modules[(size_t) a].buf;
+                            for (int i = 0; i < n; ++i) in[i] += src[i];
+                        }
+                        if (m.delay) m.delay->render(in, m.buf, n, grid, frame);
+                        else if (m.chorus) m.chorus->render(in, m.buf, n, grid, frame);
+                        else m.flanger->render(in, m.buf, n, grid, frame);
+                        break;
+                    }
                     case NodeKind::bypass:
                     case NodeKind::output:
                         std::memset(m.buf, 0, sizeof(float) * (size_t) n);
