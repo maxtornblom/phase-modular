@@ -3,3 +3,4 @@ dist/
 release/
 selftest-output/
 *.log
+native/build/

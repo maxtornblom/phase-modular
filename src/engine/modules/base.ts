@@ -1,5 +1,6 @@
 // Engine-side module base class and shared runtime context.
-import type { ModuleState, ModuleType, NoteEvent, Patch } from '../../core/types';
+import type { EngineModuleState as ModuleState, EnginePatch } from '../../engine-client/protocol';
+import type { ModuleType, NoteEvent } from '../../core/types';
 import { holdAt } from '../synth/util';
 
 export interface Tick {
@@ -16,7 +17,7 @@ export interface EngineEnv {
   ctx: AudioContext;
   noise: AudioBuffer;
   masterInput: AudioNode;
-  patch(): Patch;
+  patch(): EnginePatch;
   /** chord root (scale degree) at a master step */
   chordRoot(globalStep: number): number;
   emitNote(from: string, port: string, ev: NoteEvent): void;
@@ -116,17 +117,5 @@ export abstract class EngineModule {
   }
 }
 
-/** Probability that a pattern step with importance w fires at the given density / randomness. */
-export function stepFires(w: number, density: number, randomness: number, rnd: number): boolean {
-  if (w <= 0) return false;
-  const p = Math.min(1, Math.max(0, (w + density - 1) * 4));
-  const det = p >= 0.5 ? 1 : 0;
-  return rnd < det + (p - det) * randomness;
-}
-
-/** Groove humanization: small timing jitter and velocity variation. */
-export function humanize(time: number, vel: number, groove: number, tight = false): [number, number] {
-  const jitter = (Math.random() - 0.5) * groove * (tight ? 0.004 : 0.014);
-  const v = vel * (1 - groove * 0.35 * Math.random());
-  return [Math.max(0, time + jitter), v];
-}
+// Engine-neutral semantics live in core/semantics.ts; re-exported for existing imports.
+export { humanize, stepFires } from '../../core/semantics';

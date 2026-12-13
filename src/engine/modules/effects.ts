@@ -1,5 +1,6 @@
 // Audio effect modules. Each exposes `in` and `out` audio ports (filters also a `cut` mod input).
-import type { ModuleState, ModuleType } from '../../core/types';
+import type { EngineModuleState as ModuleState } from '../../engine-client/protocol';
+import type { ModuleType } from '../../core/types';
 import { glideTo, makeImpulse, shaperCurve, type ShapeMode } from '../synth/util';
 import { EngineModule, type EngineEnv } from './base';
 

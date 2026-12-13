@@ -1,0 +1,1 @@
+Marker: this web UI zip is the stub page (no dist/ at configure time).

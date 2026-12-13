@@ -1,9 +1,12 @@
 // The audio engine. Owns the AudioContext, the transport and a live graph of modules that is
 // reconciled against the patch on every change, so edits never interrupt playback.
-import { portDef } from '../core/moduleSpecs';
 import { cableKey, createEmptyPatch } from '../core/patch';
+import { toEnginePatch } from '../engine-client/protocol';
+import { portDef } from '../core/moduleSpecs';
+import { cableIsValid, chordRootAt, gateTargetAt, songActive, songBarAt } from '../core/semantics';
 import { partAtBar, SONG_ACTIVITY_ID, SONG_TRACK_TYPES, songTotalBars } from '../core/song';
-import type { Cable, NoteEvent, Patch } from '../core/types';
+import type { Cable, NoteEvent } from '../core/types';
+import type { AudioState, EnginePatch, EngineStats, MasterTelemetry, TransportState } from '../engine-client/protocol';
 import { MasterBus } from './MasterBus';
 import { Recorder } from './Recorder';
 import { createEngineModule } from './registry';
@@ -21,17 +24,7 @@ export interface ActivityEvent {
   value: number;
 }
 
-export interface EngineStats {
-  state: AudioContextState;
-  playing: boolean;
-  sampleRate: number;
-  latencyMs: number;
-  loadMs: number;
-  lateSteps: number;
-  voices: number;
-  step: number;
-  reduction: number;
-}
+export type { EngineStats };
 
 interface Route {
   module: string;
@@ -63,7 +56,7 @@ export class AudioEngine {
   master!: MasterBus;
   transport: Transport;
   private recorder!: Recorder;
-  private patch: Patch = createEmptyPatch();
+  private patch: EnginePatch = toEnginePatch(createEmptyPatch());
   private modules = new Map<string, EngineModule>();
   private links = new Map<string, AudioLink>();
   private noteRoutes = new Map<string, Route[]>();
@@ -109,11 +102,7 @@ export class AudioEngine {
       noise: makeNoise(ctx),
       masterInput: this.master.input,
       patch: () => this.patch,
-      chordRoot: (g) => {
-        const h = this.patch.harmony;
-        const idx = Math.floor(g / (16 * Math.max(1, h.barsPerChord))) % h.progression.length;
-        return h.progression[idx] ?? 0;
-      },
+      chordRoot: (g) => chordRootAt(this.patch.harmony, g),
       emitNote: (from, port, ev) => this.emitNote(from, port, ev),
       emitClock: (from, port, tick) => this.emitClock(from, port, tick),
       activity: (id, time, value = 0) => {
@@ -196,22 +185,18 @@ export class AudioEngine {
     for (const m of this.modules.values()) m.onStep(tick);
   }
 
-  private songActive(p: Patch = this.patch): boolean {
-    return !!p.song && (p.song.enabled || this.songOverride) && songTotalBars(p.song) > 0;
+  private songActive(p: EnginePatch = this.patch): boolean {
+    return songActive(p.song, this.songOverride);
   }
 
   /** Song bar (0..total-1) a master bar maps to, or null when song mode is off. */
   private songBarAt(bar: number): number | null {
-    if (!this.songActive()) return null;
-    const total = songTotalBars(this.patch.song);
-    return (((bar - this.songOrigin) % total) + total) % total;
+    return songBarAt(this.patch.song, bar, this.songOrigin, this.songOverride);
   }
 
   /** Gate gain a track should have during a master bar under the current patch. */
   private gateTarget(id: string, bar: number): number {
-    const sb = this.songBarAt(bar);
-    if (sb === null) return 1;
-    return partAtBar(this.patch.song, sb)?.part.muted.includes(id) ? 0 : 1;
+    return gateTargetAt(this.patch.song, id, bar, this.songOrigin, this.songOverride);
   }
 
   /** Called once per master bar at schedule time; `time` is when the bar line sounds. */
@@ -244,7 +229,7 @@ export class AudioEngine {
 
   // ---------- reconciliation ----------
 
-  applyPatch(patch: Patch) {
+  applyPatch(patch: EnginePatch) {
     const prev = this.patch;
     this.patch = patch;
     if (!this.env) return; // init() applies once ready
@@ -315,9 +300,8 @@ export class AudioEngine {
       const a = this.modules.get(c.from.module);
       const b = this.modules.get(c.to.module);
       if (!a || !b) continue;
-      const out = portDef(a.type, c.from.port, 'out');
-      const inp = portDef(b.type, c.to.port, 'in');
-      if (!out || !inp || out.type !== inp.type) continue;
+      if (!cableIsValid(a.type, c.from.port, b.type, c.to.port)) continue;
+      const out = portDef(a.type, c.from.port, 'out')!;
       b.connected.add(c.to.port);
       const key = `${c.from.module}:${c.from.port}`;
       if (out.type === 'note' || out.type === 'clock') {
@@ -367,7 +351,7 @@ export class AudioEngine {
 
   stats(): EngineStats {
     return {
-      state: this.ctx.state,
+      state: this.ctx.state as AudioState,
       playing: this.transport.playing,
       sampleRate: this.ctx.sampleRate,
       latencyMs: ((this.ctx.baseLatency || 0) + ((this.ctx as AudioContext & { outputLatency?: number }).outputLatency || 0)) * 1000,
@@ -376,6 +360,66 @@ export class AudioEngine {
       voices: this.voiceCount,
       step: this.transport.globalStep,
       reduction: this.master ? this.master.reduction() : 0,
+      horizonMs: this.transport.lookahead * 1000,
+    };
+  }
+
+  transportState(): TransportState {
+    const t = this.transport;
+    const bar = Math.floor(t.globalStep / 16);
+    return {
+      playing: t.playing,
+      step: t.globalStep,
+      bar,
+      songBar: this.songBarAt(bar),
+      startTime: t.startTime,
+      nextBarTime: t.nextBarTime(),
+    };
+  }
+
+  /** Master level / spectrum snapshot from the analyser tap (post-limiter, pre-monitor). */
+  masterTelemetry(): MasterTelemetry {
+    const a = this.master?.analyser;
+    if (!a) return { rms: 0, peak: 0, reductionDb: 0, centroidHz: 0, scope: new Array(128).fill(0), spectrum: new Array(64).fill(0) };
+    const td = new Float32Array(a.fftSize);
+    a.getFloatTimeDomainData(td);
+    let sum = 0;
+    let peak = 0;
+    for (let i = 0; i < td.length; i++) {
+      sum += td[i] * td[i];
+      peak = Math.max(peak, Math.abs(td[i]));
+    }
+    const scope: number[] = [];
+    const stride = td.length / 128;
+    for (let i = 0; i < 128; i++) scope.push(Math.round(Math.max(-1, Math.min(1, td[Math.floor(i * stride)])) * 127));
+    const fd = new Uint8Array(a.frequencyBinCount);
+    a.getByteFrequencyData(fd);
+    const binHz = this.ctx.sampleRate / a.fftSize;
+    const spectrum: number[] = [];
+    const lo = Math.log(30);
+    const hi = Math.log(16000);
+    for (let b = 0; b < 64; b++) {
+      const f0 = Math.exp(lo + ((hi - lo) * b) / 64);
+      const f1 = Math.exp(lo + ((hi - lo) * (b + 1)) / 64);
+      const i0 = Math.min(fd.length - 1, Math.floor(f0 / binHz));
+      const i1 = Math.min(fd.length - 1, Math.max(i0, Math.ceil(f1 / binHz) - 1));
+      let m = 0;
+      for (let i = i0; i <= i1; i++) m = Math.max(m, fd[i]);
+      spectrum.push(m);
+    }
+    let wsum = 0;
+    let msum = 0;
+    for (let i = 1; i < fd.length; i++) {
+      wsum += fd[i] * i * binHz;
+      msum += fd[i];
+    }
+    return {
+      rms: Math.sqrt(sum / td.length),
+      peak,
+      reductionDb: this.master.reduction(),
+      centroidHz: msum > 0 ? wsum / msum : 0,
+      scope,
+      spectrum,
     };
   }
 

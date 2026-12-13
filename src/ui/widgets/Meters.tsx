@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { degreeLabel } from '../../core/theory';
-import { engine } from '../../state/engine';
+import { engine as audio } from '../../state/engine';
 import { cycleBarsPerChord, stepChord } from '../../state/actions';
 import { usePatch } from '../../state/store';
 import { onActivity, onFrame } from '../activity';
@@ -11,7 +11,7 @@ export function LiveMeter({ id, mode, color }: { id: string; mode: 'bipolar' | '
   useEffect(
     () =>
       onFrame(() => {
-        const v = engine.moduleMeter(id) ?? 0;
+        const v = audio.moduleMeter(id) ?? 0;
         const el = bar.current;
         if (!el) return;
         if (mode === 'bipolar') {
@@ -60,7 +60,7 @@ export function ChordStrip({ id, color }: { id: string; color: string }) {
   useEffect(
     () =>
       onActivity(id, () => {
-        const idx = Math.floor(Math.max(0, engine.transport.globalStep - 2) / (16 * bpc)) % prog.length;
+        const idx = Math.floor(Math.max(0, audio.transport().step - 2) / (16 * bpc)) % prog.length;
         cells.current.forEach((c, i) => c && c.classList.toggle('on', i === idx));
       }),
     [id, prog, bpc],

@@ -6,6 +6,7 @@ import { NOTE_NAMES, SCALES, degreeLabel } from '../core/theory';
 import type { ModuleType } from '../core/types';
 import { addPart, loadPatch, newPatch, randomizeAll, regenerateHarmony, setGlobal, toggleHarmonyLock } from '../state/actions';
 import { engine } from '../state/engine';
+import { saveExport } from '../engine-client/exportSave';
 import { openTextFile, saveFile } from '../state/files';
 import { getSettings } from '../state/settings';
 import { store, usePatch } from '../state/store';
@@ -59,13 +60,13 @@ import { onFrame } from './activity';
 import { Icon } from './Icon';
 
 export function useTransport() {
-  const [playing, setPlaying] = useState(engine.playing);
+  const [playing, setPlaying] = useState(engine.playing());
   // follow the engine (export can start playback on its own)
-  useEffect(() => onFrame(() => setPlaying(engine.playing)), []);
+  useEffect(() => onFrame(() => setPlaying(engine.playing())), []);
   const toggle = async () => {
-    if (engine.playing) engine.stop();
+    if (engine.playing()) engine.stop();
     else await engine.play();
-    setPlaying(engine.playing);
+    setPlaying(engine.playing());
   };
   return { playing, toggle };
 }
@@ -138,8 +139,8 @@ export function TopBar({ transport, composerOpen, onToggleComposer, onOpenSettin
     setExporting(0);
     try {
       const mode = bars === 'song' && songBars === 0 ? 16 : bars;
-      const wav = mode === 'song' ? await engine.exportSong((f) => setExporting(f)) : await engine.exportWav(mode, (f) => setExporting(f));
-      const path = await saveFile(`phase-${genre}-${bpm}bpm-${mode === 'song' ? 'arrangement' : `${mode}bars`}.wav`, wav, 'wav', 'WAV audio');
+      const result = await engine.exportAudio(mode === 'song' ? { kind: 'song' } : { kind: 'bars', bars: mode }, (f) => setExporting(f));
+      const path = await saveExport(result, `phase-${genre}-${bpm}bpm-${mode === 'song' ? 'arrangement' : `${mode}bars`}.wav`);
       if (path) setMsg('Recording saved');
     } catch (e) {
       setMsg((e as Error).message);

@@ -1,7 +1,11 @@
-import { DRUM_LANES, type DrumLane, type DrumPattern, type ModuleState, type NoteEvent } from '../../core/types';
+import { DRUM_LANES, type DrumLane, type DrumPattern, type NoteEvent } from '../../core/types';
+import type { EngineModuleState as ModuleState } from '../../engine-client/protocol';
 import { clap, hat, kick, perc, snare, type Hit } from '../synth/drumVoices';
 import { glideTo, holdAt, shaperCurve } from '../synth/util';
-import { EngineModule, humanize, stepFires, type Tick } from './base';
+import { DRUM_MIDI, humanize, stepFires } from '../../core/semantics';
+import { EngineModule, type Tick } from './base';
+
+export { DRUM_MIDI };
 
 const LEVEL_PARAM: Record<DrumLane, string> = {
   kick: 'kickLevel',
@@ -11,7 +15,6 @@ const LEVEL_PARAM: Record<DrumLane, string> = {
   ohh: 'ohhLevel',
   perc: 'percLevel',
 };
-export const DRUM_MIDI: Record<DrumLane, number> = { kick: 36, snare: 38, clap: 39, chh: 42, ohh: 46, perc: 37 };
 
 function clonePattern(p: DrumPattern): DrumPattern {
   const lanes = {} as DrumPattern['lanes'];

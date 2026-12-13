@@ -1,0 +1,736 @@
+// phase::Engine — real implementation (replaces the day-0 stub).
+//
+// Threads:
+//  message thread: setSnapshot (compiles a CompiledGraph), play/stop/level/seed (control SPSC),
+//                  drainActivity, handleToId, collectGarbage.
+//  audio thread:   process(): adopt the newest graph, apply controls, then for each 128-frame chunk
+//                  schedule steps up to chunkEnd + 20 ms and render sample-accurately.
+//  any thread:     transport() (seqlock), meters(), moduleMeter(), droppedActivity() (atomics).
+#include "phase/Engine.h"
+
+#include "Denormals.h"
+#include "Graph.h"
+#include "phase/Rng.h"
+#include "phase/Semantics.h"
+#include "phase/SpscRing.h"
+#include "phase/Transport.h"
+#include "phase/dsp/WaveShaper.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <unordered_map>
+
+namespace phase
+{
+namespace
+{
+constexpr double kScheduleLead = 0.020; // steps with time < chunkEnd + lead are scheduled
+constexpr double kPlayLead = 0.08;      // play() starts the transport this far ahead (as AudioEngine.play)
+constexpr double kGateLead = 0.012;
+constexpr double kGateTc = 0.002;
+constexpr double kMasterTc = 0.03;      // MasterBus glideTo(…, 0.03)
+constexpr uint32_t kSongHandle = 1;
+constexpr int kMeterWindow = 2048;
+constexpr int kMaxPendingNotes = 1024;
+
+// JS Number(v) for a ParamValue.
+double toNumber(const ParamValue& v)
+{
+    if (const double* d = std::get_if<double>(&v)) return *d;
+    if (const bool* b = std::get_if<bool>(&v)) return *b ? 1 : 0;
+    const std::string& s = std::get<std::string>(v);
+    size_t a = 0, e = s.size();
+    while (a < e && std::isspace((unsigned char) s[a])) ++a;
+    while (e > a && std::isspace((unsigned char) s[e - 1])) --e;
+    if (a == e) return 0;
+    const std::string t = s.substr(a, e - a);
+    char* end = nullptr;
+    const double r = std::strtod(t.c_str(), &end);
+    return end == t.c_str() + t.size() ? r : std::nan("");
+}
+
+// JS !!v for a ParamValue.
+bool truthy(const ParamValue& v)
+{
+    if (const double* d = std::get_if<double>(&v)) return *d != 0 && !std::isnan(*d);
+    if (const bool* b = std::get_if<bool>(&v)) return *b;
+    return !std::get<std::string>(v).empty();
+}
+
+const ParamValue* findParam(const ModuleSnapshot& m, std::string_view key)
+{
+    for (const auto& [k, v] : m.params)
+        if (k == key) return &v;
+    return nullptr;
+}
+
+double num(const ModuleSnapshot& m, std::string_view key, double def)
+{
+    const ParamValue* p = findParam(m, key);
+    if (!p) return def; // the store always fills defaults (defaultParams); missing keys fall back to them
+    const double v = toNumber(*p);
+    return std::isfinite(v) ? v : def;
+}
+
+bool samePattern(const DrumPattern& a, const DrumPattern& b)
+{
+    if (a.length != b.length) return false;
+    for (int l = 0; l < kDrumLanes; ++l)
+        for (int s = 0; s < a.length; ++s)
+            if (a.lanes[(size_t) l].w[(size_t) s] != b.lanes[(size_t) l].w[(size_t) s]
+                || a.lanes[(size_t) l].v[(size_t) s] != b.lanes[(size_t) l].v[(size_t) s])
+                return false;
+    return true;
+}
+
+double sanitizeBpm(double bpm) { return std::isfinite(bpm) && bpm > 0 ? std::clamp(bpm, 1.0, 1000.0) : 128.0; }
+double finiteOr(double v, double def) { return std::isfinite(v) ? v : def; }
+
+NodeKind kindOf(ModuleType t)
+{
+    switch (t)
+    {
+        case ModuleType::output: return NodeKind::output;
+        case ModuleType::clock: return NodeKind::clock;
+        case ModuleType::drums: return NodeKind::drums;
+        case ModuleType::reverb:
+        case ModuleType::delay:
+        case ModuleType::distortion:
+        case ModuleType::lowpass:
+        case ModuleType::highpass:
+        case ModuleType::compressor:
+        case ModuleType::bitcrusher:
+        case ModuleType::chorus:
+        case ModuleType::flanger: return NodeKind::bypass;
+        default: return NodeKind::silent;
+    }
+}
+
+struct Control
+{
+    enum Type : uint8_t { play, stop, level, seed } type = play;
+    double value = 0;
+    uint64_t seedValue = 0;
+};
+
+struct PendingNote
+{
+    int64_t frame;
+    NoteOut note;
+};
+} // namespace
+
+struct Engine::Impl final : ModuleHost
+{
+    // ---------------- message thread ----------------
+    struct Live
+    {
+        uint32_t handle = 0;
+        ModuleType type = ModuleType::unknown;
+        std::shared_ptr<DrumsState> drums;
+        bool hasPattern = false;
+        DrumPattern lastPattern;
+        uint32_t patternRev = 0;
+        double curveDrive = std::nan("");
+        std::shared_ptr<const std::vector<float>> curve;
+    };
+    std::unordered_map<std::string, uint32_t> idToHandle;
+    std::unordered_map<uint32_t, std::string> handleNames;
+    std::unordered_map<std::string, Live> live;
+    uint32_t nextHandle = 2;
+
+    // ---------------- shared ----------------
+    std::atomic<CompiledGraph*> pending { nullptr };
+    SpscRing<CompiledGraph*, 64> retire;
+    SpscRing<Control, 256> controls;
+    SpscRing<ActivityOut, 4096> activityRing;
+    std::atomic<uint64_t> dropped { 0 };
+    std::atomic<uint64_t> droppedNotes { 0 };
+
+    std::atomic<uint64_t> tSeq { 0 };
+    std::atomic<bool> tPlaying { false };
+    std::atomic<int64_t> tStep { 0 }, tBar { 0 }, tSongBar { -1 };
+    std::atomic<double> tStart { 0 }, tNextBar { 0 }, tNow { 0 };
+    std::atomic<float> mRms { 0 }, mPeak { 0 };
+
+    // ---------------- audio thread ----------------
+    CompiledGraph* current = nullptr;
+    Transport transport;
+    int64_t lastBar = -1;
+    int64_t songOrigin = 0;
+    TimeGrid grid;
+    double sr = 48000;
+    int64_t frame = 0;
+    double chunkNow = 0;
+    uint64_t engineSeed = 0;
+    bool masterInit = false;
+    bool pendingPlay = false; // play() arrived before the first graph
+    double masterGain = 1, monitorGain = 1, monitorTarget = 1;
+    PendingNote pendingNotes[kMaxPendingNotes];
+    int pendingCount = 0;
+    double meterSumSq = 0;
+    float meterPeak = 0;
+    int meterCount = 0;
+    float mix[kChunk] {};
+
+    Impl()
+    {
+        std::random_device rd;
+        engineSeed = ((uint64_t) rd() << 32) ^ rd();
+    }
+
+    ~Impl()
+    {
+        delete current;
+        delete pending.exchange(nullptr);
+        CompiledGraph* g = nullptr;
+        while (retire.pop(g)) delete g;
+    }
+
+    double timeOf(int64_t f) const noexcept { return grid.at(f); }
+    /** First frame whose time is >= t (where a Web Audio event at t takes effect). */
+    int64_t frameOf(double t) const noexcept
+    {
+        int64_t f = grid.frameBase + (int64_t) std::ceil((t - grid.timeBase) * sr - 1e-6);
+        while (grid.at(f) < t) ++f;
+        while (grid.at(f - 1) >= t) --f;
+        return f;
+    }
+
+    // ModuleHost
+    void activity(uint32_t handle, double time, float value) noexcept override
+    {
+        if (!activityRing.push(ActivityOut { handle, time, value })) dropped.fetch_add(1, std::memory_order_relaxed);
+    }
+    void note(uint32_t handle, double time, uint8_t midi, float vel, float durationSec) noexcept override
+    {
+        if (pendingCount >= kMaxPendingNotes)
+        {
+            droppedNotes.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        pendingNotes[pendingCount++] = PendingNote { frameOf(time), NoteOut { handle, 0, midi, vel, durationSec } };
+    }
+    double sampleRate() const noexcept override { return sr; }
+
+    // ---------------- compile (message thread) ----------------
+    uint32_t handleFor(const std::string& id)
+    {
+        auto it = idToHandle.find(id);
+        if (it != idToHandle.end()) return it->second;
+        const uint32_t h = nextHandle++;
+        idToHandle.emplace(id, h);
+        handleNames.emplace(h, id);
+        return h;
+    }
+
+    CompiledGraph* compile(const PatchSnapshot& s)
+    {
+        auto g = std::make_unique<CompiledGraph>();
+        g->bpm = sanitizeBpm(s.bpm);
+        g->swing = finiteOr(s.swing, 0);
+        g->groove = finiteOr(s.groove, 0);
+        g->masterVolume = finiteOr(s.master.volume, 0.8);
+
+        std::unordered_map<std::string, int> index;
+        g->modules.reserve(s.modules.size());
+        for (const ModuleSnapshot& ms : s.modules)
+        {
+            if (index.count(ms.id)) continue; // duplicate id: first wins
+            index.emplace(ms.id, (int) g->modules.size());
+            CompiledModule cm;
+            cm.handle = handleFor(ms.id);
+            cm.type = ms.type;
+            cm.kind = kindOf(ms.type);
+            Live& lv = live[ms.id];
+            if (lv.handle == 0 || lv.type != ms.type)
+            {
+                lv = Live {};
+                lv.handle = cm.handle;
+                lv.type = ms.type;
+                if (ms.type == ModuleType::drums) lv.drums = std::make_shared<DrumsState>(cm.handle);
+            }
+            if (cm.kind == NodeKind::clock)
+            {
+                const ParamValue* rate = findParam(ms, "rate");
+                cm.clock.rate = rate ? toNumber(*rate) : 1.0;
+                const ParamValue* run = findParam(ms, "run");
+                cm.clock.run = run ? truthy(*run) : true;
+            }
+            else if (cm.kind == NodeKind::drums)
+            {
+                auto p = std::make_unique<DrumsParams>();
+                p->density = num(ms, "density", 0.6);
+                p->prob = num(ms, "prob", 0.2);
+                p->variation = num(ms, "variation", 0.3);
+                p->level = num(ms, "level", 0.85);
+                static constexpr const char* kLevelParam[kDrumLanes] = { "kickLevel", "snareLevel", "clapLevel",
+                                                                          "hatLevel", "ohhLevel", "percLevel" };
+                for (int l = 0; l < kDrumLanes; ++l) p->laneLevel[l] = num(ms, kLevelParam[l], p->laneLevel[l]);
+                p->kickTune = num(ms, "kickTune", 50);
+                p->kickDecay = num(ms, "kickDecay", 0.45);
+                p->kickDrive = num(ms, "kickDrive", 0.2);
+                p->snareTone = num(ms, "snareTone", 0.5);
+                p->hatDecay = num(ms, "hatDecay", 0.3);
+                p->hatTone = num(ms, "hatTone", 0.5);
+                p->percTune = num(ms, "percTune", 0.5);
+                if (const DrumPattern* dp = std::get_if<DrumPattern>(&ms.pattern); dp && dp->length > 0)
+                {
+                    p->hasPattern = true;
+                    p->pattern = *dp;
+                    p->pattern.length = std::min(dp->length, kMaxSteps);
+                }
+                const bool changed = p->hasPattern != lv.hasPattern || (p->hasPattern && !samePattern(p->pattern, lv.lastPattern));
+                if (changed || lv.patternRev == 0)
+                {
+                    ++lv.patternRev;
+                    lv.hasPattern = p->hasPattern;
+                    lv.lastPattern = p->pattern;
+                }
+                p->patternRev = lv.patternRev;
+                if (!(p->kickDrive == lv.curveDrive) || !lv.curve)
+                {
+                    lv.curveDrive = p->kickDrive;
+                    lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->kickDrive * 0.6, 0));
+                }
+                p->kickCurve = lv.curve;
+                cm.drumsParams = std::move(p);
+                cm.drums = lv.drums;
+            }
+            g->modules.push_back(std::move(cm));
+        }
+        // forget modules that left the patch (their state lives on in graphs that still reference it)
+        for (auto it = live.begin(); it != live.end();)
+            it = index.count(it->first) ? std::next(it) : live.erase(it);
+
+        // cables
+        for (const CableSnapshot& c : s.cables)
+        {
+            auto ia = index.find(c.from.module), ib = index.find(c.to.module);
+            if (ia == index.end() || ib == index.end()) continue;
+            CompiledModule& a = g->modules[(size_t) ia->second];
+            CompiledModule& b = g->modules[(size_t) ib->second];
+            if (!cableIsValid(a.type, c.from.port, b.type, c.to.port)) continue;
+            const SignalType st = portDef(a.type, c.from.port, PortDir::out)->type;
+            if (st == SignalType::clock)
+            {
+                if (a.kind == NodeKind::clock && b.kind == NodeKind::drums) a.clockTargets.push_back(ib->second);
+            }
+            else if (st == SignalType::audio)
+            {
+                auto& in = b.audioInputs;
+                if (std::find(in.begin(), in.end(), ia->second) == in.end()) in.push_back(ia->second);
+            }
+            // note / mod cables: no phase-1 module produces or consumes them
+        }
+
+        // audio order (Kahn); nodes on cycles are left out and stay silent
+        const size_t n = g->modules.size();
+        std::vector<int> indeg(n, 0);
+        std::vector<std::vector<int>> outs(n);
+        for (size_t b = 0; b < n; ++b)
+            for (int a : g->modules[b].audioInputs)
+            {
+                outs[(size_t) a].push_back((int) b);
+                ++indeg[b];
+            }
+        std::vector<int> queue;
+        for (size_t i = 0; i < n; ++i)
+            if (indeg[i] == 0) queue.push_back((int) i);
+        for (size_t q = 0; q < queue.size(); ++q)
+        {
+            const int i = queue[q];
+            if (g->modules[(size_t) i].kind != NodeKind::clock) g->audioOrder.push_back(i);
+            for (int o : outs[(size_t) i])
+                if (--indeg[(size_t) o] == 0) queue.push_back(o);
+        }
+
+        for (size_t i = 0; i < n; ++i)
+            if (g->modules[i].kind == NodeKind::drums) g->tracks.push_back((int) i);
+
+        g->buffers.assign(n * kChunk, 0.0f);
+        for (size_t i = 0; i < n; ++i) g->modules[i].buf = g->buffers.data() + i * kChunk;
+
+        // song
+        g->songEnabled = s.song.enabled;
+        for (const SongPartSnapshot& sp : s.song.parts)
+        {
+            CompiledSongPart cp;
+            cp.bars = std::max(0, sp.bars);
+            for (const std::string& id : sp.muted)
+            {
+                auto it = idToHandle.find(id);
+                if (it != idToHandle.end()) cp.muted.push_back(it->second);
+            }
+            g->songTotal += cp.bars;
+            g->parts.push_back(std::move(cp));
+        }
+        return g.release();
+    }
+
+    void collect()
+    {
+        CompiledGraph* g = nullptr;
+        while (retire.pop(g)) delete g;
+    }
+
+    // ---------------- audio thread ----------------
+    void adoptGraph() noexcept
+    {
+        if (retire.full()) return; // message thread hasn't collected yet; keep the current graph
+        CompiledGraph* g = pending.exchange(nullptr, std::memory_order_acq_rel);
+        if (!g) return;
+        CompiledGraph* old = current;
+        current = g;
+        if (old) retire.push(old);
+        // Song switched on mid-playback: part 1 starts on the next bar that has not been scheduled yet.
+        if (transport.playing && !(old && old->songActive()) && g->songActive())
+            songOrigin = (transport.globalStep + 15) / 16;
+        for (CompiledModule& m : g->modules)
+        {
+            if (m.kind != NodeKind::drums) continue;
+            DrumsState& st = *m.drums;
+            st.adopt(*m.drumsParams);
+            if (!st.seen)
+            {
+                st.seen = true;
+                st.seed(mixSeed(engineSeed, st.handle));
+                const int target = transport.playing && lastBar >= 0 ? g->gateTarget(st.handle, lastBar, songOrigin) : 1;
+                st.gate.reset(target);
+                st.gateTarget = target;
+            }
+        }
+        if (!masterInit)
+        {
+            masterInit = true;
+            masterGain = g->masterVolume * g->masterVolume;
+        }
+        if (pendingPlay) doPlay(timeOf(frame));
+    }
+
+    void doPlay(double now) noexcept
+    {
+        if (transport.playing) return;
+        if (!current)
+        {
+            // nothing to schedule yet: start once the first graph lands (otherwise every missed step
+            // would fire in one burst when it does)
+            pendingPlay = true;
+            return;
+        }
+        pendingPlay = false;
+        songOrigin = 0;
+        lastBar = -1;
+        for (int ti : current->tracks)
+            {
+                DrumsState& st = *current->modules[(size_t) ti].drums;
+                st.gateTarget = current->gateTarget(st.handle, 0, 0);
+                st.gate.cancelAndHoldAtTime(now);
+                st.gate.setTargetAtTime(st.gateTarget, now, 0.01);
+            }
+        transport.start(now + kPlayLead);
+    }
+
+    void doStop(double now) noexcept
+    {
+        pendingPlay = false;
+        transport.stop();
+        if (current)
+            for (int ti : current->tracks)
+            {
+                DrumsState& st = *current->modules[(size_t) ti].drums;
+                st.stopVoices(now);
+                st.gate.cancelAndHoldAtTime(now);
+            }
+        lastBar = -1;
+        pendingCount = 0;
+    }
+
+    void drainControls() noexcept
+    {
+        Control c;
+        const double now = timeOf(frame);
+        while (controls.pop(c))
+        {
+            switch (c.type)
+            {
+                case Control::play: doPlay(now); break;
+                case Control::stop: doStop(now); break;
+                case Control::level: monitorTarget = c.value * c.value; break; // MasterBus.setMonitor: v*v
+                case Control::seed:
+                    engineSeed = c.seedValue;
+                    if (current)
+                        for (CompiledModule& m : current->modules)
+                            if (m.drums) m.drums->seed(mixSeed(engineSeed, m.handle));
+                    break;
+            }
+        }
+    }
+
+    void onBar(int64_t bar, double barTime) noexcept
+    {
+        CompiledGraph& G = *current;
+        const int64_t sb = G.songBarAt(bar, songOrigin);
+        const CompiledSongPart* part = sb < 0 ? nullptr : G.partAt(sb);
+        for (int ti : G.tracks)
+        {
+            DrumsState& st = *G.modules[(size_t) ti].drums;
+            const int target = CompiledGraph::isMuted(part, st.handle) ? 0 : 1;
+            if (target == st.gateTarget) continue;
+            st.gateTarget = target;
+            st.gate.setTargetAtTime(target, std::max(chunkNow, barTime - kGateLead), kGateTc);
+        }
+        if (sb >= 0) activity(kSongHandle, barTime, (float) sb);
+    }
+
+    void step(int64_t g, double time, double dur) noexcept
+    {
+        CompiledGraph& G = *current;
+        const int64_t bar = g >= 0 ? g / 16 : -((-g + 15) / 16);
+        if (bar != lastBar)
+        {
+            lastBar = bar;
+            // transport.nextTime is still this step's unswung time; walk back to the bar line
+            const double barTime = transport.nextTime - (double) (g - bar * 16) * dur;
+            onBar(bar, barTime);
+        }
+        const Tick tick { g, g, time, dur };
+        for (CompiledModule& m : G.modules)
+        {
+            if (m.kind != NodeKind::clock) continue;
+            clockOnStep(
+                m.clock, tick,
+                [&](const Tick& t) {
+                    for (int ti : m.clockTargets)
+                    {
+                        CompiledModule& d = G.modules[(size_t) ti];
+                        d.drums->onClock(*d.drumsParams, t, G.groove, *this);
+                    }
+                },
+                [&](double at, double v) { activity(m.handle, at, (float) v); });
+        }
+    }
+
+    void flushNotes(int64_t chunkEnd, int64_t callStart, NoteBlock& notes) noexcept
+    {
+        int k = 0;
+        for (int i = 0; i < pendingCount; ++i)
+        {
+            PendingNote& p = pendingNotes[i];
+            if (p.frame < chunkEnd)
+            {
+                if (notes.data && notes.count < notes.capacity)
+                {
+                    NoteOut n = p.note;
+                    n.sampleOffset = (int32_t) std::max<int64_t>(0, p.frame - callStart);
+                    notes.data[notes.count++] = n;
+                }
+                else
+                    droppedNotes.fetch_add(1, std::memory_order_relaxed);
+            }
+            else
+                pendingNotes[k++] = p;
+        }
+        pendingCount = k;
+    }
+
+    void renderChunk(float* const* out, int numCh, int offset, int n, int64_t callStart, NoteBlock& notes) noexcept
+    {
+        const double dt = 1.0 / sr;
+        const double t0 = timeOf(frame);
+        chunkNow = t0;
+        if (current && transport.playing)
+        {
+            const double horizon = timeOf(frame + n) + kScheduleLead;
+            const CompiledGraph* G = current;
+            transport.schedule(
+                horizon, [G] { return G->bpm; }, [G] { return G->swing; },
+                [this](int64_t g, double time, double dur) { step(g, time, dur); });
+        }
+        flushNotes(frame + n, callStart, notes);
+
+        std::memset(mix, 0, sizeof(float) * (size_t) n);
+        if (current)
+        {
+            CompiledGraph& G = *current;
+            for (int idx : G.audioOrder)
+            {
+                CompiledModule& m = G.modules[(size_t) idx];
+                switch (m.kind)
+                {
+                    case NodeKind::drums: m.drums->render(*m.drumsParams, m.buf, n, grid, frame); break;
+                    case NodeKind::bypass:
+                    case NodeKind::output:
+                        std::memset(m.buf, 0, sizeof(float) * (size_t) n);
+                        for (int in : m.audioInputs)
+                        {
+                            const float* src = G.modules[(size_t) in].buf;
+                            for (int i = 0; i < n; ++i) m.buf[i] += src[i];
+                        }
+                        if (m.kind == NodeKind::output)
+                            for (int i = 0; i < n; ++i) mix[i] += m.buf[i];
+                        break;
+                    default: std::memset(m.buf, 0, sizeof(float) * (size_t) n); break;
+                }
+            }
+        }
+
+        const double k = std::exp(-dt / kMasterTc);
+        const double mTarget = current ? current->masterVolume * current->masterVolume : masterGain;
+        for (int i = 0; i < n; ++i)
+        {
+            masterGain = mTarget + (masterGain - mTarget) * k;
+            monitorGain = monitorTarget + (monitorGain - monitorTarget) * k;
+            const float pre = (float) (mix[i] * masterGain); // export / analyser tap point (pre-monitor)
+            meterSumSq += (double) pre * pre;
+            meterPeak = std::max(meterPeak, std::fabs(pre));
+            if (++meterCount >= kMeterWindow)
+            {
+                mRms.store((float) std::sqrt(meterSumSq / meterCount), std::memory_order_relaxed);
+                mPeak.store(meterPeak, std::memory_order_relaxed);
+                meterSumSq = 0;
+                meterPeak = 0;
+                meterCount = 0;
+            }
+            float y = (float) (pre * monitorGain);
+            if (!(std::fabs(y) <= 1.0f)) y = y > 0 ? 1.0f : (y < 0 ? -1.0f : 0.0f); // safety clip, NaN -> 0
+            for (int c = 0; c < numCh; ++c)
+                if (out[c]) out[c][offset + i] = (c < 2) ? y : 0.0f;
+        }
+        frame += n;
+    }
+
+    void publishTransport() noexcept
+    {
+        const uint64_t s = tSeq.load(std::memory_order_relaxed);
+        tSeq.store(s + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        const int64_t g = transport.globalStep;
+        const int64_t bar = g / 16;
+        tPlaying.store(transport.playing, std::memory_order_relaxed);
+        tStep.store(g, std::memory_order_relaxed);
+        tBar.store(bar, std::memory_order_relaxed);
+        tSongBar.store(current ? current->songBarAt(bar, songOrigin) : -1, std::memory_order_relaxed);
+        tStart.store(transport.startTime, std::memory_order_relaxed);
+        tNextBar.store(transport.nextBarTime(current ? current->bpm : 128.0), std::memory_order_relaxed);
+        tNow.store(timeOf(frame), std::memory_order_relaxed);
+        tSeq.store(s + 2, std::memory_order_release);
+    }
+};
+
+Engine::Engine() : impl(new Impl) {}
+Engine::~Engine() { delete impl; }
+
+// Must not run concurrently with process() (JUCE: audioDeviceAboutToStart is not concurrent with callbacks).
+void Engine::prepare(double sampleRate, int)
+{
+    Impl& I = *impl;
+    if (!(sampleRate > 0) || !std::isfinite(sampleRate)) sampleRate = 48000;
+    // keep engine time continuous across device restarts; voices are cleared (their filters depend on sr)
+    I.grid.timeBase = I.timeOf(I.frame);
+    I.grid.frameBase = I.frame;
+    I.grid.sr = sampleRate;
+    I.grid.invSr = 1.0 / sampleRate;
+    I.sr = sampleRate;
+    I.pendingCount = 0;
+    auto clearVoices = [](CompiledGraph* g) {
+        if (!g) return;
+        for (CompiledModule& m : g->modules)
+            if (m.drums) m.drums->stopVoices(-1e300);
+    };
+    clearVoices(I.current); // states only in the pending graph are new and have no voices
+}
+
+void Engine::setSnapshot(const PatchSnapshot& s)
+{
+    impl->collect();
+    CompiledGraph* g = impl->compile(s);
+    delete impl->pending.exchange(g, std::memory_order_acq_rel); // never seen by the audio thread
+}
+
+void Engine::play() { impl->controls.push(Control { Control::play, 0, 0 }); }
+void Engine::stop() { impl->controls.push(Control { Control::stop, 0, 0 }); }
+void Engine::setOutputLevel(float v)
+{
+    if (!std::isfinite(v)) return;
+    impl->controls.push(Control { Control::level, std::clamp((double) v, 0.0, 1.0), 0 });
+}
+void Engine::seed(uint64_t s) { impl->controls.push(Control { Control::seed, 0, s }); }
+
+void Engine::process(float* const* out, int numCh, int numFrames, NoteBlock& notes) noexcept
+{
+    Impl& I = *impl;
+    DenormalGuard guard;
+    notes.count = 0;
+    I.adoptGraph();
+    I.drainControls();
+    const int64_t callStart = I.frame;
+    for (int off = 0; off < numFrames;)
+    {
+        const int n = std::min(kChunk, numFrames - off);
+        I.renderChunk(out, numCh, off, n, callStart, notes);
+        off += n;
+    }
+    // notes in time order (insertion sort; blocks hold a handful)
+    for (int i = 1; i < notes.count; ++i)
+    {
+        NoteOut x = notes.data[i];
+        int j = i - 1;
+        while (j >= 0 && notes.data[j].sampleOffset > x.sampleOffset)
+        {
+            notes.data[j + 1] = notes.data[j];
+            --j;
+        }
+        notes.data[j + 1] = x;
+    }
+    I.publishTransport();
+}
+
+bool Engine::popActivity(ActivityOut& a) { return impl->activityRing.pop(a); }
+
+bool Engine::handleToId(uint32_t handle, std::string& id) const
+{
+    if (handle == kSongHandle)
+    {
+        id = kSongActivityId;
+        return true;
+    }
+    auto it = impl->handleNames.find(handle);
+    if (it == impl->handleNames.end()) return false;
+    id = it->second;
+    return true;
+}
+
+float Engine::moduleMeter(uint32_t) const { return 0; } // no phase-1 module has a meter (TS: lfo, compressor)
+
+TransportView Engine::transport() const
+{
+    const Impl& I = *impl;
+    TransportView t;
+    for (;;)
+    {
+        const uint64_t s0 = I.tSeq.load(std::memory_order_acquire);
+        if (s0 & 1) continue;
+        t.playing = I.tPlaying.load(std::memory_order_relaxed);
+        t.step = I.tStep.load(std::memory_order_relaxed);
+        t.bar = I.tBar.load(std::memory_order_relaxed);
+        t.songBar = I.tSongBar.load(std::memory_order_relaxed);
+        t.startTime = I.tStart.load(std::memory_order_relaxed);
+        t.nextBarTime = I.tNextBar.load(std::memory_order_relaxed);
+        t.now = I.tNow.load(std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (I.tSeq.load(std::memory_order_relaxed) == s0) return t;
+    }
+}
+
+MeterView Engine::meters() const
+{
+    return { impl->mRms.load(std::memory_order_relaxed), impl->mPeak.load(std::memory_order_relaxed) };
+}
+uint64_t Engine::droppedActivity() const { return impl->dropped.load(std::memory_order_relaxed); }
+void Engine::collectGarbage() { impl->collect(); }
+} // namespace phase

@@ -1,0 +1,193 @@
+// Engine wire protocol: JSON-serializable messages shared by every engine (Web Audio, native JUCE).
+import type { Cable, MasterState, ModuleType, ParamValue, Patch, Pattern, Song } from '../core/types';
+
+export const PROTOCOL_VERSION = 1 as const;
+/** JS→native event name; payload is a JSON string of CommandEnvelope */
+export const BRIDGE_CMD_EVENT = 'phase:cmd';
+/** native→JS event name; payload is a JSON string of EngineEvent */
+export const BRIDGE_EVT_EVENT = 'phase:evt';
+
+export type EngineKind = 'webaudio' | 'native';
+
+export interface EngineModuleState {
+  id: string;
+  type: ModuleType;
+  params: Record<string, ParamValue>;
+  pattern?: Pattern;
+}
+
+export interface EnginePatch {
+  version: 1;
+  bpm: number;
+  swing: number;
+  groove: number;
+  key: number;
+  scale: string;
+  harmony: { progression: number[]; barsPerChord: number };
+  master: MasterState;
+  song: Song;
+  modules: EngineModuleState[];
+  cables: Cable[];
+}
+
+/** Engine-relevant projection (drops view, genre, x/y, locked). Patch is structurally assignable to EnginePatch. */
+export function toEnginePatch(p: Patch): EnginePatch {
+  return {
+    version: 1,
+    bpm: p.bpm,
+    swing: p.swing,
+    groove: p.groove,
+    key: p.key,
+    scale: p.scale,
+    harmony: { progression: p.harmony.progression, barsPerChord: p.harmony.barsPerChord },
+    master: p.master,
+    song: p.song,
+    cables: p.cables,
+    modules: p.modules.map((m) => ({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),
+  };
+}
+
+export type ExportSpec = { kind: 'bars'; bars: number } | { kind: 'song' };
+export interface TelemetryConfig {
+  rateHz: number;
+  activity: boolean;
+  meters: boolean;
+  scope: boolean;
+  spectrum: boolean;
+}
+export type FileFilter = { name: string; extensions: string[] };
+
+export type EngineCommand =
+  | { type: 'hello'; protocol: number; client: string }
+  | { type: 'setPatch'; rev: number; patch: EnginePatch }
+  | { type: 'play' }
+  | { type: 'stop' }
+  /** 0..1, monitor only (not in exports) */
+  | { type: 'setOutputLevel'; value: number }
+  /** native: accepted and ignored */
+  | { type: 'setLookahead'; seconds: number }
+  | { type: 'setTelemetry'; config: Partial<TelemetryConfig> }
+  | { type: 'getStats' }
+  /** reply arrives when the export has finished */
+  | { type: 'exportStart'; exportId: string; spec: ExportSpec }
+  | { type: 'exportCancel'; exportId: string }
+  | { type: 'plugin.scan'; paths?: string[] }
+  | { type: 'plugin.list' }
+  | { type: 'plugin.load'; pluginId: string }
+  | { type: 'plugin.unload' }
+  | { type: 'plugin.openEditor' }
+  | { type: 'plugin.route'; sourceModuleId: string | null }
+  | { type: 'host.saveFile'; name: string; filters: FileFilter[]; text?: string; fromPath?: string }
+  | { type: 'host.openFile'; filters: FileFilter[] }
+  | { type: 'host.audioSettings' }
+  | { type: 'host.selftestResult'; result: unknown };
+
+export interface CommandEnvelope {
+  id: number;
+  cmd: EngineCommand;
+}
+
+export type AudioState = 'running' | 'suspended' | 'closed' | 'interrupted' | 'no-device';
+
+export interface EngineInfo {
+  protocol: number;
+  kind: EngineKind;
+  version: string;
+  sampleRate: number;
+  supportedModules: ModuleType[];
+  capabilities: { plugins: boolean; offlineExport: boolean; lookahead: boolean };
+}
+
+export interface EngineStats {
+  state: AudioState;
+  playing: boolean;
+  sampleRate: number;
+  latencyMs: number;
+  loadMs: number;
+  lateSteps: number;
+  voices: number;
+  step: number;
+  reduction: number;
+  horizonMs: number;
+  dspLoad?: number;
+  xruns?: number;
+}
+
+export interface TransportState {
+  playing: boolean;
+  step: number;
+  bar: number;
+  songBar: number | null;
+  startTime: number;
+  nextBarTime: number;
+}
+
+export type ActivityTuple = [id: string, time: number, value: number];
+
+export interface MasterTelemetry {
+  rms: number;
+  peak: number;
+  reductionDb: number;
+  centroidHz: number;
+  /** 128 ints -127..127 */
+  scope?: number[];
+  /** 64 log bands 30 Hz..16 kHz, ints 0..255 */
+  spectrum?: number[];
+}
+
+export interface EngineFrame {
+  now: number;
+  transport: TransportState;
+  activity: ActivityTuple[];
+  meters: Record<string, number>;
+  master: MasterTelemetry;
+  droppedActivity: number;
+}
+
+/** unsupported: module ids the engine renders as bypass/silent */
+export interface PatchAck {
+  rev: number;
+  unsupported: string[];
+}
+
+export interface PluginDescription {
+  id: string;
+  name: string;
+  vendor: string;
+  format: 'VST3';
+  isInstrument: boolean;
+  path: string;
+}
+
+export type WireExportResult = {
+  exportId: string;
+  sampleRate: number;
+  channels: number;
+  frames: number;
+  data: { kind: 'file'; path: string };
+};
+/** 'memory' is in-process only and never crosses the wire */
+export type ExportResult = WireExportResult | (Omit<WireExportResult, 'data'> & { data: { kind: 'memory'; wav: ArrayBuffer } });
+
+export type EngineEvent =
+  | { type: 'ready'; info: EngineInfo }
+  | { type: 'reply'; id: number; ok: true; result?: unknown }
+  | { type: 'reply'; id: number; ok: false; error: string }
+  | { type: 'frame'; frame: EngineFrame }
+  /** 2–5 Hz */
+  | { type: 'stats'; stats: EngineStats }
+  | { type: 'patchAck'; ack: PatchAck }
+  | { type: 'exportProgress'; exportId: string; fraction: number }
+  | { type: 'log'; level: 'info' | 'warn' | 'error'; message: string };
+
+export interface ReplyMap {
+  hello: EngineInfo;
+  getStats: EngineStats;
+  exportStart: WireExportResult;
+  'plugin.scan': PluginDescription[];
+  'plugin.list': PluginDescription[];
+  'plugin.load': PluginDescription;
+  'host.saveFile': string | null;
+  'host.openFile': { path: string; text: string } | null;
+  [k: string]: unknown;
+}

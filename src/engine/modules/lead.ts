@@ -1,7 +1,9 @@
 import { chordDegrees, degreeToMidi, midiToHz, scaleLength } from '../../core/theory';
-import type { ModuleState, NoteEvent } from '../../core/types';
+import type { EngineModuleState as ModuleState } from '../../engine-client/protocol';
+import type { NoteEvent } from '../../core/types';
 import { adsr, glideTo, holdAt, oscType } from '../synth/util';
-import { EngineModule, humanize, stepFires, type EngineEnv, type Tick } from './base';
+import { humanize, stepFires } from '../../core/semantics';
+import { EngineModule, type EngineEnv, type Tick } from './base';
 import { NoteRuntime } from './noteRuntime';
 
 interface Mono {

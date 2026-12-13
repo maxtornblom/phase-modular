@@ -1,0 +1,135 @@
+// Replaces the global allocator (every operator new/delete form, malloc-backed so ASan stays consistent)
+// and counts allocations while armed around Engine::process(). Must stay at zero.
+#include "TestUtil.h"
+
+#include <doctest/doctest.h>
+
+#include <atomic>
+#include <cstdlib>
+#include <new>
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete" // free() is the matching deallocator here
+#endif
+
+namespace
+{
+std::atomic<bool> armed { false };
+std::atomic<long> allocations { 0 };
+std::atomic<long> frees { 0 };
+
+void release(void* p) noexcept
+{
+    if (p && armed.load(std::memory_order_relaxed)) frees.fetch_add(1, std::memory_order_relaxed);
+    std::free(p);
+}
+
+void* allocate(std::size_t n, std::size_t align = 0)
+{
+    if (armed.load(std::memory_order_relaxed)) allocations.fetch_add(1, std::memory_order_relaxed);
+    if (n == 0) n = 1;
+    void* p = nullptr;
+    if (align > alignof(std::max_align_t))
+    {
+        if (posix_memalign(&p, align, n) != 0) p = nullptr;
+    }
+    else
+        p = std::malloc(n);
+    return p;
+}
+} // namespace
+
+void* operator new(std::size_t n)
+{
+    if (void* p = allocate(n)) return p;
+    throw std::bad_alloc();
+}
+void* operator new[](std::size_t n)
+{
+    if (void* p = allocate(n)) return p;
+    throw std::bad_alloc();
+}
+void* operator new(std::size_t n, const std::nothrow_t&) noexcept { return allocate(n); }
+void* operator new[](std::size_t n, const std::nothrow_t&) noexcept { return allocate(n); }
+void* operator new(std::size_t n, std::align_val_t a)
+{
+    if (void* p = allocate(n, (std::size_t) a)) return p;
+    throw std::bad_alloc();
+}
+void* operator new[](std::size_t n, std::align_val_t a)
+{
+    if (void* p = allocate(n, (std::size_t) a)) return p;
+    throw std::bad_alloc();
+}
+void* operator new(std::size_t n, std::align_val_t a, const std::nothrow_t&) noexcept { return allocate(n, (std::size_t) a); }
+void* operator new[](std::size_t n, std::align_val_t a, const std::nothrow_t&) noexcept { return allocate(n, (std::size_t) a); }
+void operator delete(void* p) noexcept { release(p); }
+void operator delete[](void* p) noexcept { release(p); }
+void operator delete(void* p, std::size_t) noexcept { release(p); }
+void operator delete[](void* p, std::size_t) noexcept { release(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { release(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { release(p); }
+void operator delete(void* p, std::align_val_t) noexcept { release(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { release(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { release(p); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { release(p); }
+void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { release(p); }
+void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { release(p); }
+
+using namespace phase;
+using namespace phase::test;
+
+TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, song, stop, notes)")
+{
+    {
+        // sanity: the counter works
+        static int* volatile probe = nullptr; // escapes, so the new-expression cannot be elided
+        armed = true;
+        probe = new int(3);
+        armed = false;
+        delete probe;
+        CHECK(allocations.load() == 1);
+        allocations = 0;
+        frees = 0;
+    }
+    PatchSnapshot s = basicPatch(fourOnFloor(), 0.8, 0.4, 1.0);
+    s.groove = 1;
+    s.swing = 0.3;
+    s.song.enabled = true;
+    s.song.parts = { { "a", "A", 1, {} }, { "b", "B", 1, { "drm" } } };
+    Engine e;
+    e.prepare(48000, 480);
+    e.seed(3);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(480), r(480);
+    float* out[2] = { l.data(), r.data() };
+    std::vector<NoteOut> nb(256);
+    NoteBlock notes { nb.data(), (int) nb.size(), 0 };
+    long total = 0, totalFrees = 0;
+    int noteCount = 0;
+    for (int i = 0; i < 3000; ++i)
+    {
+        if (i % 97 == 0) // knob edit -> new graph (allocates on this "message thread", not in process)
+        {
+            setParam(s.modules[1], "kickDrive", (i % 5) * 0.2);
+            setParam(s.modules[1], "level", 0.5 + (i % 3) * 0.1);
+            s.bpm = 120 + (i % 4) * 5;
+            e.setSnapshot(s);
+        }
+        if (i == 1500) e.stop();
+        if (i == 1600) e.play();
+        if (i == 2000) e.setOutputLevel(0.7f);
+        armed = true;
+        e.process(out, 2, (i % 7 == 0) ? 333 : 480, notes); // odd block sizes too
+        armed = false;
+        total += allocations.exchange(0);
+        totalFrees += frees.exchange(0);
+        noteCount += notes.count;
+        e.drainActivity([](const ActivityOut&) {});
+        e.collectGarbage();
+    }
+    CHECK(total == 0);
+    CHECK(totalFrees == 0); // graphs are retired to the message thread, never freed in process()
+    CHECK(noteCount > 100);
+}

@@ -9,7 +9,7 @@ import { createEmptyPatch, createModule, parsePatch, serializePatch } from '../s
 import { Rng } from '../src/core/rng';
 import { SCALES, degreeToMidi, midiToDegree } from '../src/core/theory';
 import type { Patch } from '../src/core/types';
-import { stepFires } from '../src/engine/modules/base';
+import { stepFires } from '../src/core/semantics';
 import { encodeWav, parseWavHeader } from '../src/engine/wav';
 
 describe('theory', () => {

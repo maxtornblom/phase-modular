@@ -13,6 +13,9 @@
     "build": "tsc --noEmit && vite build",
     "start": "electron .",
     "test": "vitest run",
+    "native:configure": "cmake -S native -B native/build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug",
+    "native:build": "cmake --build native/build/debug --target PhaseNative -j12",
+    "native:dev": "npm run native:build && \"native/build/debug/app/PhaseNative_artefacts/Debug/PHASE Native\" --dev-url=http://localhost:5199",
     "selftest": "npm run build && electron . --selftest",
     "dist:win": "npm run build && electron-builder --win",
     "dist:linux": "npm run build && electron-builder --linux"

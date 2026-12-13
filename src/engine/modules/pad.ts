@@ -1,5 +1,6 @@
 import { chordDegrees, degreeToMidi, midiToDegree, midiToHz, scaleLength } from '../../core/theory';
-import type { ModuleState, NoteEvent } from '../../core/types';
+import type { EngineModuleState as ModuleState } from '../../engine-client/protocol';
+import type { NoteEvent } from '../../core/types';
 import { glideTo, makeImpulse, oscType } from '../synth/util';
 import { EngineModule, type EngineEnv, type Tick } from './base';
 

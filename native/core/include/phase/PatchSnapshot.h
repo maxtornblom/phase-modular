@@ -1,0 +1,109 @@
+// Plain-struct mirror of EnginePatch (src/engine-client/protocol.ts). Built on the message thread only.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace phase
+{
+// Same order as ModuleType in src/core/types.ts.
+enum class ModuleType : uint8_t
+{
+    output, clock, drums, bass, lead, pad, sequencer, lfo,
+    reverb, delay, distortion, lowpass, highpass, compressor, bitcrusher, chorus, flanger,
+    unknown
+};
+
+using ParamValue = std::variant<double, std::string, bool>;
+
+constexpr int kMaxSteps = 64;
+
+struct Step
+{
+    float w = 0;
+    int deg = 0;
+    int oct = 0;
+    int len = 1;
+    bool acc = false;
+    bool slide = false;
+};
+
+struct NotePattern
+{
+    int length = 16;
+    std::vector<Step> steps;
+};
+
+// Lane order: kick, snare, clap, chh, ohh, perc (DRUM_LANES in src/core/types.ts).
+enum class DrumLane : uint8_t { kick, snare, clap, chh, ohh, perc };
+constexpr int kDrumLanes = 6;
+
+struct DrumLanePattern
+{
+    std::array<float, kMaxSteps> w {};
+    std::array<float, kMaxSteps> v {};
+};
+
+struct DrumPattern
+{
+    int length = 16;
+    std::array<DrumLanePattern, kDrumLanes> lanes {};
+};
+
+struct ModuleSnapshot
+{
+    std::string id;
+    ModuleType type = ModuleType::unknown;
+    std::vector<std::pair<std::string, ParamValue>> params;
+    std::variant<std::monostate, NotePattern, DrumPattern> pattern;
+};
+
+struct PortRef
+{
+    std::string module;
+    std::string port;
+};
+
+struct CableSnapshot
+{
+    std::string id;
+    PortRef from;
+    PortRef to;
+};
+
+struct MasterSnapshot
+{
+    double volume = 0.8, lowcut = 25, highcut = 18000, drive = 0.1, glue = 0.4;
+};
+
+struct SongPartSnapshot
+{
+    std::string id;
+    std::string name;
+    int bars = 8;
+    std::vector<std::string> muted;
+};
+
+struct SongSnapshot
+{
+    bool enabled = false;
+    std::vector<SongPartSnapshot> parts;
+};
+
+struct PatchSnapshot
+{
+    double bpm = 128, swing = 0, groove = 0;
+    int key = 9;
+    std::string scale = "minor";
+    std::vector<int> progression { 0 };
+    int barsPerChord = 2;
+    MasterSnapshot master;
+    SongSnapshot song;
+    std::vector<ModuleSnapshot> modules;
+    std::vector<CableSnapshot> cables;
+};
+} // namespace phase

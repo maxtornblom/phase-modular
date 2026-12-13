@@ -1,0 +1,54 @@
+# PhaseNative: JUCE app shell hosting the React UI in a WebBrowserComponent. Work package B1.
+include(${PROJECT_SOURCE_DIR}/cmake/PhaseWebUI.cmake)
+
+add_subdirectory(hosting)
+# phase_hosting (owned by D) is a static lib that links JUCE modules, so it compiles its own copy of
+# juce_gui_extra with JUCE_WEB_BROWSER=1 (set directory-wide) and needs the GTK/WebKit include paths.
+# Its JUCE objects are never pulled at link time (PhaseNative defines the same symbols first).
+# Long-term fix (D): link one shared JUCE static lib instead of the JUCE module targets.
+target_link_libraries(phase_hosting PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS)
+
+set(PHASE_WEBUI_DIST "${PROJECT_SOURCE_DIR}/../dist" CACHE PATH "Built web UI (Vite dist/) to embed")
+phase_add_webui(phase_webui
+    DIST_DIR "${PHASE_WEBUI_DIST}"
+    STUB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/stub")
+
+juce_add_gui_app(PhaseNative
+    PRODUCT_NAME "PHASE Native"
+    COMPANY_NAME "PHASE"
+    VERSION ${PROJECT_VERSION}
+    NEEDS_WEB_BROWSER TRUE
+    NEEDS_CURL FALSE)
+
+target_sources(PhaseNative PRIVATE
+    Main.cpp
+    MainWindow.cpp
+    WebView.cpp
+    WebUiResources.cpp
+    Bridge.cpp
+    ProtocolCodec.cpp
+    EngineHost.cpp
+    HostServices.cpp
+    TestPages.cpp
+    MasterAnalyser.cpp)
+
+target_include_directories(PhaseNative PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+target_compile_definitions(PhaseNative PRIVATE
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:PhaseNative,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:PhaseNative,JUCE_VERSION>"
+    PHASE_VERSION_STRING="${PROJECT_VERSION}")
+
+target_link_libraries(PhaseNative
+    PRIVATE
+        phase_webui
+        phase_core
+        phase_hosting
+        juce::juce_gui_extra
+        juce::juce_audio_utils
+        juce::juce_audio_devices
+        juce::juce_audio_formats
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)

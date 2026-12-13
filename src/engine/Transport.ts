@@ -1,5 +1,6 @@
 // Lookahead step scheduler. It is pumped by an AudioWorklet heartbeat (audio thread), never by setInterval,
 // and schedules each 16th-note step at an exact AudioContext time slightly ahead of playback.
+import { stepDur, swingOffset } from '../core/semantics';
 
 /** Base scheduling horizon. Grows adaptively (up to MAX_LOOKAHEAD) after a main-thread stall. */
 export const LOOKAHEAD = 0.25;
@@ -37,7 +38,7 @@ export class Transport {
   }
 
   stepDur(): number {
-    return 60 / this.host.bpm() / 4;
+    return stepDur(this.host.bpm());
   }
 
   start(at: number) {
@@ -80,7 +81,7 @@ export class Transport {
     const horizon = now + this.lookahead;
     while (this.nextTime < horizon) {
       const dur = this.stepDur();
-      const swing = this.globalStep % 2 === 1 ? this.host.swing() * 0.42 * dur : 0;
+      const swing = swingOffset(this.globalStep, this.host.swing(), dur);
       this.host.onStep(this.globalStep, this.nextTime + swing, dur);
       this.nextTime += dur;
       this.globalStep++;

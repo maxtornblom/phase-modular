@@ -1,10 +1,11 @@
 // File IO: native dialogs in Electron (via preload bridge), browser download/upload fallback.
 
 interface PhaseBridge {
-  saveFile(opts: { name: string; data: ArrayBuffer | string; filters: { name: string; extensions: string[] }[] }): Promise<string | null>;
+  saveFile(opts: { name: string; data?: ArrayBuffer | string; fromPath?: string; filters: { name: string; extensions: string[] }[] }): Promise<string | null>;
   openFile(opts: { filters: { name: string; extensions: string[] }[] }): Promise<{ path: string; text: string } | null>;
   cpuUsage(): number;
   platform: string;
+  reportSelfTest?(result: unknown): Promise<void>;
   setZoom?(factor: number): void;
   ephemeral?: boolean;
 }

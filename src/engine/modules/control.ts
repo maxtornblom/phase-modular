@@ -1,9 +1,10 @@
 // Control modules: clock distributor, sequencer, LFO and the output terminal.
 import { degreeToMidi, scaleLength } from '../../core/theory';
-import { DRUM_LANES, type ModuleState } from '../../core/types';
+import { DRUM_LANES } from '../../core/types';
+import type { EngineModuleState as ModuleState } from '../../engine-client/protocol';
 import { glideTo, oscType } from '../synth/util';
-import { EngineModule, humanize, stepFires, type EngineEnv, type Tick } from './base';
-import { DRUM_MIDI } from './drums';
+import { DRUM_MIDI, humanize, stepFires } from '../../core/semantics';
+import { EngineModule, type EngineEnv, type Tick } from './base';
 import { NoteRuntime } from './noteRuntime';
 
 export class ClockModule extends EngineModule {

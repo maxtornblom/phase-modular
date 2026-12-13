@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { setMaster } from '../state/actions';
-import { engine } from '../state/engine';
+import { engine as audio } from '../state/engine';
 import { bridge } from '../state/files';
 import { usePatch } from '../state/store';
 import { onFrame } from './activity';
@@ -9,12 +9,12 @@ import { Knob } from './controls/Knob';
 function Visualizer() {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    let time: Float32Array<ArrayBuffer> | null = null;
-    let freq: Uint8Array<ArrayBuffer> | null = null;
     return onFrame(() => {
       const c = canvas.current;
-      const a = engine.master?.analyser;
-      if (!c || !a) return;
+      const m = audio.master();
+      const freq = m.spectrum;
+      const time = m.scope;
+      if (!c || !freq || !time) return;
       const dpr = window.devicePixelRatio || 1;
       const w = c.clientWidth * dpr;
       const h = c.clientHeight * dpr;
@@ -22,34 +22,23 @@ function Visualizer() {
         c.width = w;
         c.height = h;
       }
-      time ??= new Float32Array(a.fftSize);
-      freq ??= new Uint8Array(a.frequencyBinCount);
-      a.getFloatTimeDomainData(time);
-      a.getByteFrequencyData(freq);
       const g = c.getContext('2d')!;
       g.clearRect(0, 0, w, h);
-      // spectrum (log-frequency bars)
-      const bars = 64;
+      // spectrum (64 precomputed log-frequency bands, 0..255)
+      const bars = freq.length;
       const bw = w / bars;
-      const nyq = engine.ctx.sampleRate / 2;
       for (let i = 0; i < bars; i++) {
-        const f0 = 30 * Math.pow(16000 / 30, i / bars);
-        const f1 = 30 * Math.pow(16000 / 30, (i + 1) / bars);
-        const b0 = Math.floor((f0 / nyq) * freq.length);
-        const b1 = Math.max(b0 + 1, Math.floor((f1 / nyq) * freq.length));
-        let m = 0;
-        for (let b = b0; b < b1; b++) m = Math.max(m, freq[b]);
-        const bh = (m / 255) * h * 0.95;
+        const bh = (freq[i] / 255) * h * 0.95;
         g.fillStyle = `hsla(${28 + i * 2.6}, 85%, 60%, 0.55)`;
         g.fillRect(i * bw + 1, h - bh, bw - 2, bh);
       }
-      // oscilloscope
+      // oscilloscope (ints -127..127)
       g.strokeStyle = 'rgba(240,240,240,0.85)';
       g.lineWidth = 1.2 * dpr;
       g.beginPath();
-      const n = 512;
+      const n = time.length;
       for (let i = 0; i < n; i++) {
-        const y = h / 2 - time[i] * h * 0.45;
+        const y = h / 2 - (time[i] / 127) * h * 0.45;
         const x = (i / (n - 1)) * w;
         if (i) g.lineTo(x, y);
         else g.moveTo(x, y);
@@ -61,7 +50,7 @@ function Visualizer() {
 }
 
 function Status() {
-  const [s, setS] = useState(engine.stats());
+  const [s, setS] = useState(audio.stats());
   const [cpu, setCpu] = useState<number | null>(null);
   useEffect(() => {
     let last = 0;
@@ -69,7 +58,7 @@ function Status() {
       const now = performance.now();
       if (now - last < 400) return;
       last = now;
-      setS(engine.stats());
+      setS(audio.stats());
       const b = bridge();
       if (b) setCpu(b.cpuUsage());
     });

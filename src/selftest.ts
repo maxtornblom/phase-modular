@@ -5,9 +5,9 @@ import { createModule, parsePatch, serializePatch } from './core/patch';
 import { Rng } from './core/rng';
 import { createSongPart, SONG_ACTIVITY_ID } from './core/song';
 import type { Cable, ModuleState, ModuleType, Patch } from './core/types';
-import { parseWavHeader } from './engine/wav';
+import { parseWavHeader, readExportBytes } from './engine-client/exportSave';
 import { loadFactoryPreset, loadPatch, randomizeAll, setMaster, setParam, toggleLock } from './state/actions';
-import { engine } from './state/engine';
+import { engine as audio } from './state/engine';
 import { autoArrangeSong, setSongEnabled } from './state/songActions';
 import { resetSettings } from './state/settings';
 import { store } from './state/store';
@@ -23,15 +23,10 @@ const mean = (a: number[]) => a.reduce((s, x) => s + x, 0) / Math.max(1, a.lengt
 
 /** Sample master RMS every 50ms for `ms`. */
 async function rmsSeries(ms: number): Promise<number[]> {
-  const a = engine.master.analyser;
-  const buf = new Float32Array(a.fftSize);
   const out: number[] = [];
   const end = performance.now() + ms;
   while (performance.now() < end) {
-    a.getFloatTimeDomainData(buf);
-    let s = 0;
-    for (const x of buf) s += x * x;
-    out.push(Math.sqrt(s / buf.length));
+    out.push(audio.master().rms);
     await sleep(50);
   }
   return out;
@@ -39,24 +34,17 @@ async function rmsSeries(ms: number): Promise<number[]> {
 
 /** Spectral centroid (Hz) of the master, averaged over `ms`. */
 async function centroid(ms: number): Promise<number> {
-  const a = engine.master.analyser;
-  const bins = new Float32Array(a.frequencyBinCount);
   const vals: number[] = [];
   const end = performance.now() + ms;
   while (performance.now() < end) {
-    a.getFloatFrequencyData(bins);
-    let num = 0;
-    let den = 0;
-    bins.forEach((db, i) => {
-      const mag = Math.pow(10, db / 20);
-      num += mag * ((i * engine.ctx.sampleRate) / 2 / bins.length);
-      den += mag;
-    });
-    if (den > 0) vals.push(num / den);
+    const c = audio.master().centroidHz;
+    if (c > 0) vals.push(c);
     await sleep(60);
   }
   return mean(vals);
 }
+
+const sampleRate = () => audio.info()?.sampleRate ?? audio.stats().sampleRate;
 
 const GEN = ['drums', 'bass', 'lead', 'pad', 'sequencer'];
 const AUDIO = ['bass', 'drums', 'lead', 'pad', 'reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher'];
@@ -185,13 +173,13 @@ async function songMuteCheck(): Promise<Result> {
   try {
     const onsetOf = (buf: ArrayBuffer, from = 0) => {
       const q = new Int16Array(buf, 44);
-      for (let i = from * 2; i < q.length; i++) if (Math.abs(q[i]) > 500) return (i / 2 - from) / engine.ctx.sampleRate * 1000;
+      for (let i = from * 2; i < q.length; i++) if (Math.abs(q[i]) > 500) return (i / 2 - from) / sampleRate() * 1000;
       return -1;
     };
-    const baseOnset = onsetOf(await engine.exportWav(1)); // the kick's own latency after a bar line
-    const wav = await engine.exportSong();
+    const baseOnset = onsetOf(readExportBytes(await audio.exportAudio({ kind: 'bars', bars: 1 }))); // the kick's own latency after a bar line
+    const wav = readExportBytes(await audio.exportAudio({ kind: 'song' }));
     const info = parseWavHeader(wav);
-    const sr = engine.ctx.sampleRate;
+    const sr = sampleRate();
     const bar = Math.round(16 * (60 / base.bpm / 4) * sr);
     const pcm = new Int16Array(wav, 44);
     const guard = Math.round(0.015 * sr);
@@ -211,17 +199,17 @@ async function mutedSyncCheck(): Promise<Result> {
   const base = testPatch(['clock', 'drums']);
   const drumsId = base.modules.find((m) => m.type === 'drums')!.id;
   loadPatch({ ...base, song: { enabled: true, parts: [createSongPart('Silent', 2, [drumsId]), createSongPart('Full', 2)] } });
-  engine.stop();
-  await engine.play();
+  audio.stop();
+  await audio.play();
   const events: { id: string; time: number; value: number }[] = [];
-  engine.activityTap = (e) => events.push(e);
+  const stopTap0 = audio.onActivityEmitted((e) => events.push(e));
   await sleep(6000);
-  engine.activityTap = undefined;
-  engine.stop();
+  stopTap0();
+  audio.stop();
   const p = store.get().patch;
   const stepDur = 60 / p.bpm / 4;
   const barDur = stepDur * 16;
-  const start = engine.transport.startTime;
+  const start = audio.transport().startTime;
   const drum = events.filter((e) => e.id === drumsId);
   const offGrid = drum.filter((e) => {
     const k = (e.time - start) / stepDur;
@@ -285,7 +273,7 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   const stalls: string[] = [];
   const check = (name: string, ok: boolean, detail?: string) => {
     results.push({ name, ok, detail });
-    const late = engine.transport.lateSteps;
+    const late = audio.stats().lateSteps;
     if (late > lastLate) stalls.push(`${late - lastLate} during "${name}" (long tasks: ${longTasks.join('/')}ms)`);
     lastLate = late;
     allLong.push(...longTasks);
@@ -293,14 +281,14 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   };
   let wav: ArrayBuffer | undefined;
   const storedBefore = ['phase.settings.v1', 'phase.autosave.v1'].map((k) => localStorage.getItem(k));
-  await engine.ready;
+  await audio.ready;
 
   // 1. PLAY generates continuous music
   loadFactoryPreset('minimal');
-  await engine.play();
+  await audio.play();
   const series = await rmsSeries(4000);
   const audible = series.filter((r) => r > 0.003).length / series.length;
-  check('PLAY generates continuous music', audible > 0.9 && engine.ctx.state === 'running', `${(audible * 100).toFixed(0)}% of 50ms windows audible, mean RMS ${mean(series).toFixed(3)}`);
+  check('PLAY generates continuous music', audible > 0.9 && audio.stats().state === 'running', `${(audible * 100).toFixed(0)}% of 50ms windows audible, mean RMS ${mean(series).toFixed(3)}`);
 
   // 2. Modules stay synchronized to the master grid
   store.updatePatch((p) => ({ ...p, swing: 0, groove: 0 }));
@@ -308,14 +296,14 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   setParam(clockMod.id, 'rate', '1');
   await sleep(300);
   const events: { id: string; time: number; value: number }[] = [];
-  engine.activityTap = (e) => events.push(e);
+  const stopTap1 = audio.onActivityEmitted((e) => events.push(e));
   await sleep(2500);
-  engine.activityTap = undefined;
+  stopTap1();
   const p = store.get().patch;
   const drums = p.modules.find((m) => m.type === 'drums')!;
   const bass = p.modules.find((m) => m.type === 'bass')!;
   const stepDur = 60 / p.bpm / 4;
-  const start = engine.transport.startTime;
+  const start = audio.transport().startTime;
   const offGrid = events
     .filter((e) => e.id === drums.id || e.id === bass.id)
     .filter((e) => {
@@ -360,9 +348,9 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   const clkCable = store.get().patch.cables.find((c) => c.to.port === 'clk')!;
   store.updatePatch((q) => ({ ...q, cables: q.cables.filter((c) => c.id !== clkCable.id) }));
   const ev2: string[] = [];
-  engine.activityTap = (e) => ev2.push(e.id);
+  const stopTap2 = audio.onActivityEmitted((e) => ev2.push(e.id));
   await sleep(800);
-  engine.activityTap = undefined;
+  stopTap2();
   const drumId = store.get().patch.modules.find((m) => m.type === 'drums')!.id;
   check(
     'Cables control audio & clock routing',
@@ -416,9 +404,9 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   try {
     const bars = 2;
     const bpm = store.get().patch.bpm;
-    wav = await engine.exportWav(bars);
+    wav = readExportBytes(await audio.exportAudio({ kind: 'bars', bars }));
     const info = parseWavHeader(wav);
-    const expected = Math.round(bars * 16 * (60 / bpm / 4) * engine.ctx.sampleRate);
+    const expected = Math.round(bars * 16 * (60 / bpm / 4) * sampleRate());
     const pcm = new Int16Array(wav, 44);
     let peak = 0;
     for (let i = 0; i < pcm.length; i += 7) peak = Math.max(peak, Math.abs(pcm[i]));
@@ -456,23 +444,23 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   const eph = (window as unknown as { phase?: { ephemeral?: boolean } }).phase?.ephemeral === true;
   check('Ephemeral run leaves storage untouched', eph && storedBefore.every((v, i) => v === storedAfter[i]), `ephemeral ${eph}, storage unchanged ${storedBefore.every((v, i) => v === storedAfter[i])}`);
 
-  if (!engine.playing) await engine.play(); // the song checks stop the transport
+  if (!audio.playing()) await audio.play(); // the song checks stop the transport
 
   // 11. Steady-state stability: a full machine playing for 20 s with the UI animating must not drop a step.
-  const swapDrops = engine.transport.lateSteps;
+  const swapDrops = audio.stats().lateSteps;
   loadFactoryPreset('trance');
   await sleep(1500);
-  const lateBefore = engine.transport.lateSteps;
+  const lateBefore = audio.stats().lateSteps;
   const steady = await rmsSeries(20000);
-  const steadyDrops = engine.transport.lateSteps - lateBefore;
-  const st = engine.stats();
+  const steadyDrops = audio.stats().lateSteps - lateBefore;
+  const st = audio.stats();
   check(
     'Steady playback without dropouts (20 s)',
     steadyDrops === 0 && steady.filter((r) => r > 0.003).length / steady.length > 0.9,
-    `audible ${(steady.filter((r) => r > 0.003).length / steady.length * 100).toFixed(0)}%, ctx ${engine.ctx.state}, dropped steps: ${steadyDrops}; avg scheduler ${st.loadMs.toFixed(3)} ms; horizon ${(engine.transport.lookahead * 1000).toFixed(0)} ms; ` +
+    `audible ${(steady.filter((r) => r > 0.003).length / steady.length * 100).toFixed(0)}%, ctx ${st.state}, dropped steps: ${steadyDrops}; avg scheduler ${st.loadMs.toFixed(3)} ms; horizon ${st.horizonMs.toFixed(0)} ms; ` +
       `during full-rack swaps earlier: ${swapDrops} dropped ${stalls.join(', ')}; long tasks: ${allLong.sort((a, b) => b - a).slice(0, 5).join(', ') || 'none'}`,
   );
-  engine.stop();
+  audio.stop();
   return { results, wav };
 }
 
@@ -497,7 +485,7 @@ export function registerSelfTest() {
       (document.querySelector('.song-btn') as HTMLElement | null)?.click();
     }
     if (ui.includes('settings')) (document.querySelector('.gear-btn') as HTMLElement | null)?.click();
-    await engine.play();
+    await audio.play();
     if (zoom > 0) {
       await sleep(100);
       store.updatePatch((p) => ({ ...p, view: { x: 20, y: 20, zoom } }));
