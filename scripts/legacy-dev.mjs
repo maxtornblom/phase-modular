@@ -1,4 +1,4 @@
-// Development: start Vite, then launch Electron against the dev server.
+// LEGACY (Electron + Web Audio): start Vite, then launch Electron against the dev server. The standard dev loop is scripts/native.mjs dev.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';

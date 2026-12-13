@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PHASE
+Comment=Procedural modular music generator with VST3 hosting
+Exec=phase
+Icon=phase
+Categories=AudioVideo;Audio;Music;
+Terminal=false

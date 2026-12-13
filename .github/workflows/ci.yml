@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  web:
+    name: UI type-check and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm run build:ui
+      - run: npm test
+
+  native-linux:
+    name: Native engine (Linux)
+    runs-on: ubuntu-24.04
+    needs: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libjack-jackd2-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libgl1-mesa-dev
+      - run: npm ci --ignore-scripts
+      - run: npm run build:ui
+      - name: Configure and build (Release)
+        run: |
+          cmake --preset release -S native
+          cmake --build native/build/release -j"$(nproc)"
+      - name: Core and hosting tests
+        run: xvfb-run -a ctest --test-dir native/build/release --output-on-failure
+        continue-on-error: false
+      - name: Package
+        run: node scripts/native.mjs package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase-linux
+          path: native/build/release/packages/*.tar.gz
+
+  native-windows:
+    name: Native engine (Windows, experimental)
+    runs-on: windows-latest
+    needs: web
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm run build:ui
+      - run: cmake -S native -B native/build/release -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build native/build/release --config Release --target PhaseNative
+      - run: node scripts/native.mjs package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase-windows
+          path: native/build/release/packages/*.zip
+
+  release:
+    name: Attach builds to the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [native-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*

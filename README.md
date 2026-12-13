@@ -2,7 +2,7 @@
 
 ![PHASE modular screenshot](docs/screenshot.png)
 
-Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. The default engine is the Web Audio API in Electron; an experimental native C++/JUCE engine with VST3 hosting runs the same patches (see [Native engine](#native-engine-experimental)).
+Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine on JUCE 8 with VST3 hosting, and the React UI inside a web view. The old Electron + Web Audio build is deprecated (see [Legacy Electron build](#legacy-electron-build)).
 
 ---
 
@@ -54,52 +54,54 @@ Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, l
 
 ## Getting started
 
+Requires Node 20+, CMake 3.22+, Ninja and a C++20 compiler (GCC 12+/Clang 15+). On Linux install the JUCE build dependencies first:
+
 ```bash
+# Debian/Ubuntu
+sudo apt install ninja-build libasound2-dev libjack-jackd2-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+  libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libgl1-mesa-dev
+
 git clone https://github.com/maxtornblom/phase-modular.git
 cd phase-modular
 npm install
-npm run dev
+npm run dev          # builds the native app (first run fetches JUCE) and opens it against the Vite dev server
 ```
-
-Requires Node 18+ and a Chromium-compatible environment for the Web Audio API.
 
 ## Scripts
 
 | Command | Description |
 |---------|-------------|
-| `npm run dev` | Start Electron in development mode with hot reload |
-| `npm run build` | Type-check and build the renderer |
-| `npm run test` | Run the Vitest unit suite |
-| `npm run selftest` | Build and run the in-app self-test (audio render check) |
-| `npm run native:configure` / `native:build` / `native:dev` | Configure, build and run the native JUCE engine |
-| `npm run dist:linux` | Package for Linux (AppImage, deb, pacman, tar.gz) |
-| `npm run dist:win` | Package for Windows (NSIS installer + portable) |
+| `npm run dev` | Native app against the Vite dev server (hot reload) |
+| `npm run build` | Build the web UI and the native app (debug) |
+| `npm run start` | Build and run the native app in release mode with the embedded UI |
+| `npm test` | Vitest unit suite (generation core, protocol) |
+| `npm run test:native` | Native core tests, allocation guard and the VST3 hosting test (ctest) |
+| `npm run selftest` | Run the in-app end-to-end self-test on the native engine |
+| `npm run dist` | Release build archived to `native/build/release/packages/phase-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows) |
+| `npm run dev:web` / `build:ui` | Web UI only (Vite dev server / type-check + build) |
 
-## Native engine (experimental)
+CI (`.github/workflows/ci.yml`) runs the unit tests, builds and tests the native app on Linux, uploads the package, and attaches it to a GitHub release when a `v*` tag is pushed. A Windows build runs there too, as an experimental job.
 
-A C++20 / JUCE 8 build of PHASE runs the same React UI inside a JUCE web view and replaces Web Audio with a native engine. Every module, effect and the master bus is ported; the native render matches the Web Audio engine to within about 1 dB of level on all 19 genre presets.
+## Native engine
+
+`native/core` is the audio engine (no JUCE dependency, doctest suite, allocation-guarded audio thread), `native/app` the JUCE shell, bridge and plugin host, `native/plugins` a test synth. The UI talks to the engine through the `EngineClient` interface in `src/engine-client`. Every module, effect and the master bus is ported; the native render matches the old Web Audio engine to within about 1 dB of level on all 19 genre presets.
 
 - **VST3 hosting** — load a plugin, route a module's notes to it, open its editor. Plugin audio is mixed in after the engine.
-- **Faster-than-realtime export** — native WAV export renders offline with progress and cancel.
-- **Layout** — `native/core` is the audio engine (no JUCE dependency, doctest suite), `native/app` the JUCE shell, bridge and plugin host, `native/plugins` a test synth. The UI talks to either engine through the `EngineClient` interface in `src/engine-client`.
-
-```bash
-npm run native:configure   # first time; fetches JUCE (needs a C++20 compiler, Ninja, CMake and JUCE's Linux GTK/WebKit dev packages)
-npm run native:build
-npm run native:dev         # builds, then opens the app against the Vite dev server (run `npm run dev:web` first)
-ctest --test-dir native/build/debug   # core tests, allocation guard and the hosting test
-```
+- **Faster-than-realtime export** — WAV export renders offline with progress and cancel.
 
 Useful flags for `PHASE Native`: `--webui-dir=dist` (serve a built UI), `--bridge-selftest[=ui]`, `--load-plugin=<path to .vst3>` with `--route=<module id or type>`, `--no-audio`, `--ephemeral`.
 
-Web Audio parity checks: `npx electron . --selftest --parity=<genres> --bars=4` exports the Web Audio render to `selftest-output/`, then `PHASE_PARITY_DIR=selftest-output native/build/core/phase_core_tests -tc="Presets: native render vs*"` compares it with the native render.
+JUCE is AGPLv3 or commercially licensed; the license for distributed native binaries is not settled yet.
 
-The native engine is not packaged or released yet, and the JUCE license (AGPLv3 or commercial) has to be settled before a native binary is distributed.
+## Legacy Electron build
+
+The Electron + Web Audio build still exists as a fallback and as the reference for parity checks, but it is deprecated and gets no new features. It runs with `npm run legacy:dev`, `legacy:start`, `legacy:selftest` and packages with `legacy:dist:linux` / `legacy:dist:win`.
+
+Web Audio parity checks against the native engine: `npm run build:ui && npx electron . --selftest --parity=<genres> --bars=4` exports the Web Audio render to `selftest-output/`, then `PHASE_PARITY_DIR=selftest-output native/build/core/phase_core_tests -tc="Presets: native render vs*"` compares it with the native render.
 
 ## Stack
 
-- **Electron 33** — desktop shell
-- **Vite 5 + React 18 + TypeScript** — renderer
-- **Web Audio API** — all synthesis, no samples
-- **Vitest** — unit tests for the generation core
-- **C++20 + JUCE 8** — optional native engine and VST3 host (experimental)
+- **C++20 + JUCE 8** — native audio engine, VST3 host and app shell; all synthesis, no samples
+- **Vite 5 + React 18 + TypeScript** — UI, shown in the JUCE web view
+- **Vitest** and **doctest** — unit tests for the generation core and the native engine
+- **Electron 33 + Web Audio** — legacy build, deprecated

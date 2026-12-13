@@ -52,3 +52,15 @@ target_link_libraries(PhaseNative
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# ---- packaging: `cmake --install --component phase_app` (scripts/native.mjs package archives it) ----
+# JUCE ships install rules of its own (cmake helpers, headers); only the phase_app component is the app.
+# Linux:   <prefix>/bin/phase (the "PHASE Native" binary), share/applications/phase.desktop, share/icons/.../phase.png
+# Windows: <prefix>/PHASE Native.exe
+if(WIN32)
+    install(TARGETS PhaseNative RUNTIME DESTINATION . COMPONENT phase_app)
+else()
+    install(PROGRAMS "$<TARGET_FILE:PhaseNative>" DESTINATION bin RENAME phase COMPONENT phase_app)
+    install(FILES resources/linux/phase.desktop DESTINATION share/applications COMPONENT phase_app)
+    install(FILES resources/linux/phase.png DESTINATION share/icons/hicolor/256x256/apps COMPONENT phase_app)
+endif()
