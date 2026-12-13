@@ -1,0 +1,120 @@
+// Bassline generator (port of src/engine/modules/bass.ts). BassParams is compiled on the message thread
+// and immutable; BassState is the persistent per-module DSP state, mutated only by the audio thread.
+// Chain: voices (osc + sine sub, VCA) -> shared lowpass (envelope on frequency) -> soft shaper (2x) ->
+// post gain -> song gate.
+#pragma once
+
+#include "NoteRuntime.h"
+#include "Tick.h"
+#include "Track.h"
+#include "phase/Theory.h"
+#include "phase/dsp/Automation.h"
+#include "phase/dsp/Biquad.h"
+#include "phase/dsp/Osc.h"
+#include "phase/dsp/VoicePool.h"
+#include "phase/dsp/WaveShaper.h"
+
+#include <limits>
+#include <memory>
+#include <vector>
+
+namespace phase
+{
+/** Patch-level harmony read by melodic modules (EnginePatch key/scale/harmony). */
+struct Harmony
+{
+    int key = 9;
+    const Scale* scale = &kScales[0];
+    std::vector<int> progression { 0 };
+    int barsPerChord = 2;
+};
+
+struct BassParams
+{
+    dsp::Osc::Wave wave = dsp::Osc::Wave::saw;
+    double density = 0.6, prob = 0.15, variation = 0.2, octave = 1, sub = 0.4;
+    double cutoff = 600, res = 4, envAmt = 0.5, decay = 0.2, drive = 0.3, glide = 0.04, level = 0.8;
+    StepPattern pattern; // length 0 = no (notes) pattern
+    uint32_t patternRev = 0;
+    bool noteConnected = false; // a cable feeds the `note` input: the bass does not self-sequence
+    std::shared_ptr<const std::vector<float>> curve; // shaperCurve(drive, 'soft')
+};
+
+struct BassVoice
+{
+    bool active = false;
+    uint64_t serial = 0;
+
+    double start = 0;
+    double end = 0;     // BassVoice.end in TS (note end, moved by slides)
+    double stopAt = 0;  // osc/sub stop time (Web Audio: the last stop() call wins)
+    double subGain = 0;
+    dsp::AutomatedParam freq; // osc frequency; the sub runs at exactly half
+    dsp::AutomatedParam vca;
+    dsp::Osc osc, sub;
+
+    /** Accumulate into out; returns false once the sources have stopped. */
+    bool render(float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
+    {
+        float fr[kChunk], g[kChunk];
+        const double dt = grid.invSr;
+        auto T = [&](int i) { return grid.at(f0 + i); };
+        freq.renderAt(fr, count, T, dt);
+        vca.renderAt(g, count, T, dt);
+        for (int i = 0; i < count; ++i)
+        {
+            const double t = T(i);
+            if (t < start || t >= stopAt) continue;
+            const double f = fr[i];
+            const float s = osc.tick(f, dt) + (float) (sub.tick(f * 0.5, dt) * subGain);
+            out[i] += s * g[i];
+        }
+        return grid.at(f0 + count) < stopAt;
+    }
+};
+
+class BassState : public TrackState
+{
+public:
+    explicit BassState(uint32_t handle_) : TrackState(handle_) {}
+
+    // --- audio thread ---
+    void seed(uint32_t s) noexcept { rng = Rng(s); }
+    /** EngineModule.apply for a newly adopted graph (`now` = engine time at adoption). */
+    void adopt(const BassParams& p, double now) noexcept;
+    void onClock(const BassParams& p, const Harmony& h, const Tick& tick, double groove, ModuleHost& host) noexcept;
+    /** BassModule.play (times in engine seconds). */
+    void play(const BassParams& p, double time, double midi, double vel, double dur, bool slide, bool accent,
+              double now) noexcept;
+    void render(const BassParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** EngineModule.onStop + BassModule.onStop. */
+    void stopVoices(double now) noexcept;
+    int activeVoices() const noexcept { return pool.activeCount(); }
+    const NoteRuntime& runtime() const noexcept { return rt; }
+
+private:
+    BassVoice* live(BassVoice* v, uint64_t serial) const noexcept { return v && v->active && v->serial == serial ? v : nullptr; }
+    void release(BassVoice& v, double t) noexcept;
+    void stopAt(BassVoice& v, double t) noexcept;
+
+    Rng rng;
+    NoteRuntime rt;
+    uint32_t runtimeRev = 0;
+    bool applied = false;
+    double lastCutoff = 0;
+    double nowT = 0; // engine time of the current scheduling pass
+    dsp::VoicePool<BassVoice, 16> pool;
+    BassVoice* slideV = nullptr;
+    uint64_t slideSerial = 0;
+    BassVoice* lastV = nullptr;
+    uint64_t lastSerial = 0;
+
+    dsp::AutomatedParam ffreq { 350 }; // BiquadFilterNode.frequency default
+    dsp::AutomatedParam fq { 1 };      // BiquadFilterNode.Q default
+    dsp::Biquad filter;
+    float lastF = -1, lastQ = -1;
+    dsp::Oversampler2x shaper;
+    double postGain = 1; // GainNode default 1, glides to level * (1 - drive * 0.45)
+    float voiceBuf[kChunk] {};
+};
+} // namespace phase

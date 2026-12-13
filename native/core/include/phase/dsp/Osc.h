@@ -11,7 +11,7 @@ namespace phase::dsp
 class Osc
 {
 public:
-    enum class Wave { sine, triangle, square };
+    enum class Wave { sine, triangle, square, saw };
 
     void reset(Wave w) noexcept
     {
@@ -39,6 +39,14 @@ public:
                 if (p2 >= 1) p2 -= 1;
                 v -= blep(p2, d);
                 out = (float) v;
+                break;
+            }
+            case Wave::saw:
+            {
+                // Web Audio sawtooth: 0 at phase 0, rising to +1, wrapping to -1 at phase 0.5.
+                double p2 = phase + 0.5;
+                if (p2 >= 1) p2 -= 1;
+                out = (float) (2 * p2 - 1 - blep(p2, std::fabs(inc)));
                 break;
             }
         }

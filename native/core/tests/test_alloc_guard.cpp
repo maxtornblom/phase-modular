@@ -96,7 +96,21 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     s.groove = 1;
     s.swing = 0.3;
     s.song.enabled = true;
-    s.song.parts = { { "a", "A", 1, {} }, { "b", "B", 1, { "drm" } } };
+    s.song.parts = { { "a", "A", 1, {} }, { "b", "B", 1, { "drm", "bas" } } };
+    {
+        NotePattern bp = notePattern({ 0, 3, -2, 7, 0, 5, 2, 9 }, { 0, 1, 0, 0, 1, 0, 0, 0 }, 0.7f);
+        for (int i = 0; i < 8; ++i)
+        {
+            bp.steps[(size_t) i].slide = i % 3 == 1;
+            bp.steps[(size_t) i].acc = i % 2 == 0;
+            bp.steps[(size_t) i].len = 1 + i % 3;
+        }
+        s.modules.push_back(bassModule(bp, "bas", 0.8, 0.4, 1.0));
+        s.cables.push_back(cable("c3", "clk", "out", "bas", "clk"));
+        s.cables.push_back(cable("c4", "bas", "out", "out", "in"));
+        s.progression = { 0, 5, 3, 4 };
+        s.barsPerChord = 1;
+    }
     Engine e;
     e.prepare(48000, 480);
     e.seed(3);
@@ -107,13 +121,15 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     std::vector<NoteOut> nb(256);
     NoteBlock notes { nb.data(), (int) nb.size(), 0 };
     long total = 0, totalFrees = 0;
-    int noteCount = 0;
+    int noteCount = 0, bassNotes = 0;
     for (int i = 0; i < 3000; ++i)
     {
         if (i % 97 == 0) // knob edit -> new graph (allocates on this "message thread", not in process)
         {
             setParam(s.modules[1], "kickDrive", (i % 5) * 0.2);
             setParam(s.modules[1], "level", 0.5 + (i % 3) * 0.1);
+            setParam(s.modules[3], "cutoff", 300.0 + (i % 4) * 200);
+            setParam(s.modules[3], "drive", (i % 3) * 0.3);
             s.bpm = 120 + (i % 4) * 5;
             e.setSnapshot(s);
         }
@@ -126,10 +142,13 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         total += allocations.exchange(0);
         totalFrees += frees.exchange(0);
         noteCount += notes.count;
+        for (int k = 0; k < notes.count; ++k)
+            if (notes.data[k].sourceHandle == 5) ++bassNotes; // handles by module order: clk 2, drm 3, out 4, bas 5
         e.drainActivity([](const ActivityOut&) {});
         e.collectGarbage();
     }
     CHECK(total == 0);
     CHECK(totalFrees == 0); // graphs are retired to the message thread, never freed in process()
     CHECK(noteCount > 100);
+    CHECK(bassNotes > 50);
 }

@@ -1,8 +1,9 @@
 // CompiledGraph: immutable result of compiling a PatchSnapshot on the message thread. The audio thread
 // only reads the structure (and writes into its scratch buffers); persistent DSP state lives in
-// DrumsState objects shared (via shared_ptr, touched only on the message thread) between graphs.
+// DrumsState / BassState objects shared (via shared_ptr, touched only on the message thread) between graphs.
 #pragma once
 
+#include "modules/Bass.h"
 #include "modules/Clock.h"
 #include "modules/Drums.h"
 #include "phase/PatchSnapshot.h"
@@ -17,6 +18,7 @@ enum class NodeKind : uint8_t
     output,  // sums its audio input into the master bus
     clock,
     drums,
+    bass,
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
 };
@@ -29,7 +31,10 @@ struct CompiledModule
     ClockParams clock;
     std::unique_ptr<DrumsParams> drumsParams;
     std::shared_ptr<DrumsState> drums;
-    std::vector<int> clockTargets; // module indices fed by this clock's out (cable order, duplicates kept)
+    std::unique_ptr<BassParams> bassParams;
+    std::shared_ptr<BassState> bass;
+    TrackState* track = nullptr;   // song-gated state (drums / bass), owned by the shared_ptr above
+    std::vector<int> clockTargets; // module indices (drums / bass) fed by this clock's out (cable order, duplicates kept)
     std::vector<int> audioInputs;  // module indices whose `out` is cabled to this module's `in` (deduped)
     float* buf = nullptr;          // mono output buffer (kChunk) in CompiledGraph::buffers
 };
@@ -44,12 +49,13 @@ struct CompiledGraph
 {
     double bpm = 128, swing = 0, groove = 0;
     double masterVolume = 0.8;
+    Harmony harmony;
     bool songEnabled = false;
     int songTotal = 0;
     std::vector<CompiledSongPart> parts;
     std::vector<CompiledModule> modules; // snapshot order (= onStep order)
     std::vector<int> audioOrder;         // topological order of audio-producing nodes (cycles excluded)
-    std::vector<int> tracks;             // drums modules (song-gated)
+    std::vector<int> tracks;             // song-gated modules (drums, bass): CompiledModule::track is set
     std::vector<float> buffers;
 
     bool songActive() const noexcept { return songEnabled && songTotal > 0; }

@@ -1,0 +1,172 @@
+#include "Bass.h"
+
+#include "phase/Semantics.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace phase
+{
+void BassState::adopt(const BassParams& p, double now) noexcept
+{
+    // apply(): Q glides on every apply; cutoff glides only when it changed (glideTo cancels scheduled
+    // values, i.e. also a pending note envelope, exactly as in Web Audio). Post gain is a per-sample
+    // one-pole toward the current param in render(). The runtime pattern resets when the pattern changes.
+    fq.setTargetAtTime(p.res, now, 0.02);
+    if (!applied || p.cutoff != lastCutoff)
+    {
+        ffreq.cancelScheduledValues(now);
+        ffreq.setTargetAtTime(p.cutoff, now, 0.015);
+        lastCutoff = p.cutoff;
+    }
+    applied = true;
+    if (p.patternRev != runtimeRev)
+    {
+        runtimeRev = p.patternRev;
+        rt.reset(p.pattern);
+    }
+}
+
+void BassState::onClock(const BassParams& p, const Harmony& h, const Tick& tick, double groove, ModuleHost& host) noexcept
+{
+    if (p.noteConnected) return;
+    const int len = rt.length();
+    if (!len) return;
+    nowT = host.now();
+    const int64_t idx = tick.index < 0 ? 0 : tick.index;
+    const int s = (int) (idx % len);
+    if (s == 0) rt.evolve(p.variation, p.pattern, rng);
+    const Step st = rt.step(s);
+    if (!stepFires(st.w, p.density, p.prob, rng.next()))
+    {
+        if (BassVoice* sl = live(slideV, slideSerial); sl && sl->end <= tick.time + 0.08) release(*sl, sl->end);
+        return;
+    }
+    const int root = chordRootAt(h.progression, h.barsPerChord, tick.globalStep);
+    const int r = root > 3 ? root - scaleLength(*h.scale) : root;
+    const double midi = degreeToMidi(h.key, *h.scale, r + st.deg, p.octave + 1 + st.oct);
+    const Humanized hz = humanize(tick.time, st.acc ? 1 : 0.72, groove, true, [this] { return rng.next(); });
+    const double dur = st.len * tick.dur * (st.slide ? 1 : 0.85);
+    play(p, hz.time, midi, hz.vel, dur, st.slide, st.acc, nowT);
+    const double m = std::clamp(std::round(midi), 0.0, 127.0);
+    host.note(handle, hz.time, (uint8_t) m, (float) hz.vel, (float) dur); // emitNote(id, 'nout', ev)
+    host.activity(handle, hz.time, (float) s);
+}
+
+void BassState::stopAt(BassVoice& v, double t) noexcept
+{
+    if (v.stopAt > nowT) v.stopAt = t; // a later stop() replaces the earlier one unless the source has ended
+}
+
+void BassState::release(BassVoice& v, double t) noexcept
+{
+    t = std::max(t, nowT); // AudioParam events in the past take effect immediately
+    v.vca.cancelAndHoldAtTime(t);
+    v.vca.setTargetAtTime(0, t, 0.012);
+    stopAt(v, t + 0.15);
+    if (&v == slideV) slideV = nullptr;
+}
+
+void BassState::play(const BassParams& p, double time, double midi, double vel, double dur, bool slide, bool accent,
+                     double now) noexcept
+{
+    nowT = now;
+    const double t = std::max(time, now);
+    const double freq = midiToHz(midi);
+    const double cut = p.cutoff;
+    const double amt = p.envAmt * (accent ? 1.5 : 1);
+    ffreq.cancelAndHoldAtTime(t);
+    ffreq.setValueAtTime(std::min(18000.0, cut * (1 + amt * 10)), t);
+    ffreq.setTargetAtTime(cut, t + 0.002, std::max(0.01, p.decay / 3));
+
+    // continue a sliding note (303-style glide)
+    BassVoice* sl = live(slideV, slideSerial);
+    if (sl && std::fabs(sl->end - t) < 0.08)
+    {
+        const double g = std::max(0.004, p.glide / 3);
+        sl->freq.setTargetAtTime(freq, t, g); // sub follows at freq / 2 with the same time constant
+        sl->vca.cancelAndHoldAtTime(t);
+        sl->vca.setTargetAtTime(vel * 0.5, t, 0.01);
+        sl->end = t + dur;
+        if (!slide) release(*sl, t + dur);
+        return;
+    }
+    if (sl) release(*sl, std::min(sl->end, t));
+    if (BassVoice* last = live(lastV, lastSerial); last && last->end > t)
+    {
+        last->vca.cancelAndHoldAtTime(t);
+        last->vca.setTargetAtTime(0, t, 0.004);
+        stopAt(*last, t + 0.05);
+    }
+    BassVoice& v = pool.allocate();
+    if (&v == slideV) slideV = nullptr;
+    v.start = t;
+    v.end = t + dur;
+    v.stopAt = std::numeric_limits<double>::infinity();
+    v.subGain = p.sub;
+    v.osc.reset(p.wave);
+    v.sub.reset(dsp::Osc::Wave::sine);
+    v.freq.reset(freq);
+    v.vca.reset(1);
+    v.vca.setValueAtTime(0, t);
+    v.vca.linearRampToValueAtTime(vel * 0.5, t + 0.004);
+    if (slide)
+    {
+        slideV = &v;
+        slideSerial = v.serial;
+    }
+    else
+        release(v, t + dur);
+    lastV = &v;
+    lastSerial = v.serial;
+}
+
+void BassState::render(const BassParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
+{
+    std::memset(voiceBuf, 0, sizeof(float) * (size_t) count);
+    pool.forEachActive([&](BassVoice& v) {
+        if (!v.render(voiceBuf, count, grid, f0)) v.active = false;
+    });
+    const double dt = grid.invSr;
+    auto T = [&](int i) { return grid.at(f0 + i); };
+    float fb[kChunk], qb[kChunk], gb[kChunk];
+    ffreq.renderAt(fb, count, T, dt);
+    fq.renderAt(qb, count, T, dt);
+    gate.renderAt(gb, count, T, dt);
+    const double k = std::exp(-dt / 0.015); // glideTo default time constant
+    const double post = p.level * (1 - p.drive * 0.45);
+    const float* curve = p.curve ? p.curve->data() : nullptr;
+    const int curveN = p.curve ? (int) p.curve->size() : 0;
+    for (int i = 0; i < count; ++i)
+    {
+        // a-rate frequency/Q: coefficients follow the automation per sample (as Chrome's BiquadFilterNode)
+        if (fb[i] != lastF || qb[i] != lastQ)
+        {
+            lastF = fb[i];
+            lastQ = qb[i];
+            filter.setLowpass(lastF, grid.sr, lastQ);
+        }
+        const float y = shaper.process(filter.process(voiceBuf[i]), curve, curveN);
+        postGain = post + (postGain - post) * k;
+        out[i] = (float) (y * postGain * gb[i]);
+    }
+}
+
+void BassState::stopVoices(double now) noexcept
+{
+    nowT = now;
+    pool.forEachActive([&](BassVoice& v) {
+        if (v.start > now)
+        {
+            v.active = false; // scheduled but not sounding yet: drop (as DrumsState::stopVoices)
+            return;
+        }
+        v.vca.cancelAndHoldAtTime(now);
+        v.vca.setTargetAtTime(0, now, 0.02);
+        stopAt(v, now + 0.15);
+    });
+    slideV = nullptr;
+    lastV = nullptr;
+}
+} // namespace phase

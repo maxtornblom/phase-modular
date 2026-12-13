@@ -80,6 +80,36 @@ inline void setParam(ModuleSnapshot& m, const std::string& k, ParamValue v)
     m.params.emplace_back(k, v);
 }
 
+/** Melodic pattern: every step plays (w = 1) with the given degrees / octaves. */
+inline NotePattern notePattern(const std::vector<int>& deg, const std::vector<int>& oct = {}, float w = 1)
+{
+    NotePattern p;
+    p.length = (int) deg.size();
+    for (size_t i = 0; i < deg.size(); ++i)
+    {
+        Step st;
+        st.w = w;
+        st.deg = deg[i];
+        st.oct = i < oct.size() ? oct[i] : 0;
+        p.steps.push_back(st);
+    }
+    return p;
+}
+
+inline ModuleSnapshot bassModule(const NotePattern& p, const std::string& id = "bas", double density = 1, double prob = 0,
+                                 double variation = 0)
+{
+    ModuleSnapshot m;
+    m.id = id;
+    m.type = ModuleType::bass;
+    m.params = { { "style", std::string("offbeat") }, { "wave", std::string("saw") }, { "density", density },
+                 { "prob", prob },     { "variation", variation }, { "octave", 1.0 },  { "sub", 0.4 },
+                 { "cutoff", 600.0 },  { "res", 4.0 },  { "envAmt", 0.5 },  { "decay", 0.2 },
+                 { "drive", 0.3 },     { "glide", 0.04 }, { "level", 0.8 } };
+    m.pattern = p;
+    return m;
+}
+
 inline ModuleSnapshot outputModule(const std::string& id = "out")
 {
     ModuleSnapshot m;
@@ -101,6 +131,16 @@ inline PatchSnapshot basicPatch(const DrumPattern& p, double density = 1, double
     s.bpm = 128;
     s.modules = { clockModule(), drumsModule(p, "drm", density, prob, variation), outputModule() };
     s.cables = { cable("c1", "clk", "out", "drm", "clk"), cable("c2", "drm", "out", "out", "in") };
+    return s;
+}
+
+/** clock -> bass -> output. */
+inline PatchSnapshot bassPatch(const NotePattern& p, double density = 1, double prob = 0, double variation = 0)
+{
+    PatchSnapshot s;
+    s.bpm = 128;
+    s.modules = { clockModule(), bassModule(p, "bas", density, prob, variation), outputModule() };
+    s.cables = { cable("c1", "clk", "out", "bas", "clk"), cable("c2", "bas", "out", "out", "in") };
     return s;
 }
 

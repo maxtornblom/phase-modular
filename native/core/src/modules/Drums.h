@@ -4,6 +4,7 @@
 
 #include "DrumVoice.h"
 #include "Tick.h"
+#include "Track.h"
 #include "phase/PatchSnapshot.h"
 #include "phase/Rng.h"
 #include "phase/dsp/Automation.h"
@@ -29,23 +30,10 @@ struct DrumsParams
     std::shared_ptr<const std::vector<float>> kickCurve; // shaperCurve(kickDrive * 0.6, 'soft')
 };
 
-/** Callbacks into the engine (audio thread). */
-struct ModuleHost
-{
-    virtual void activity(uint32_t handle, double time, float value) noexcept = 0;
-    virtual void note(uint32_t handle, double time, uint8_t midi, float vel, float durationSec) noexcept = 0;
-    virtual double sampleRate() const noexcept = 0;
-
-protected:
-    ~ModuleHost() = default;
-};
-
-class DrumsState
+class DrumsState : public TrackState
 {
 public:
-    explicit DrumsState(uint32_t handle_) : handle(handle_) {}
-
-    const uint32_t handle;
+    explicit DrumsState(uint32_t handle_) : TrackState(handle_) {}
 
     // --- audio thread ---
     void seed(uint32_t s) noexcept { rng = Rng(s); }
@@ -58,11 +46,6 @@ public:
     /** EngineModule.onStop: voices that have started fade out; voices not yet started are dropped. */
     void stopVoices(double now) noexcept;
     int activeVoices() const noexcept { return pool.activeCount(); }
-
-    // song mute gate (owned by the engine's bar logic)
-    dsp::AutomatedParam gate { 1 };
-    int gateTarget = 1;
-    bool seen = false; // set once the audio thread has adopted this state
 
 private:
     void vary(const DrumsParams& p, int64_t bar) noexcept;
