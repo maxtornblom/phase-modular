@@ -14,6 +14,12 @@ option(PHASE_BUILD_TESTS "Build tests" ON)
 # The core never needs JUCE. PHASE_CORE_DIR lets a build use another checkout/snapshot of the core
 # (e.g. the day-0 stub while native/core is being rewritten).
 set(PHASE_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/core" CACHE PATH "phase_core source directory")
+get_filename_component(_phase_core_dir_real "${PHASE_CORE_DIR}" REALPATH)
+get_filename_component(_phase_core_dir_default "${CMAKE_CURRENT_SOURCE_DIR}/core" REALPATH)
+if(NOT _phase_core_dir_real STREQUAL _phase_core_dir_default)
+    message(WARNING "PHASE_CORE_DIR=${PHASE_CORE_DIR} is not native/core: this build links another core "
+                    "(e.g. the silent day-0 stub). Reconfigure with -DPHASE_CORE_DIR=${_phase_core_dir_default} for the real engine.")
+endif()
 add_subdirectory("${PHASE_CORE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/core")
 
 if(PHASE_BUILD_APP OR PHASE_BUILD_PLUGINS)
