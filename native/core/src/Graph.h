@@ -8,6 +8,8 @@
 #include "modules/Drums.h"
 #include "modules/Lead.h"
 #include "modules/Pad.h"
+#include "modules/Sequencer.h"
+#include "NoteRouting.h"
 #include "phase/PatchSnapshot.h"
 
 #include <memory>
@@ -41,6 +43,9 @@ struct CompiledModule
     std::shared_ptr<LeadState> lead;
     std::unique_ptr<PadParams> padParams;
     std::shared_ptr<PadState> pad;
+    std::unique_ptr<SequencerParams> seqParams; // NodeKind::silent (no audio); identified by `seq`
+    std::shared_ptr<SequencerState> seq;
+    std::vector<NoteRoute> noteRoutes; // this module's `nout` cables (cable order, duplicates kept)
     TrackState* track = nullptr;   // song-gated state (drums / bass), owned by the shared_ptr above
     std::vector<int> clockTargets; // module indices (drums / bass) fed by this clock's out (cable order, duplicates kept)
     std::vector<int> audioInputs;  // module indices whose `out` is cabled to this module's `in` (deduped)

@@ -170,6 +170,18 @@ inline PatchSnapshot leadPatch(const NotePattern& p, const std::string& mode = "
     return s;
 }
 
+inline ModuleSnapshot sequencerModule(const NotePattern& p, const std::string& id = "seq", const std::string& mode = "melodic",
+                                      double density = 1, double prob = 0, double evolve = 0)
+{
+    ModuleSnapshot m;
+    m.id = id;
+    m.type = ModuleType::sequencer;
+    m.params = { { "length", std::to_string(p.length) }, { "mode", mode }, { "density", density }, { "prob", prob },
+                 { "evolve", evolve }, { "range", 7.0 }, { "octave", 3.0 }, { "gate", 0.6 } };
+    m.pattern = p;
+    return m;
+}
+
 struct NoteAt
 {
     int64_t frame;

@@ -51,7 +51,18 @@ void BassState::onClock(const BassParams& p, const Harmony& h, const Tick& tick,
     play(p, hz.time, midi, hz.vel, dur, st.slide, st.acc, nowT);
     const double m = std::clamp(std::round(midi), 0.0, 127.0);
     host.note(handle, hz.time, (uint8_t) m, (float) hz.vel, (float) dur); // emitNote(id, 'nout', ev)
+    host.emitNote(handle, NoteEvent { hz.time, midi, hz.vel, dur, st.slide, st.acc });
     host.activity(handle, hz.time, (float) s);
+}
+
+void BassState::onNote(const BassParams& p, const NoteEvent& ev, ModuleHost& host) noexcept
+{
+    NoteEvent e = ev;
+    e.midi = ev.midi + 12 * (p.octave - 1);
+    play(p, e.time, e.midi, e.vel, e.dur, e.slide, e.accent, host.now());
+    host.note(handle, e.time, (uint8_t) std::clamp(std::round(e.midi), 0.0, 127.0), (float) e.vel, (float) e.dur);
+    host.emitNote(handle, e);
+    host.activity(handle, ev.time, -1);
 }
 
 void BassState::stopAt(BassVoice& v, double t) noexcept

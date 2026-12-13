@@ -83,6 +83,8 @@ public:
     /** EngineModule.apply for a newly adopted graph (`now` = engine time at adoption). */
     void adopt(const BassParams& p, double now) noexcept;
     void onClock(const BassParams& p, const Harmony& h, const Tick& tick, double groove, ModuleHost& host) noexcept;
+    /** BassModule.onNote: a note arriving on the `note` input (octave shifted, played, re-emitted). */
+    void onNote(const BassParams& p, const NoteEvent& ev, ModuleHost& host) noexcept;
     /** BassModule.play (times in engine seconds). */
     void play(const BassParams& p, double time, double midi, double vel, double dur, bool slide, bool accent,
               double now) noexcept;

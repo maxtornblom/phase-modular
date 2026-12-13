@@ -41,6 +41,9 @@ public:
     void adopt(const DrumsParams& p) noexcept;
     void onClock(const DrumsParams& p, const Tick& tick, double groove, ModuleHost& host) noexcept;
     void trigger(const DrumsParams& p, int lane, double t, double vel, ModuleHost& host) noexcept;
+    /** DrumsModule.onNote (`trig` input): DRUM_MIDI reverse lookup, unknown pitches play the perc lane. */
+    void onNote(const DrumsParams& p, const NoteEvent& ev, ModuleHost& host) noexcept;
+    static int laneForMidi(double midi) noexcept;
     /** Mono output (lanes -> gains -> kick shaper -> level -> song gate) for count <= kChunk frames. */
     void render(const DrumsParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
     /** EngineModule.onStop: voices that have started fade out; voices not yet started are dropped. */

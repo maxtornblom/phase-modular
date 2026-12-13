@@ -4,7 +4,9 @@ import { chordRootAt } from '../../../src/core/semantics';
 import { Rng } from '../../../src/core/rng';
 import { NoteRuntime } from '../../../src/engine/modules/noteRuntime';
 import { LeadModule } from '../../../src/engine/modules/lead';
-import { generateLead } from '../../../src/core/generate/melodic';
+import { BassModule } from '../../../src/engine/modules/bass';
+import { SequencerModule } from '../../../src/engine/modules/control';
+import { generateLead, generateSequence } from '../../../src/core/generate/melodic';
 import { defaultParams } from '../../../src/core/moduleSpecs';
 import type { NoteEvent } from '../../../src/core/types';
 const out: string[] = [];
@@ -123,5 +125,73 @@ for (const voicing of ['triad', 'seventh', 'ninth', 'bogus'])
     out.push(`  { ${key}, "${scale}", {${pr.join(',')}}, ${prog.length}, ${bpc}, ${octave}, "${voicing}", ${PAD_SIZES[voicing] ?? 4}, {${roots.join(',')}}, {${midis.join(',')}} },`);
   }
 out.push('};');
+// sequencer: the real SequencerModule.onClock per mode; Math.random() is an Rng stream (step weights are
+// rounded to float, as native Step.w, so stepFires sees the same numbers)
+out.push('struct SeqNote { int tick; double time; int midi; double vel, dur; bool slide, acc; };');
+out.push('struct SeqCase { const char* name; int key; const char* scale; int prog[4]; int progN; int bpc; const char* mode;');
+out.push('  int octave; double density, prob, evolve, gate, groove; unsigned seed; int length; EvStep steps[32]; int nNotes; const SeqNote* notes; double next; };');
+const seqCases: [string, string, number, number, number, string, number[], number, number, number, number, number, number, number, number][] = [
+  // name, mode, length, range, key, scale, prog, bpc, octave, density, prob, evolve, gate, groove, seed
+  ['melodic', 'melodic', 16, 7, 9, 'minor', [0, 5, 3, 4], 1, 3, 0.55, 0.25, 0.3, 0.6, 0.3, 21],
+  ['melodic32', 'melodic', 32, 14, 2, 'dorian', [0, 6, 2, 4], 2, 4, 0.8, 0.5, 1, 1.5, 0.6, 22],
+  ['rhythmic', 'rhythmic', 12, 5, 0, 'minorPent', [0, 3], 1, 2, 0.7, 0.4, 0.6, 0.3, 0, 23],
+  ['drums', 'drums', 8, 7, 9, 'minor', [0, 5, 3, 4], 1, 3, 0.6, 0.3, 0.5, 0.6, 0.5, 24],
+  ['plain', 'melodic', 16, 7, 9, 'minor', [0, 5, 3, 4], 1, 3, 1, 0, 0, 0.6, 0, 25],
+];
+const evs = (st: any) => `{${st.w},${st.deg},${st.oct},${st.len},${st.acc},${st.slide}}`;
+const seqPattern = (seed: number, length: number, range: number, mode: string) => {
+  const pat = generateSequence(new Rng(seed * 7 + 1), length, range, mode);
+  for (const st of pat.steps) st.w = Math.fround(st.w);
+  return pat;
+};
+const mkEnv = (patch: any, emitNote: (f: string, p: string, ev: NoteEvent) => void): any => ({
+  ctx: fakeCtx, noise: fake(), masterInput: fake(), patch: () => patch, chordRoot: (g: number) => chordRootAt(patch.harmony, g),
+  emitNote, activity: () => {}, sourceStarted: () => {}, emitClock: () => {},
+});
+for (const [name, mode, length, range, key, scale, prog, bpc, octave, density, prob, evolve, gate, groove, seed] of seqCases) {
+  const pat = seqPattern(seed, length, range, mode);
+  const patch: any = { key, scale, groove, harmony: { progression: prog, barsPerChord: bpc } };
+  const notes: { tick: number; ev: NoteEvent }[] = [];
+  let cur = -1;
+  const m = new SequencerModule('seq', mkEnv(patch, (_f, _p, ev) => notes.push({ tick: cur, ev })));
+  m.update({ id: 'seq', type: 'sequencer', params: { ...defaultParams('sequencer'), mode, length: String(length), range, octave, density, prob, evolve, gate }, pattern: pat } as any);
+  const r = new Rng(seed);
+  const orig = Math.random;
+  Math.random = () => r.next();
+  for (let k = 0; k < 96; k++) {
+    cur = k;
+    m.onClock({ index: k, globalStep: k, time: 1 + k * dur16, dur: dur16 });
+  }
+  Math.random = orig;
+  const pr = [...prog, 0, 0, 0, 0].slice(0, 4);
+  out.push(`inline const SeqNote kSeqNotes_${name}[] = {` + notes.map((n) => `{${n.tick},${fmt(n.ev.time)},${n.ev.midi},${fmt(n.ev.vel)},${fmt(n.ev.dur)},${!!n.ev.slide},${!!n.ev.accent}}`).join(',') + '};');
+  out.push(`inline const SeqCase kSeq_${name} = { "${name}", ${key}, "${scale}", {${pr.join(',')}}, ${prog.length}, ${bpc}, "${mode}", ${octave}, ${density}, ${prob}, ${evolve}, ${gate}, ${groove}, ${seed}, ${length}, {${pat.steps.map(evs).join(',')}}, ${notes.length}, kSeqNotes_${name}, ${fmt(r.next())} };`);
+}
+out.push('inline const SeqCase* const kSeqCases[] = {' + seqCases.map((c) => `&kSeq_${c[0]}`).join(',') + '};');
+
+// sequencer -> lead / bass over note cables (Engine.ts emitNote): what the targets play and re-emit on nout.
+// Deterministic (density 1, prob 0, evolve 0, groove 0), so independent of the random streams.
+{
+  const patch: any = { key: 9, scale: 'minor', groove: 0, harmony: { progression: [0, 5, 3, 4], barsPerChord: 1 } };
+  const pat = seqPattern(31, 16, 7, 'melodic');
+  const got: Record<string, NoteEvent[]> = { seq: [], led: [], bas: [] };
+  const mods: Record<string, any> = {};
+  const routes: Record<string, string[]> = { seq: ['led', 'bas'] };
+  const env = mkEnv(patch, (f, _p, ev) => {
+    got[f].push(ev);
+    for (const t of routes[f] ?? []) mods[t].onNote('note', ev);
+  });
+  mods.seq = new SequencerModule('seq', env);
+  mods.led = new LeadModule('led', env);
+  mods.bas = new BassModule('bas', env);
+  mods.seq.update({ id: 'seq', type: 'sequencer', params: { ...defaultParams('sequencer'), density: 1, prob: 0, evolve: 0, gate: 0.6, octave: 3 }, pattern: pat } as any);
+  mods.led.update({ id: 'led', type: 'lead', params: { ...defaultParams('lead'), octave: 5 } } as any);
+  mods.bas.update({ id: 'bas', type: 'bass', params: { ...defaultParams('bass'), octave: 2 } } as any);
+  for (let k = 0; k < 64; k++) mods.seq.onClock({ index: k, globalStep: k, time: 1 + k * dur16, dur: dur16 });
+  out.push('struct RouteNote { double time; int midi; double vel, dur; };');
+  out.push(`inline const EvStep kRouteSteps[16] = {${pat.steps.map(evs).join(',')}};`);
+  for (const id of ['seq', 'led', 'bas'])
+    out.push(`inline const RouteNote kRoute_${id}[] = {` + got[id].map((e) => `{${fmt(e.time)},${e.midi},${fmt(e.vel)},${fmt(e.dur)}}`).join(',') + `}; inline const int kRouteN_${id} = ${got[id].length};`);
+}
 out.push('} // namespace gen');
 console.log(out.join('\n'));

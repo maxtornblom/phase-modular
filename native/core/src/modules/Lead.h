@@ -88,6 +88,8 @@ public:
     void stopVoices(double now) noexcept;
     int activeVoices() const noexcept { return pool.activeCount(); }
 
+    /** LeadModule.onNote: a note arriving on the `note` input (octave shifted, mono voice, re-emitted). */
+    void onNote(const LeadParams& p, const NoteEvent& ev, ModuleHost& host) noexcept;
     /** LeadModule.filterEnv (times in engine seconds). */
     void filterEnv(const LeadParams& p, double t, bool accent) noexcept;
     /** LeadModule.voice. */

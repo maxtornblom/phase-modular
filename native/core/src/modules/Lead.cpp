@@ -84,8 +84,21 @@ void LeadState::onClock(const LeadParams& p, const Harmony& h, const Tick& tick,
         voice(p, hz.time, notes[i], hz.vel, dur, n == 1, nowT);
         const double m = std::clamp(std::round(notes[i]), 0.0, 127.0);
         host.note(handle, hz.time, (uint8_t) m, (float) hz.vel, (float) dur); // emitNote(id, 'nout', ev)
+        host.emitNote(handle, NoteEvent { hz.time, notes[i], hz.vel, dur, false, st.acc });
     }
     host.activity(handle, hz.time, (float) s);
+}
+
+void LeadState::onNote(const LeadParams& p, const NoteEvent& ev, ModuleHost& host) noexcept
+{
+    nowT = host.now(); // a note-driven lead never runs onClock
+    NoteEvent e = ev;
+    e.midi = ev.midi + 12 * (p.octave - 4);
+    filterEnv(p, e.time, e.accent);
+    voice(p, e.time, e.midi, e.vel, e.dur, true, nowT);
+    host.note(handle, e.time, (uint8_t) std::clamp(std::round(e.midi), 0.0, 127.0), (float) e.vel, (float) e.dur);
+    host.emitNote(handle, e);
+    host.activity(handle, e.time, -1);
 }
 
 void LeadState::filterEnv(const LeadParams& p, double t, bool accent) noexcept

@@ -130,6 +130,22 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         s.cables.push_back(cable("c7", "clk", "out", "pad", "clk"));
         s.cables.push_back(cable("c8", "pad", "out", "out", "in"));
     }
+    const size_t seqIdx = s.modules.size(); // sequencers -> note-routed lead / bass (feedback loop) / drums trig
+    {
+        s.modules.push_back(sequencerModule(notePattern({ 0, 4, 2, 7, -1, 5, 3, 9 }, { 0, 1 }, 0.7f), "seq", "melodic", 0.9, 0.4, 1.0));
+        s.modules.push_back(sequencerModule(notePattern({ 0, 3, 1, 5, 2, 4 }, {}, 0.8f), "sqd", "drums", 0.9, 0.4, 1.0));
+        s.modules.push_back(leadModule(notePattern({ 0 }), "l2"));
+        s.modules.push_back(bassModule(notePattern({ 0 }), "b2"));
+        for (const char* to : { "seq", "sqd" }) s.cables.push_back(cable(std::string("k") + to, "clk", "out", to, "clk"));
+        s.cables.push_back(cable("n1", "seq", "nout", "l2", "note"));
+        s.cables.push_back(cable("n2", "seq", "nout", "b2", "note"));
+        s.cables.push_back(cable("n3", "l2", "nout", "b2", "note")); // feedback loop, cut by the depth guard
+        s.cables.push_back(cable("n4", "b2", "nout", "l2", "note"));
+        s.cables.push_back(cable("n5", "sqd", "nout", "drm", "trig"));
+        s.cables.push_back(cable("n6", "l2", "out", "out", "in"));
+        s.cables.push_back(cable("n7", "b2", "out", "out", "in"));
+    }
+    int seqNotes = 0, routedNotes = 0;
     Engine e;
     e.prepare(48000, 480);
     e.seed(3);
@@ -149,6 +165,9 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
             setParam(s.modules[padIdx], "space", (i % 3) * 0.4);
             setParam(s.modules[padIdx], "chorus", (i % 4) * 0.3);
             setParam(s.modules[padIdx], "movement", std::string(i % 2 ? "sustain" : "pulse"));
+            setParam(s.modules[seqIdx], "mode", std::string((i / 97) % 3 ? "melodic" : "rhythmic"));
+            setParam(s.modules[seqIdx], "gate", 0.3 + (i % 4) * 0.4);
+            setParam(s.modules[seqIdx + 1], "evolve", (i % 3) * 0.5);
         }
         if (i % 97 == 0) // knob edit -> new graph (allocates on this "message thread", not in process)
         {
@@ -179,7 +198,12 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
             if (notes.data[k].sourceHandle == 5) ++bassNotes; // handles by module order: clk 2, drm 3, out 4, bas 5
         std::string id;
         for (int k = 0; k < notes.count; ++k)
-            if (e.handleToId(notes.data[k].sourceHandle, id) && id == "led") ++leadNotes;
+        {
+            if (!e.handleToId(notes.data[k].sourceHandle, id)) continue;
+            if (id == "led") ++leadNotes;
+            else if (id == "seq" || id == "sqd") ++seqNotes;
+            else if (id == "l2" || id == "b2") ++routedNotes;
+        }
         e.drainActivity([&](const ActivityOut& a) { padChords += e.handleToId(a.moduleHandle, id) && id == "pad" ? 1 : 0; });
         e.collectGarbage();
     }
@@ -189,4 +213,6 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     CHECK(bassNotes > 50);
     CHECK(leadNotes > 50);
     CHECK(padChords > 20);
+    CHECK(seqNotes > 100);
+    CHECK(routedNotes > 7 * 50); // each melodic sequencer note fans out through the lead <-> bass loop
 }

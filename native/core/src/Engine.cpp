@@ -156,6 +156,7 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<BassState> bass;
         std::shared_ptr<LeadState> lead;
         std::shared_ptr<PadState> pad;
+        std::shared_ptr<SequencerState> seq;
         StepPattern lastNotes;
         bool hasPattern = false;
         DrumPattern lastPattern;
@@ -206,6 +207,7 @@ struct Engine::Impl final : ModuleHost
     bool masterInit = false;
     bool pendingPlay = false; // play() arrived before the first graph
     double masterGain = 1, monitorGain = 1, monitorTarget = 1;
+    NoteRouter router;
     PendingNote pendingNotes[kMaxPendingNotes];
     int pendingCount = 0;
     double meterSumSq = 0;
@@ -250,6 +252,10 @@ struct Engine::Impl final : ModuleHost
             return;
         }
         pendingNotes[pendingCount++] = PendingNote { frameOf(time), NoteOut { handle, 0, midi, vel, durationSec } };
+    }
+    void emitNote(uint32_t handle, const NoteEvent& ev) noexcept override
+    {
+        if (current) router.emit(*current, handle, ev, *this);
     }
     double sampleRate() const noexcept override { return sr; }
     double now() const noexcept override { return chunkNow; }
@@ -301,6 +307,7 @@ struct Engine::Impl final : ModuleHost
                     lv.pad = std::make_shared<PadState>(cm.handle);
                     lv.pad->setSpaceIR(padSpaceIR(sr));
                 }
+                if (ms.type == ModuleType::sequencer) lv.seq = std::make_shared<SequencerState>(cm.handle);
             }
             if (cm.kind == NodeKind::clock)
             {
@@ -456,6 +463,28 @@ struct Engine::Impl final : ModuleHost
                 cm.pad = lv.pad;
                 cm.track = cm.pad.get();
             }
+            else if (ms.type == ModuleType::sequencer)
+            {
+                auto p = std::make_unique<SequencerParams>();
+                p->drums = str(ms, "mode", "melodic") == "drums";
+                p->density = num(ms, "density", 0.55);
+                p->prob = num(ms, "prob", 0.25);
+                p->evolve = num(ms, "evolve", 0.3);
+                p->octave = num(ms, "octave", 3);
+                p->gate = num(ms, "gate", 0.6);
+                const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
+                if (np && np->length > 0) p->pattern = StepPattern::from(*np);
+                const bool has = p->pattern.length > 0;
+                if (has != lv.hasPattern || !(p->pattern == lv.lastNotes) || lv.patternRev == 0)
+                {
+                    ++lv.patternRev;
+                    lv.hasPattern = has;
+                    lv.lastNotes = p->pattern;
+                }
+                p->patternRev = lv.patternRev;
+                cm.seqParams = std::move(p);
+                cm.seq = lv.seq;
+            }
             g->modules.push_back(std::move(cm));
         }
         // forget modules that left the patch (their state lives on in graphs that still reference it)
@@ -477,13 +506,15 @@ struct Engine::Impl final : ModuleHost
                     a.clockTargets.push_back(ib->second);
                 if (a.kind == NodeKind::clock && b.kind == NodeKind::lead) a.clockTargets.push_back(ib->second);
                 if (a.kind == NodeKind::clock && b.kind == NodeKind::pad) a.clockTargets.push_back(ib->second);
+                if (a.kind == NodeKind::clock && b.seq) a.clockTargets.push_back(ib->second);
             }
             else if (st == SignalType::note)
             {
-                // TS bass.onClock returns early while its `note` input is cabled (it then plays the notes it
-                // receives; note routing into bass is not ported yet, so such a bass stays silent).
+                // TS bass/lead/pad.onClock return early while their `note` input is cabled: they play the
+                // notes routed to them instead (NoteRouting). Drums keep self-sequencing with `trig` cabled.
+                a.noteRoutes.push_back(NoteRoute { ib->second });
                 if (b.kind == NodeKind::bass && c.to.port == "note") b.bassParams->noteConnected = true;
-                if (b.kind == NodeKind::lead && c.to.port == "note") b.leadParams->noteConnected = true; // likewise
+                if (b.kind == NodeKind::lead && c.to.port == "note") b.leadParams->noteConnected = true;
                 if (b.kind == NodeKind::pad && c.to.port == "note") b.padParams->noteConnected = true;
             }
             else if (st == SignalType::audio)
@@ -559,6 +590,15 @@ struct Engine::Impl final : ModuleHost
         const double now = timeOf(frame);
         for (CompiledModule& m : g->modules)
         {
+            if (m.seq)
+            {
+                m.seq->adopt(*m.seqParams);
+                if (!m.seq->seen)
+                {
+                    m.seq->seen = true;
+                    seedTrack(m);
+                }
+            }
             if (!m.track) continue;
             if (m.drums) m.drums->adopt(*m.drumsParams);
             if (m.bass) m.bass->adopt(*m.bassParams, now);
@@ -588,6 +628,7 @@ struct Engine::Impl final : ModuleHost
         if (m.bass) m.bass->seed(mixSeed(engineSeed, m.handle));
         if (m.lead) m.lead->seed(mixSeed(engineSeed, m.handle));
         if (m.pad) m.pad->seed(mixSeed(engineSeed, m.handle));
+        if (m.seq) m.seq->seed(mixSeed(engineSeed, m.handle));
     }
 
     void doPlay(double now) noexcept
@@ -670,6 +711,18 @@ struct Engine::Impl final : ModuleHost
 
     void step(int64_t g, double time, double dur) noexcept
     {
+        // Canonical "now" for this step: the instant the step enters the scheduling horizon (its unswung
+        // time - lead, which lies inside the current chunk). Unlike the chunk start it does not depend on
+        // block size, so events clamped to "now" (e.g. a routed note releasing a slide that ended in the
+        // past) render identically for any block size.
+        const double chunkStart = chunkNow;
+        chunkNow = std::max(chunkStart, transport.nextTime - kScheduleLead);
+        stepAt(g, time, dur);
+        chunkNow = chunkStart;
+    }
+
+    void stepAt(int64_t g, double time, double dur) noexcept
+    {
         CompiledGraph& G = *current;
         const int64_t bar = g >= 0 ? g / 16 : -((-g + 15) / 16);
         if (bar != lastBar)
@@ -693,6 +746,7 @@ struct Engine::Impl final : ModuleHost
                         else if (d.bass) d.bass->onClock(*d.bassParams, G.harmony, t, G.groove, *this);
                         else if (d.lead) d.lead->onClock(*d.leadParams, G.harmony, t, G.groove, *this);
                         else if (d.pad) d.pad->onClock(*d.padParams, G.harmony, t, G.bpm, *this);
+                        else if (d.seq) d.seq->onClock(*d.seqParams, G.harmony, t, G.groove, *this);
                     }
                 },
                 [&](double at, double v) { activity(m.handle, at, (float) v); });

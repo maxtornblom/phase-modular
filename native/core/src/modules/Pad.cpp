@@ -109,6 +109,13 @@ void PadState::onClock(const PadParams& p, const Harmony& h, const Tick& tick, d
     started = true;
 }
 
+void PadState::onNote(const PadParams& p, const Harmony& h, const NoteEvent& ev, ModuleHost& host) noexcept
+{
+    // TS midi is a JS number; every note source here emits integer pitches (degreeToMidi + 12 * k)
+    const int midi = (int) std::clamp(std::round(ev.midi), -100000.0, 100000.0);
+    chord(p, h, midiToDegree(h.key, *h.scale, midi, (int) p.octave), ev.time, ev.dur, ev.vel, false, host);
+}
+
 void PadState::chord(const PadParams& p, const Harmony& h, int rootDeg, double t, double dur, double vel, bool shortEnv,
                      ModuleHost& host) noexcept
 {

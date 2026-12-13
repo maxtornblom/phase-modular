@@ -79,6 +79,19 @@ void DrumsState::onClock(const DrumsParams& p, const Tick& tick, double groove, 
     host.activity(handle, tick.time, (float) step);
 }
 
+int DrumsState::laneForMidi(double midi) noexcept
+{
+    for (int l = 0; l < kDrumLanes; ++l)
+        if (kDrumMidi[l] == midi) return l;
+    return kPerc;
+}
+
+void DrumsState::onNote(const DrumsParams& p, const NoteEvent& ev, ModuleHost& host) noexcept
+{
+    trigger(p, laneForMidi(ev.midi), ev.time, ev.vel, host);
+    host.activity(handle, ev.time, -1);
+}
+
 void DrumsState::trigger(const DrumsParams& p, int lane, double t, double vel, ModuleHost& host) noexcept
 {
     const double sr = host.sampleRate();

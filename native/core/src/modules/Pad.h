@@ -74,6 +74,8 @@ public:
         lastG = -1;
     }
     void onClock(const PadParams& p, const Harmony& h, const Tick& tick, double bpm, ModuleHost& host) noexcept;
+    /** PadModule.onNote: the incoming pitch picks the chord root (midiToDegree at the pad's octave). */
+    void onNote(const PadParams& p, const Harmony& h, const NoteEvent& ev, ModuleHost& host) noexcept;
     void chord(const PadParams& p, const Harmony& h, int rootDeg, double t, double dur, double vel, bool shortEnv,
                ModuleHost& host) noexcept;
     void render(const PadParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;

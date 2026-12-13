@@ -2,6 +2,7 @@
 // per-track song mute gate (Engine.ts inserts one after every SONG_TRACK_TYPES module).
 #pragma once
 
+#include "NoteEvent.h"
 #include "phase/dsp/Automation.h"
 
 #include <cstdint>
@@ -16,6 +17,8 @@ struct ModuleHost
     virtual double sampleRate() const noexcept = 0;
     /** Engine time at the start of the chunk being scheduled (Web Audio ctx.currentTime). */
     virtual double now() const noexcept = 0;
+    /** emitNote(id, 'nout', ev): deliver to the modules cabled to this module's note out (NoteRouting). */
+    virtual void emitNote(uint32_t, const NoteEvent&) noexcept {}
 
 protected:
     ~ModuleHost() = default;
