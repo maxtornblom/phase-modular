@@ -132,6 +132,7 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     NoteBlock notes { nb.data(), (int) nb.size(), 0 };
     long total = 0, totalFrees = 0;
     int noteCount = 0, bassNotes = 0;
+    int padChords = 0;
     for (int i = 0; i < 3000; ++i)
     {
         if (i % 97 == 0) // pad knob edits, applied by the setSnapshot below
@@ -160,11 +161,12 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         noteCount += notes.count;
         for (int k = 0; k < notes.count; ++k)
             if (notes.data[k].sourceHandle == 5) ++bassNotes; // handles by module order: clk 2, drm 3, out 4, bas 5
-        e.drainActivity([](const ActivityOut&) {});
+        e.drainActivity([&](const ActivityOut& a) { padChords += a.moduleHandle == 6 ? 1 : 0; }); // pad: handle 6
         e.collectGarbage();
     }
     CHECK(total == 0);
     CHECK(totalFrees == 0); // graphs are retired to the message thread, never freed in process()
     CHECK(noteCount > 100);
     CHECK(bassNotes > 50);
+    CHECK(padChords > 20);
 }

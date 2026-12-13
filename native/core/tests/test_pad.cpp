@@ -228,25 +228,46 @@ TEST_CASE("Pad: movement envelopes (sustain/swell/pulse/stab) follow pad.ts; swe
     }
 }
 
+TEST_CASE("Pad: state render with chorus 1 + space 1 has no NaN/denormals (engine clip would hide NaN)")
+{
+    const Harmony h = harmony(9, "minor", { 0, 5, 3, 4 }, 1);
+    PadParams p;
+    p.size = 5;
+    p.chorus = 1;
+    p.space = 1;
+    p.res = 15;
+    p.release = 6;
+    PadState st(1);
+    st.seed(2);
+    st.setSpaceIR(makePadSpaceIR(48000));
+    MockHost host;
+    const auto x = runState(st, p, h, 64, 4 * 16 * stepDur(128) + 4, host);
+    CHECK_FALSE(badSamples(x));
+    CHECK(rms(x, 0, x.size()) > 0.01);
+    CHECK(rms(x, x.size() - 48000, x.size()) > 1e-4); // release + space tail after the last chord
+}
+
 TEST_CASE("Convolver: non-uniform partitioned FFT + direct head equals direct convolution")
 {
     for (const size_t taps : { (size_t) 1500, (size_t) 12000 })
     {
         CAPTURE(taps);
         Rng r(11);
-        std::vector<float> h(taps), x(taps + 9000);
+        std::vector<float> h(taps), x(taps + 9000 + 14000);
         for (size_t i = 0; i < h.size(); ++i) h[i] = (float) ((r.next() * 2 - 1) * std::exp(-(double) i / 3000));
         for (size_t i = 0; i < x.size(); ++i)
-            x[i] = (i > 3000 && i < 3600) || (i > taps + 2000 && i < taps + 7000) ? 0.0f : (float) (r.next() * 2 - 1);
+            x[i] = (i > 3000 && i < 3600) || (i > taps + 2000 && i < taps + 7000) || (i > taps + 9500 && i < taps + 22500) ? 0.0f : (float) (r.next() * 2 - 1);
         dsp::ConvolverState c;
         c.setIR(dsp::ConvolverIR::make(h));
         CHECK(c.partitions() == (taps == 1500 ? 11 : 63 + 1));
         double maxErr = 0, maxRef = 0;
         for (size_t n = 0; n < x.size(); ++n)
         {
+            const float y = c.process(x[n]); // the 13000-sample gap exercises the silent-skip path of both tiers
+            if (n % 4) continue;
             double ref = 0;
             for (size_t i = 0; i < h.size() && i <= n; ++i) ref += (double) h[i] * x[n - i];
-            maxErr = std::max(maxErr, std::fabs(ref - c.process(x[n])));
+            maxErr = std::max(maxErr, std::fabs(ref - y));
             maxRef = std::max(maxRef, std::fabs(ref));
         }
         CHECK(maxErr < 1e-5 * maxRef * std::sqrt((double) taps));
@@ -334,10 +355,17 @@ TEST_CASE("Pad: CPU cost sanity (render speed vs realtime); WAV pad + bass + dru
         conv.setIR(makePadSpaceIR(48000));
         Rng rn(1);
         float acc = 0;
-        const auto c0 = std::chrono::steady_clock::now();
-        for (int i = 0; i < (int) (seconds * 48000); ++i) acc += conv.process((float) (rn.next() - 0.5));
-        const double cw = std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count();
-        MESSAGE("space convolver alone: " << seconds / cw << "x realtime, " << conv.partitions() << " partitions");
+        double cw = 0, worst = 0;
+        for (int b = 0; b < (int) (seconds * 48000) / 128; ++b)
+        {
+            const auto c0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 128; ++i) acc += conv.process((float) (rn.next() - 0.5));
+            const double d = std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count();
+            cw += d;
+            worst = std::max(worst, d);
+        }
+        MESSAGE("space convolver alone: " << seconds / cw << "x realtime, " << conv.partitions() << " partitions, worst "
+                                          << worst * 1e6 << " us per 128 frames (budget 2667 us)");
         CHECK(std::isfinite(acc));
     }
 #ifdef NDEBUG
