@@ -4,8 +4,11 @@
 #pragma once
 
 #include "modules/Bass.h"
+#include "modules/Bitcrusher.h"
 #include "modules/Clock.h"
+#include "modules/Distortion.h"
 #include "modules/Drums.h"
+#include "modules/Filter.h"
 #include "ModRouting.h"
 #include "modules/Lead.h"
 #include "modules/Lfo.h"
@@ -34,6 +37,9 @@ enum class NodeKind : uint8_t
     delay,   // time-based effects: audio in -> out (modules/Delay.h, Chorus.h, Flanger.h)
     chorus,
     flanger,
+    filter,  // lowpass / highpass
+    distortion,
+    bitcrusher,
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
 };
@@ -63,6 +69,12 @@ struct CompiledModule
     std::shared_ptr<ChorusState> chorus;
     std::unique_ptr<FlangerParams> flangerParams;
     std::shared_ptr<FlangerState> flanger;
+    std::unique_ptr<FilterParams> filterParams;
+    std::shared_ptr<FilterState> filter;
+    std::unique_ptr<DistortionParams> distortionParams;
+    std::shared_ptr<DistortionState> distortion;
+    std::unique_ptr<BitcrusherParams> bitcrusherParams;
+    std::shared_ptr<BitcrusherState> bitcrusher;
     ModInputs mod;                 // mod cables into this module's mod inputs (ModRouting.h)
     TrackState* track = nullptr;   // song-gated state (drums / bass), owned by the shared_ptr above
     std::vector<int> clockTargets; // module indices (drums / bass) fed by this clock's out (cable order, duplicates kept)

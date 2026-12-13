@@ -259,3 +259,72 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     CHECK(routedNotes > 7 * 50); // each melodic sequencer note fans out through the lead <-> bass loop
     CHECK(lfoPulses > 100);
 }
+
+TEST_CASE("process() performs zero heap allocations/frees with lowpass / highpass / distortion / bitcrusher (knob edits, LFO -> cut)")
+{
+    PatchSnapshot s = basicPatch(fourOnFloor(), 0.8, 0.4, 1.0);
+    s.modules.push_back(bassModule(notePattern({ 0, 3, -2, 7, 0, 5, 2, 9 }), "bas"));
+    auto fx = [&](ModuleType t, const char* id) {
+        ModuleSnapshot m;
+        m.id = id;
+        m.type = t;
+        s.modules.push_back(m);
+        return s.modules.size() - 1;
+    };
+    const size_t lp = fx(ModuleType::lowpass, "lpf"), hp = fx(ModuleType::highpass, "hpf");
+    const size_t ds = fx(ModuleType::distortion, "dst"), bc = fx(ModuleType::bitcrusher, "bit");
+    ModuleSnapshot lfo;
+    lfo.id = "lfo";
+    lfo.type = ModuleType::lfo;
+    lfo.params = { { "shape", std::string("sine") }, { "rate", std::string("1") }, { "depth", 0.8 } };
+    s.modules.push_back(lfo);
+    s.cables = { cable("c1", "clk", "out", "drm", "clk"), cable("c2", "clk", "out", "bas", "clk"),
+                 cable("a1", "drm", "out", "dst", "in"), cable("a2", "bas", "out", "dst", "in"),
+                 cable("a3", "dst", "out", "lpf", "in"), cable("a4", "lpf", "out", "hpf", "in"),
+                 cable("a5", "hpf", "out", "bit", "in"), cable("a6", "bit", "out", "out", "in"),
+                 cable("m1", "lfo", "out", "lpf", "cut"), cable("m2", "lfo", "out", "hpf", "cut") };
+    Engine e;
+    e.prepare(48000, 480);
+    e.seed(5);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(480), r(480);
+    float* out[2] = { l.data(), r.data() };
+    std::vector<NoteOut> nb(256);
+    NoteBlock notes { nb.data(), (int) nb.size(), 0 };
+    long total = 0, totalFrees = 0;
+    double energy = 0;
+    static const char* const modes[] = { "soft", "hard", "fold" };
+    for (int i = 0; i < 1500; ++i)
+    {
+        if (i % 53 == 0) // knob edits -> new graph (allocates on this "message thread", not in process)
+        {
+            setParam(s.modules[lp], "cutoff", 300.0 + (i % 7) * 1500);
+            setParam(s.modules[lp], "res", (i % 5) * 4.0);
+            setParam(s.modules[hp], "cutoff", 20.0 + (i % 4) * 300);
+            setParam(s.modules[hp], "res", (i % 3) * 6.0);
+            setParam(s.modules[ds], "mode", std::string(modes[(i / 53) % 3]));
+            setParam(s.modules[ds], "drive", (i % 6) * 0.2);
+            setParam(s.modules[ds], "tone", 300.0 + (i % 4) * 3000);
+            setParam(s.modules[ds], "mix", (i % 5) * 0.25);
+            setParam(s.modules[ds], "level", 0.3 + (i % 3) * 0.3);
+            setParam(s.modules[bc], "bits", 1.0 + (i % 16));
+            setParam(s.modules[bc], "rate", 1.0 + (i % 40));
+            setParam(s.modules[bc], "mix", (i % 4) * 0.33);
+            e.setSnapshot(s);
+        }
+        if (i == 700) e.stop();
+        if (i == 760) e.play();
+        armed = true;
+        e.process(out, 2, (i % 7 == 0) ? 333 : 480, notes);
+        armed = false;
+        total += allocations.exchange(0);
+        totalFrees += frees.exchange(0);
+        for (float v : l) energy += (double) v * v;
+        e.drainActivity([](const ActivityOut&) {});
+        e.collectGarbage();
+    }
+    CHECK(total == 0);
+    CHECK(totalFrees == 0);
+    CHECK(energy > 1.0);
+}
