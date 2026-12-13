@@ -6,7 +6,9 @@ add_subdirectory(hosting)
 # juce_gui_extra with JUCE_WEB_BROWSER=1 (set directory-wide) and needs the GTK/WebKit include paths.
 # Its JUCE objects are never pulled at link time (PhaseNative defines the same symbols first).
 # Long-term fix (D): link one shared JUCE static lib instead of the JUCE module targets.
-target_link_libraries(phase_hosting PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(phase_hosting PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS)
+endif()
 
 set(PHASE_WEBUI_DIST "${PROJECT_SOURCE_DIR}/../dist" CACHE PATH "Built web UI (Vite dist/) to embed")
 phase_add_webui(phase_webui

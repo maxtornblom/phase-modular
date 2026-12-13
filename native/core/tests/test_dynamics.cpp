@@ -83,8 +83,11 @@ TEST_CASE("DynamicsCompressor matches Chromium's DynamicsCompressorNode (rendere
         MESSAGE(name << ": max |err| " << worst << " (peak " << peak << "), reduction max |err| " << worstRed
                          << " dB, latency " << c.latencyFrames());
         CHECK(peak > 0.1);
-        CHECK(worst < (ref.automated ? 1e-3 : 1e-6)); // fixed params: bit-exact against Chromium 130
-        CHECK(worstRed < (ref.automated ? 0.05 : 1e-4));
+        // Fixed params: bit-exact against Chromium 130. The "module" case also runs libm (pow/exp for the makeup
+        // and tone paths), which differs in the last bits between glibc versions (CI sees 2e-5 / 8e-4 dB).
+        const bool libm = std::string(name) == "module";
+        CHECK(worst < (ref.automated ? 1e-3 : libm ? 1e-4 : 1e-6));
+        CHECK(worstRed < (ref.automated ? 0.05 : libm ? 2e-3 : 1e-4));
     }
 }
 
