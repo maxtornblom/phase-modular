@@ -6,6 +6,7 @@
 #include "modules/Bass.h"
 #include "modules/Clock.h"
 #include "modules/Drums.h"
+#include "modules/Pad.h"
 #include "phase/PatchSnapshot.h"
 
 #include <memory>
@@ -19,6 +20,7 @@ enum class NodeKind : uint8_t
     clock,
     drums,
     bass,
+    pad,
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
 };
@@ -33,6 +35,8 @@ struct CompiledModule
     std::shared_ptr<DrumsState> drums;
     std::unique_ptr<BassParams> bassParams;
     std::shared_ptr<BassState> bass;
+    std::unique_ptr<PadParams> padParams;
+    std::shared_ptr<PadState> pad;
     TrackState* track = nullptr;   // song-gated state (drums / bass), owned by the shared_ptr above
     std::vector<int> clockTargets; // module indices (drums / bass) fed by this clock's out (cable order, duplicates kept)
     std::vector<int> audioInputs;  // module indices whose `out` is cabled to this module's `in` (deduped)

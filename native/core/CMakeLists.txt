@@ -28,6 +28,7 @@ add_library(phase_core STATIC
   src/WavWriter.cpp
   src/modules/Drums.cpp
   src/modules/Bass.cpp
+  src/modules/Pad.cpp
 )
 add_library(phase::core ALIAS phase_core)
 target_include_directories(phase_core PUBLIC include PRIVATE src)
@@ -70,7 +71,8 @@ if(PHASE_CORE_TESTS)
     tests/test_transport_clock.cpp
     tests/test_drums.cpp
     tests/test_engine.cpp
-    tests/test_theory_bass.cpp)
+    tests/test_theory_bass.cpp
+    tests/test_pad.cpp)
   target_link_libraries(phase_core_tests PRIVATE phase_core phase_doctest)
   target_include_directories(phase_core_tests PRIVATE src tests)
   target_compile_definitions(phase_core_tests PRIVATE PHASE_TEST_OUTPUT_DIR="${PHASE_TEST_OUTPUT_DIR}")

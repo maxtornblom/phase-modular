@@ -111,6 +111,16 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         s.progression = { 0, 5, 3, 4 };
         s.barsPerChord = 1;
     }
+    { // pad (module 4) with chorus + space (partitioned convolution), knob edits below
+        ModuleSnapshot pad;
+        pad.id = "pad";
+        pad.type = ModuleType::pad;
+        pad.params = { { "movement", std::string("pulse") }, { "voicing", std::string("ninth") }, { "chorus", 0.8 },
+                       { "space", 0.7 } };
+        s.modules.push_back(pad);
+        s.cables.push_back(cable("c5", "clk", "out", "pad", "clk"));
+        s.cables.push_back(cable("c6", "pad", "out", "out", "in"));
+    }
     Engine e;
     e.prepare(48000, 480);
     e.seed(3);
@@ -124,6 +134,12 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     int noteCount = 0, bassNotes = 0;
     for (int i = 0; i < 3000; ++i)
     {
+        if (i % 97 == 0) // pad knob edits, applied by the setSnapshot below
+        {
+            setParam(s.modules[4], "space", (i % 3) * 0.4);
+            setParam(s.modules[4], "chorus", (i % 4) * 0.3);
+            setParam(s.modules[4], "movement", std::string(i % 2 ? "sustain" : "pulse"));
+        }
         if (i % 97 == 0) // knob edit -> new graph (allocates on this "message thread", not in process)
         {
             setParam(s.modules[1], "kickDrive", (i % 5) * 0.2);
