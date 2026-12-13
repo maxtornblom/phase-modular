@@ -144,6 +144,32 @@ inline PatchSnapshot bassPatch(const NotePattern& p, double density = 1, double 
     return s;
 }
 
+inline ModuleSnapshot leadModule(const NotePattern& p, const std::string& id = "led", const std::string& mode = "melody",
+                                 double density = 1, double prob = 0, double variation = 0)
+{
+    ModuleSnapshot m;
+    m.id = id;
+    m.type = ModuleType::lead;
+    m.params = { { "mode", mode },        { "arpDir", std::string("up") }, { "wave", std::string("saw") },
+                 { "wave2", std::string("square") }, { "density", density }, { "prob", prob },
+                 { "variation", variation }, { "octave", 4.0 },  { "detune", 8.0 },   { "attack", 0.005 },
+                 { "decay", 0.25 },     { "sustain", 0.4 },  { "release", 0.2 },  { "cutoff", 2400.0 },
+                 { "res", 3.0 },        { "envAmt", 0.4 },   { "modRate", 4.0 },  { "modDepth", 0.1 },
+                 { "modDest", std::string("cutoff") }, { "fmAmt", 0.0 }, { "fmRatio", 2.0 }, { "level", 0.55 } };
+    m.pattern = p;
+    return m;
+}
+
+/** clock -> lead -> output. */
+inline PatchSnapshot leadPatch(const NotePattern& p, const std::string& mode = "melody")
+{
+    PatchSnapshot s;
+    s.bpm = 128;
+    s.modules = { clockModule(), leadModule(p, "led", mode), outputModule() };
+    s.cables = { cable("c1", "clk", "out", "led", "clk"), cable("c2", "led", "out", "out", "in") };
+    return s;
+}
+
 struct NoteAt
 {
     int64_t frame;

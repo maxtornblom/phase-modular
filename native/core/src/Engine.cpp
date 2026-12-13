@@ -116,6 +116,7 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::clock: return NodeKind::clock;
         case ModuleType::drums: return NodeKind::drums;
         case ModuleType::bass: return NodeKind::bass;
+        case ModuleType::lead: return NodeKind::lead;
         case ModuleType::reverb:
         case ModuleType::delay:
         case ModuleType::distortion:
@@ -152,6 +153,7 @@ struct Engine::Impl final : ModuleHost
         ModuleType type = ModuleType::unknown;
         std::shared_ptr<DrumsState> drums;
         std::shared_ptr<BassState> bass;
+        std::shared_ptr<LeadState> lead;
         StepPattern lastNotes;
         bool hasPattern = false;
         DrumPattern lastPattern;
@@ -280,6 +282,7 @@ struct Engine::Impl final : ModuleHost
                 lv.type = ms.type;
                 if (ms.type == ModuleType::drums) lv.drums = std::make_shared<DrumsState>(cm.handle);
                 if (ms.type == ModuleType::bass) lv.bass = std::make_shared<BassState>(cm.handle);
+                if (ms.type == ModuleType::lead) lv.lead = std::make_shared<LeadState>(cm.handle);
             }
             if (cm.kind == NodeKind::clock)
             {
@@ -365,6 +368,52 @@ struct Engine::Impl final : ModuleHost
                 cm.bass = lv.bass;
                 cm.track = cm.bass.get();
             }
+            else if (cm.kind == NodeKind::lead)
+            {
+                auto p = std::make_unique<LeadParams>();
+                const std::string mode = str(ms, "mode", "melody");
+                p->mode = mode == "arp" ? LeadParams::Mode::arp : mode == "stab" ? LeadParams::Mode::stab : LeadParams::Mode::melody;
+                const std::string dir = str(ms, "arpDir", "up");
+                p->arpDir = dir == "down" ? LeadParams::ArpDir::down
+                            : dir == "updown" ? LeadParams::ArpDir::updown
+                            : dir == "random" ? LeadParams::ArpDir::random
+                                              : LeadParams::ArpDir::up;
+                p->wave = oscType(str(ms, "wave", "saw"));
+                const std::string w2 = str(ms, "wave2", "square");
+                p->hasWave2 = w2 != "none";
+                p->wave2 = oscType(w2);
+                p->density = num(ms, "density", 0.5);
+                p->prob = num(ms, "prob", 0.2);
+                p->variation = num(ms, "variation", 0.25);
+                p->octave = num(ms, "octave", 4);
+                p->detune = num(ms, "detune", 8);
+                p->attack = num(ms, "attack", 0.005);
+                p->decay = num(ms, "decay", 0.25);
+                p->sustain = num(ms, "sustain", 0.4);
+                p->release = num(ms, "release", 0.2);
+                p->cutoff = num(ms, "cutoff", 2400);
+                p->res = num(ms, "res", 3);
+                p->envAmt = num(ms, "envAmt", 0.4);
+                p->modRate = num(ms, "modRate", 4);
+                p->modDepth = num(ms, "modDepth", 0.1);
+                p->modPitch = str(ms, "modDest", "cutoff") == "pitch";
+                p->fmAmt = num(ms, "fmAmt", 0);
+                p->fmRatio = num(ms, "fmRatio", 2);
+                p->level = num(ms, "level", 0.55);
+                const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
+                if (np && np->length > 0) p->pattern = StepPattern::from(*np);
+                const bool has = p->pattern.length > 0;
+                if (has != lv.hasPattern || !(p->pattern == lv.lastNotes) || lv.patternRev == 0)
+                {
+                    ++lv.patternRev;
+                    lv.hasPattern = has;
+                    lv.lastNotes = p->pattern;
+                }
+                p->patternRev = lv.patternRev;
+                cm.leadParams = std::move(p);
+                cm.lead = lv.lead;
+                cm.track = cm.lead.get();
+            }
             g->modules.push_back(std::move(cm));
         }
         // forget modules that left the patch (their state lives on in graphs that still reference it)
@@ -384,12 +433,14 @@ struct Engine::Impl final : ModuleHost
             {
                 if (a.kind == NodeKind::clock && (b.kind == NodeKind::drums || b.kind == NodeKind::bass))
                     a.clockTargets.push_back(ib->second);
+                if (a.kind == NodeKind::clock && b.kind == NodeKind::lead) a.clockTargets.push_back(ib->second);
             }
             else if (st == SignalType::note)
             {
                 // TS bass.onClock returns early while its `note` input is cabled (it then plays the notes it
                 // receives; note routing into bass is not ported yet, so such a bass stays silent).
                 if (b.kind == NodeKind::bass && c.to.port == "note") b.bassParams->noteConnected = true;
+                if (b.kind == NodeKind::lead && c.to.port == "note") b.leadParams->noteConnected = true; // likewise
             }
             else if (st == SignalType::audio)
             {
@@ -467,6 +518,7 @@ struct Engine::Impl final : ModuleHost
             if (!m.track) continue;
             if (m.drums) m.drums->adopt(*m.drumsParams);
             if (m.bass) m.bass->adopt(*m.bassParams, now);
+            if (m.lead) m.lead->adopt(*m.leadParams, now);
             TrackState& st = *m.track;
             if (!st.seen)
             {
@@ -489,6 +541,7 @@ struct Engine::Impl final : ModuleHost
     {
         if (m.drums) m.drums->seed(mixSeed(engineSeed, m.handle));
         if (m.bass) m.bass->seed(mixSeed(engineSeed, m.handle));
+        if (m.lead) m.lead->seed(mixSeed(engineSeed, m.handle));
     }
 
     void doPlay(double now) noexcept
@@ -524,6 +577,7 @@ struct Engine::Impl final : ModuleHost
                 CompiledModule& m = current->modules[(size_t) ti];
                 if (m.drums) m.drums->stopVoices(now);
                 if (m.bass) m.bass->stopVoices(now);
+                if (m.lead) m.lead->stopVoices(now);
                 m.track->gate.cancelAndHoldAtTime(now);
             }
         lastBar = -1;
@@ -589,6 +643,7 @@ struct Engine::Impl final : ModuleHost
                         CompiledModule& d = G.modules[(size_t) ti];
                         if (d.drums) d.drums->onClock(*d.drumsParams, t, G.groove, *this);
                         else if (d.bass) d.bass->onClock(*d.bassParams, G.harmony, t, G.groove, *this);
+                        else if (d.lead) d.lead->onClock(*d.leadParams, G.harmony, t, G.groove, *this);
                     }
                 },
                 [&](double at, double v) { activity(m.handle, at, (float) v); });
@@ -644,6 +699,7 @@ struct Engine::Impl final : ModuleHost
                 {
                     case NodeKind::drums: m.drums->render(*m.drumsParams, m.buf, n, grid, frame); break;
                     case NodeKind::bass: m.bass->render(*m.bassParams, m.buf, n, grid, frame); break;
+                    case NodeKind::lead: m.lead->render(*m.leadParams, m.buf, n, grid, frame); break;
                     case NodeKind::bypass:
                     case NodeKind::output:
                         std::memset(m.buf, 0, sizeof(float) * (size_t) n);
@@ -724,6 +780,7 @@ void Engine::prepare(double sampleRate, int)
         {
             if (m.drums) m.drums->stopVoices(-1e300);
             if (m.bass) m.bass->stopVoices(-1e300);
+            if (m.lead) m.lead->stopVoices(-1e300);
         }
     };
     clearVoices(I.current); // states only in the pending graph are new and have no voices

@@ -3,6 +3,10 @@ import { SCALES, degreeToMidi, midiToHz, midiToDegree, scaleLength, degreeToSemi
 import { chordRootAt } from '../../../src/core/semantics';
 import { Rng } from '../../../src/core/rng';
 import { NoteRuntime } from '../../../src/engine/modules/noteRuntime';
+import { LeadModule } from '../../../src/engine/modules/lead';
+import { generateLead } from '../../../src/core/generate/melodic';
+import { defaultParams } from '../../../src/core/moduleSpecs';
+import type { NoteEvent } from '../../../src/core/types';
 const out: string[] = [];
 out.push('// Generated from the TS spec (src/core/theory.ts, semantics.ts, engine/modules/noteRuntime.ts) via vite-node.');
 out.push('#pragma once');
@@ -55,5 +59,50 @@ for (const [key, scale, prog, bpc, octave] of [[9, 'minor', [0], 2, 1], [0, 'min
   out.push(`  { ${key}, "${scale}", {${pr.join(',')}}, ${prog.length}, ${bpc}, ${octave}, {${m.join(',')}} },`);
 }
 out.push('};');
+
+// lead: the real LeadModule.onClock driven with a no-op AudioContext; Math.random() is an Rng stream
+const fake = (): any => new Proxy(function () {}, { get: (_t, k) => (k === 'then' ? undefined : fake()), set: () => true, apply: () => fake() });
+const fakeCtx = new Proxy({}, { get: (_t, k) => (k === 'currentTime' ? 0 : fake()) });
+out.push('struct LeadNote { int tick; double time; int midi; double vel, dur; };');
+out.push('struct LeadCase { const char* name; int key; const char* scale; int prog[4]; int progN; int bpc; const char* mode; const char* arpDir;');
+out.push('  int octave; double density, prob, variation, groove; unsigned seed; EvStep steps[16]; int nNotes; const LeadNote* notes; double next; };');
+const leadCases: [string, number, string, number[], number, string, string, number, number, number, number, number, number][] = [
+  // name, key, scale, prog, bpc, mode, arpDir, octave, density, prob, variation, groove, seed
+  ['melody', 9, 'minor', [0, 5, 3, 4], 1, 'melody', 'up', 4, 1, 0, 0, 0, 11],
+  ['cell', 0, 'dorian', [0, 6, 2, 4], 1, 'cell', 'up', 4, 1, 0, 0, 0, 12],
+  ['riff', 4, 'minorPent', [0, 3], 2, 'riff', 'up', 3, 0.6, 0.3, 0.5, 0.5, 13],
+  ['stab', 2, 'major', [0, 5, 3, 4], 1, 'stab', 'up', 4, 1, 0, 0, 0, 14],
+  ['arpUp', 9, 'minor', [0, 5, 3, 4], 1, 'arp', 'up', 4, 1, 0, 0, 0, 15],
+  ['arpDown', 7, 'minor', [0, 5, 3, 6], 1, 'arp', 'down', 5, 1, 0, 0, 0, 16],
+  ['arpUpDown', 9, 'phrygian', [0, 5], 2, 'arp', 'updown', 4, 0.8, 0.2, 0.3, 0.7, 17],
+  ['arpRandom', 1, 'blues', [0, 5, 3, 4], 1, 'arp', 'random', 4, 1, 0, 0, 0.3, 18],
+];
+const dur16 = 60 / 128 / 4;
+const fmt = (x: number) => x.toPrecision(17);
+for (const [name, key, scale, prog, bpc, mode, arpDir, octave, density, prob, variation, groove, seed] of leadCases) {
+  const pat = generateLead(new Rng(seed * 7 + 1), mode);
+  const patch: any = { key, scale, groove, harmony: { progression: prog, barsPerChord: bpc } };
+  const notes: { tick: number; ev: NoteEvent }[] = [];
+  let cur = -1;
+  const env: any = {
+    ctx: fakeCtx, patch: () => patch, chordRoot: (g: number) => chordRootAt(patch.harmony, g),
+    emitNote: (_f: string, _p: string, ev: NoteEvent) => notes.push({ tick: cur, ev }), activity: () => {}, sourceStarted: () => {}, emitClock: () => {},
+  };
+  const m = new LeadModule('led', env);
+  m.update({ id: 'led', type: 'lead', params: { ...defaultParams('lead'), mode, arpDir, octave, density, prob, variation }, pattern: pat } as any);
+  const r = new Rng(seed);
+  const orig = Math.random;
+  Math.random = () => r.next();
+  for (let k = 0; k < 64; k++) {
+    cur = k;
+    m.onClock({ index: k, globalStep: k, time: 1 + k * dur16, dur: dur16 });
+  }
+  Math.random = orig;
+  const pr = [...prog, 0, 0, 0, 0].slice(0, 4);
+  out.push(`inline const LeadNote kLeadNotes_${name}[] = {` + notes.map((n) => `{${n.tick},${fmt(n.ev.time)},${n.ev.midi},${fmt(n.ev.vel)},${fmt(n.ev.dur)}}`).join(',') + '};');
+  const steps = pat.steps.map((s) => `{${s.w},${s.deg},${s.oct},${s.len},${s.acc},${s.slide}}`).join(',');
+  out.push(`inline const LeadCase kLead_${name} = { "${name}", ${key}, "${scale}", {${pr.join(',')}}, ${prog.length}, ${bpc}, "${mode}", "${arpDir}", ${octave}, ${density}, ${prob}, ${variation}, ${groove}, ${seed}, {${steps}}, ${notes.length}, kLeadNotes_${name}, ${fmt(r.next())} };`);
+}
+out.push('inline const LeadCase* const kLeadCases[] = {' + leadCases.map((c) => `&kLead_${c[0]}`).join(',') + '};');
 out.push('} // namespace gen');
 console.log(out.join('\n'));

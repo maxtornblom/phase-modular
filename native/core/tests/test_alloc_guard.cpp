@@ -111,6 +111,14 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         s.progression = { 0, 5, 3, 4 };
         s.barsPerChord = 1;
     }
+    const size_t leadIdx = s.modules.size(); // lead (FM on, all modes / arp directions cycled below)
+    {
+        s.modules.push_back(leadModule(notePattern({ 0, 2, 4, 7, 4, 2, 0, -1 }, {}, 0.8f), "led", "stab", 0.9, 0.3, 1.0));
+        setParam(s.modules[leadIdx], "fmAmt", 0.5);
+        s.cables.push_back(cable("c5", "clk", "out", "led", "clk"));
+        s.cables.push_back(cable("c6", "led", "out", "out", "in"));
+        s.song.parts[1].muted.push_back("led");
+    }
     Engine e;
     e.prepare(48000, 480);
     e.seed(3);
@@ -121,7 +129,7 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     std::vector<NoteOut> nb(256);
     NoteBlock notes { nb.data(), (int) nb.size(), 0 };
     long total = 0, totalFrees = 0;
-    int noteCount = 0, bassNotes = 0;
+    int noteCount = 0, bassNotes = 0, leadNotes = 0;
     for (int i = 0; i < 3000; ++i)
     {
         if (i % 97 == 0) // knob edit -> new graph (allocates on this "message thread", not in process)
@@ -130,6 +138,13 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
             setParam(s.modules[1], "level", 0.5 + (i % 3) * 0.1);
             setParam(s.modules[3], "cutoff", 300.0 + (i % 4) * 200);
             setParam(s.modules[3], "drive", (i % 3) * 0.3);
+            static const char* const modes[] = { "stab", "arp", "melody", "cell" };
+            static const char* const dirs[] = { "up", "down", "updown", "random" };
+            setParam(s.modules[leadIdx], "mode", std::string(modes[(i / 97) % 4]));
+            setParam(s.modules[leadIdx], "arpDir", std::string(dirs[(i / 388) % 4]));
+            setParam(s.modules[leadIdx], "modDest", std::string((i / 97) % 2 ? "pitch" : "cutoff"));
+            setParam(s.modules[leadIdx], "fmAmt", (i / 97) % 3 ? 0.5 : 0.0);
+            setParam(s.modules[leadIdx], "cutoff", 800.0 + (i % 5) * 900);
             s.bpm = 120 + (i % 4) * 5;
             e.setSnapshot(s);
         }
@@ -144,6 +159,9 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         noteCount += notes.count;
         for (int k = 0; k < notes.count; ++k)
             if (notes.data[k].sourceHandle == 5) ++bassNotes; // handles by module order: clk 2, drm 3, out 4, bas 5
+        std::string id;
+        for (int k = 0; k < notes.count; ++k)
+            if (e.handleToId(notes.data[k].sourceHandle, id) && id == "led") ++leadNotes;
         e.drainActivity([](const ActivityOut&) {});
         e.collectGarbage();
     }
@@ -151,4 +169,5 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     CHECK(totalFrees == 0); // graphs are retired to the message thread, never freed in process()
     CHECK(noteCount > 100);
     CHECK(bassNotes > 50);
+    CHECK(leadNotes > 50);
 }
