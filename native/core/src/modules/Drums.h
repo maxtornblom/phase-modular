@@ -62,7 +62,7 @@ private:
     uint64_t openHatSerial = 0;
     double laneGain[kDrumLanes] = { 1, 1, 1, 1, 1, 1 }; // GainNode default 1, glides to the param
     double outGain = 1;
-    dsp::Oversampler2x shaper;
+    dsp::Oversampler2x shaper { dsp::Oversampler2x::kChromium2x }; // drums.ts kickShaper '2x'
     float laneBuf[kDrumLanes][kChunk] {};
 };
 } // namespace phase

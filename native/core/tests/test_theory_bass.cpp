@@ -187,7 +187,7 @@ TEST_CASE("Bass: audio onsets follow the grid; renders, no NaN/denormals; block-
         size_t i = (size_t) ((T - 0.003) * a.sr);
         CHECK(std::fabs(a.left[i]) < 0.02f); // previous note has been released
         while (std::fabs(a.left[i]) < 0.01f) ++i;
-        CHECK(std::fabs((double) i / a.sr - T) <= 0.002);
+        CHECK(std::fabs((double) i / a.sr - (T + dsp::Oversampler2x::kChromium2x / a.sr)) <= 0.002); // bass shaper: 128 frames as Chromium
     }
     const Render b = renderLive(s, 4.0, 9, 64);
     const Render c = renderLive(s, 4.0, 9, 333);

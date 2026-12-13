@@ -184,6 +184,9 @@ export class NativeEngineClient implements EngineClient {
   }
 
   // ---- events ----
+  private warnedUnsupported = '';
+  private warnedDropped = 0;
+
   private onEvent(e: EngineEvent): void {
     switch (e.type) {
       case 'ready':
@@ -209,6 +212,18 @@ export class NativeEngineClient implements EngineClient {
       case 'stats':
         this.statsValue = e.stats;
         break;
+      case 'patchAck': {
+        const key = e.ack.unsupported.join(',');
+        if (key !== this.warnedUnsupported) {
+          this.warnedUnsupported = key;
+          if (key) console.warn(`[native engine] modules not supported natively (bypassed/silent): ${key}`);
+        }
+        break;
+      }
+    }
+    if (e.type === 'frame' && e.frame.droppedActivity > this.warnedDropped) {
+      console.warn(`[native engine] ${e.frame.droppedActivity - this.warnedDropped} activity event(s) dropped (ring full)`);
+      this.warnedDropped = e.frame.droppedActivity;
     }
     this.emit(e);
   }

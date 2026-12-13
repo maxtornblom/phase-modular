@@ -140,8 +140,10 @@ void HostServices::startExport (const juce::String& exportId, const codec::Expor
                                 progress, done, aliveRef = alive]() {
         auto post = [aliveRef] (auto fn) { onMessageThread (aliveRef, std::move (fn)); };
 
-        // OfflineRenderer has no progress/cancel hooks yet (see report): progress is coarse.
-        auto r = OfflineRenderer::render (snap, bars, sampleRate, seed);
+        auto r = OfflineRenderer::render (snap, bars, sampleRate, seed, [&] (double f) {
+            post ([progress, f] { progress (0.9 * f); }); // the WAV write is the last 10%
+            return ! job->cancelled.load();
+        });
         if (job->cancelled)
             return post ([this, exportId, done] { finishJob (exportId); done (false, {}, "cancelled"); });
         post ([progress] { progress (0.9); });

@@ -1,11 +1,13 @@
 // End-to-end checks that run inside the real app (Electron `--selftest`), against the real audio engine
 // and the real rendered UI.
 import { regeneratePattern } from './core/generate/params';
+import { shaperCurve } from './engine/synth/util';
+import { MasterBus } from './engine/MasterBus';
 import { createModule, parsePatch, serializePatch } from './core/patch';
 import { Rng } from './core/rng';
 import { createSongPart, SONG_ACTIVITY_ID } from './core/song';
 import type { Cable, ModuleState, ModuleType, Patch } from './core/types';
-import { parseWavHeader, readExportBytes } from './engine-client/exportSave';
+import { loadExportBytes, parseWavHeader } from './engine-client/exportSave';
 import { loadFactoryPreset, loadPatch, randomizeAll, setMaster, setParam, toggleLock } from './state/actions';
 import { engine as audio } from './state/engine';
 import { autoArrangeSong, setSongEnabled } from './state/songActions';
@@ -176,8 +178,8 @@ async function songMuteCheck(): Promise<Result> {
       for (let i = from * 2; i < q.length; i++) if (Math.abs(q[i]) > 500) return (i / 2 - from) / sampleRate() * 1000;
       return -1;
     };
-    const baseOnset = onsetOf(readExportBytes(await audio.exportAudio({ kind: 'bars', bars: 1 }))); // the kick's own latency after a bar line
-    const wav = readExportBytes(await audio.exportAudio({ kind: 'song' }));
+    const baseOnset = onsetOf((await loadExportBytes(await audio.exportAudio({ kind: 'bars', bars: 1 })))); // the kick's own latency after a bar line
+    const wav = (await loadExportBytes(await audio.exportAudio({ kind: 'song' })));
     const info = parseWavHeader(wav);
     const sr = sampleRate();
     const bar = Math.round(16 * (60 / base.bpm / 4) * sr);
@@ -404,7 +406,7 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   try {
     const bars = 2;
     const bpm = store.get().patch.bpm;
-    wav = readExportBytes(await audio.exportAudio({ kind: 'bars', bars }));
+    wav = (await loadExportBytes(await audio.exportAudio({ kind: 'bars', bars })));
     const info = parseWavHeader(wav);
     const expected = Math.round(bars * 16 * (60 / bpm / 4) * sampleRate());
     const pcm = new Int16Array(wav, 44);
@@ -464,6 +466,102 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   return { results, wav };
 }
 
+/** Parity export: the factory preset of each genre as a WAV (selftest-output/parity-<genre>.wav) for the native comparison. */
+async function runParityExport(genres: string[], bars: number) {
+  const parity: Record<string, ArrayBuffer> = {};
+  for (const spec of genres) {
+    // "genre" or "genre/drums+bass": keep only those source modules (others and their cables are dropped), to find which one differs
+    // optional "!k=v;k=v" overrides the kept sources' params, e.g. bigbeat/bass!density=1;prob=0 for a deterministic pattern
+    const [specBody, overrides] = spec.split('!');
+    const [g, only] = specBody.split('/');
+    loadFactoryPreset(g);
+    if (only) {
+      const keep = new Set(only.split('+'));
+      store.updatePatch((p) => {
+        const drop = new Set(p.modules.filter((m) => ['drums', 'bass', 'lead', 'pad'].includes(m.type) && !keep.has(m.type)).map((m) => m.id));
+        // "type.param=v" targets that module type; a bare "param=v" targets the kept sources
+        const sets = (overrides ?? '').split(';').filter(Boolean).map((kv) => ({ key: kv.split('=')[0], v: Number(kv.split('=')[1]) }));
+        const patchParams = (type: string, params: Record<string, unknown>) => {
+          const out = { ...params };
+          for (const { key, v } of sets) {
+            const [t, k] = key.includes('.') ? key.split('.') : [undefined, key];
+            if (t ? t === type : ['drums', 'bass', 'lead', 'pad'].includes(type)) out[k] = v;
+          }
+          return out;
+        };
+        return { ...p, modules: p.modules.filter((m) => !drop.has(m.id)).map((m) => ({ ...m, params: patchParams(m.type, m.params) } as typeof m)), cables: p.cables.filter((c) => !drop.has(c.from.module) && !drop.has(c.to.module)) };
+      });
+    }
+    parity[specBody.replace('/', '_').replace('+', '-')] = (await loadExportBytes(await audio.exportAudio({ kind: 'bars', bars })));
+  }
+  return { results: [{ name: `parity export ${genres.join(',')} x${bars} bars`, ok: true }], parity };
+}
+
+/** MasterBus on steady 150 Hz tones in an OfflineAudioContext: reference levels for the native master bus tests. */
+async function runMasterProbe() {
+  const results: Result[] = [];
+  for (const [glue, drive] of [[0.4, 0.1], [0, 0], [1, 0], [0.4, 0.8], [0, 0.1], [0.4, 0], [0.4, 0.4]]) {
+    const row: string[] = [];
+    for (const amp of [0.05, 0.1, 0.24, 0.5, 1]) {
+      const ctx = new OfflineAudioContext(1, 48000 * 2, 48000);
+      const bus = new MasterBus(ctx as unknown as AudioContext);
+      bus.update({ volume: 1, lowcut: 25, highcut: 18000, drive, glue });
+      const osc = ctx.createOscillator();
+      osc.frequency.value = 150;
+      const g = ctx.createGain();
+      g.gain.value = amp;
+      osc.connect(g).connect(bus.input);
+      bus.output.disconnect();
+      bus.output.connect(ctx.destination);
+      osc.start();
+      const d = (await ctx.startRendering()).getChannelData(0);
+      let s = 0;
+      for (let i = 48000; i < d.length; i++) s += d[i] * d[i];
+      row.push(`${amp}:${Math.sqrt(s / (d.length - 48000)).toFixed(4)}`);
+    }
+    results.push({ name: `master probe glue ${glue} drive ${drive}`, ok: true, detail: row.join(' ') });
+  }
+  // WaveShaper latency: an impulse through an identity-ish curve, peak position
+  for (const over of ['none', '2x', '4x'] as const) {
+    const ctx = new OfflineAudioContext(1, 4096, 48000);
+    const buf = ctx.createBuffer(1, 4096, 48000);
+    buf.getChannelData(0)[1000] = 0.5;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const sh = ctx.createWaveShaper();
+    sh.curve = new Float32Array([-1, 0, 1]);
+    sh.oversample = over;
+    src.connect(sh).connect(ctx.destination);
+    src.start();
+    const d = (await ctx.startRendering()).getChannelData(0);
+    let pk = 0;
+    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > Math.abs(d[pk])) pk = i;
+    results.push({ name: `shaper latency oversample ${over}`, ok: true, detail: `peak at ${pk} (${pk - 1000} after the impulse), value ${d[pk].toFixed(4)}` });
+  }
+  // the drive stage alone: 150 Hz tone -> WaveShaper(shaperCurve(0.05, soft), 2x) vs the tone: gain and sign
+  for (const over of ['none', '2x', '4x'] as const) {
+    const ctx = new OfflineAudioContext(1, 48000, 48000);
+    const osc = ctx.createOscillator();
+    osc.frequency.value = 150;
+    const g = ctx.createGain();
+    g.gain.value = 0.05;
+    const sh = ctx.createWaveShaper();
+    sh.curve = shaperCurve(0.05, 'soft');
+    sh.oversample = over;
+    osc.connect(g).connect(sh).connect(ctx.destination);
+    osc.start();
+    const d = (await ctx.startRendering()).getChannelData(0);
+    let dot = 0, ee = 0;
+    for (let i = 24000; i < 48000; i++) {
+      const x = 0.05 * Math.sin(2 * Math.PI * 150 * (i / 48000));
+      dot += d[i] * x;
+      ee += x * x;
+    }
+    results.push({ name: `shaper probe oversample ${over}`, ok: true, detail: `gain along tone ${(dot / ee).toFixed(3)}` });
+  }
+  return { results };
+}
+
 export function registerSelfTest() {
   const w = window as unknown as Record<string, unknown> & { phase?: { reportSelfTest?: (r: unknown) => Promise<void> } };
   w.__phaseSelfTest = async () => {
@@ -473,6 +571,16 @@ export function registerSelfTest() {
     } catch (e) {
       await w.phase?.reportSelfTest?.({ results: [{ name: 'self-test crashed', ok: false, detail: String((e as Error).stack ?? e) }] });
     }
+  };
+  w.__phaseParity = async (genres: string, bars: number) => {
+    try {
+      await w.phase?.reportSelfTest?.(await runParityExport(genres.split(','), bars));
+    } catch (e) {
+      await w.phase?.reportSelfTest?.({ results: [{ name: 'parity export crashed', ok: false, detail: String((e as Error).stack ?? e) }] });
+    }
+  };
+  w.__phaseMasterProbe = async () => {
+    await w.phase?.reportSelfTest?.(await runMasterProbe());
   };
   w.__phaseDemo = async (spec = 'melodic', zoom = 0) => {
     // screenshot mode: --genre=krautrock+composer+settings also opens the composer (with an arrangement) and/or settings

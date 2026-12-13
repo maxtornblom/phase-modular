@@ -199,7 +199,7 @@ TEST_CASE("Delay: fractional delay times interpolate linearly; feedback decay ra
 {
     DelayParams p;
     p.time = 1.5; // 140 BPM: 0.642857 s = 30857.14 frames
-    p.feedback = 0.8;
+    p.feedback = 0.7;
     p.tone = 30000;
     p.pingpong = false;
     p.mix = 1;
@@ -215,7 +215,7 @@ TEST_CASE("Delay: fractional delay times interpolate linearly; feedback decay ra
     for (int k = 1; k < 4; ++k)
     {
         const size_t a = e.at + (size_t) (k * 24000 + (k - 1) * kQ), b = a + 24000 + kQ;
-        CHECK(e.out[b] / e.out[a] == doctest::Approx(0.8).epsilon(1e-6));
+        CHECK(e.out[b] / e.out[a] == doctest::Approx(0.7).epsilon(1e-6));
     }
 }
 
@@ -275,26 +275,41 @@ TEST_CASE("Delay: BPM / time change glides delayTime (tc 50 ms) like DelayModule
     CHECK(s2->delayTimeParam().valueAt(1) == 0);
 }
 
-TEST_CASE("Delay: max feedback loop gain (TS port) and native finite-guard")
+TEST_CASE("Delay: feedback is capped below unity loop gain; native finite-guard")
 {
-    // Q 1 dB lowpass peaks at ~+2 dB: feedback 0.95 x peak > 1 -> the TS delay's loop gain exceeds unity near
-    // the tone frequency (it can run away on sustained input). Ported faithfully; the native line clears on inf/NaN.
+    // Q 1 dB lowpass peaks at ~+2 dB: feedback 0.95 x peak > 1 would let echoes grow, so feedback is capped at
+    // kMaxFeedback (TS DELAY_MAX_FEEDBACK) where the worst-case loop gain stays below 1.
     dsp::Biquad b;
     b.setLowpass(3500, kSr, 1);
-    double peak = 0;
-    for (double hz = 100; hz < 10000; hz += 5) peak = std::max(peak, biquadMag(b, hz));
-    MESSAGE("delay tone 3500 Hz peak |H| = " << peak << ", loop gain at feedback 0.95 = " << 0.95 * peak);
+    double peak = 0, peakHz = 0;
+    for (double hz = 100; hz < 10000; hz += 5)
+        if (const double m = biquadMag(b, hz); m > peak) peak = m, peakHz = hz;
+    MESSAGE("delay tone 3500 Hz peak |H| = " << peak << " at " << peakHz << " Hz, capped loop gain = "
+                                             << DelayParams::kMaxFeedback * peak);
     CHECK(0.95 * peak > 1);
+    CHECK(DelayParams::kMaxFeedback * peak < 0.96);
     DelayParams p;
-    p.feedback = 0.95;
+    p.feedback = 0.95; // knob max: runs at the cap
+    p.pingpong = false;
     p.mix = 1;
     auto st = std::make_unique<DelayState>(1);
     st->adopt(p, 128, 0);
-    std::vector<float> x((size_t) (10 * kSr), 0.0f);
+    std::vector<float> x((size_t) (40 * kSr), 0.0f);
     x[1000] = std::nanf("");
-    for (size_t i = 2000; i < 48000; ++i) x[i] = (float) std::sin(2 * std::numbers::pi * 3500 * (double) i / kSr) * 0.3f;
+    const size_t stop = (size_t) (20 * kSr); // sustained input at the loop's peak frequency, then silence
+    for (size_t i = 2000; i < stop; ++i) x[i] = (float) std::sin(2 * std::numbers::pi * peakHz * (double) i / kSr) * 0.3f;
     const auto y = runFx(*st, x, [](int64_t, int) {});
     CHECK_FALSE(hasBadSample(std::vector<float>(y.begin() + 1001, y.end())));
+    auto maxAbs = [&](double t0, double t1) {
+        float m = 0;
+        for (size_t n = (size_t) (t0 * kSr); n < (size_t) (t1 * kSr); ++n) m = std::max(m, std::fabs(y[n]));
+        return m;
+    };
+    const float settled = maxAbs(16, 20);
+    MESSAGE("sustained level " << settled << ", 20 s tail " << maxAbs(38, 40));
+    CHECK(settled < 0.3f / (1 - DelayParams::kMaxFeedback * peak) + 0.3f); // bounded steady state
+    CHECK(maxAbs(18, 20) <= maxAbs(14, 16) * 1.01f);                          // no longer growing
+    CHECK(maxAbs(38, 40) < settled * 0.1f);                                   // and the tail decays
 }
 
 TEST_CASE("Chorus: delay modulation follows 8 ms + sin * depth * 6 ms with LFOs at rate and rate * 0.98")

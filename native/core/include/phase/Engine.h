@@ -5,6 +5,8 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <functional>
 #include <vector>
 
 namespace phase
@@ -71,11 +73,19 @@ public:
         while (popActivity(a))
             fn(a);
     }
+    uint32_t handleOf(const std::string& id) const;                // message thread; 0 = unknown id
     bool handleToId(uint32_t handle, std::string& id) const;      // message thread
-    float moduleMeter(uint32_t handle) const;                      // any thread (atomics)
+    // message thread: fills `out` with (module id, meter) for every module with a UI meter (compressor: reduction dB)
+    void moduleMeters(std::vector<std::pair<std::string, float>>& out) const;
     TransportView transport() const;                               // any thread (atomics)
     MeterView meters() const;
+    /** Tests only (process-wide): skip the master chain so module tests see the raw mix (no latency / limiting). */
+    static void setMasterBypassForTests(bool bypass);
+    /** Audio thread, valid after process(): the pre-monitor mono master mix of that call (>= prepare()'s maxBlock frames). */
+    const float* preMonitor() const noexcept;
+    float masterReduction() const; // any thread: glue + limiter gain reduction (dB, <= 0)
     uint64_t droppedActivity() const;
+    int activeVoices() const; // any thread: sounding drum/bass/lead/pad voices (as of the last process())
     void collectGarbage();                                         // message thread, frees retired graphs
     void seed(uint64_t);                                           // determinism for tests
 
@@ -94,6 +104,9 @@ struct OfflineRenderer
         std::vector<float> left, right;
     };
     // bars < 0 = render the whole song arrangement once
-    static Result render(const PatchSnapshot&, int bars, double sampleRate, uint64_t seed);
+    // `progress` (optional, called on the rendering thread about every 0.7 s of audio) gets 0..1 and returns false
+    // to cancel: render() then returns the partial result.
+    static Result render(const PatchSnapshot&, int bars, double sampleRate, uint64_t seed,
+                         const std::function<bool(double)>& progress = {});
 };
 } // namespace phase

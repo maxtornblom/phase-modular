@@ -44,9 +44,14 @@ class Oversampler2x
 {
 public:
     static constexpr int kTaps = 31;
+    /** Chromium's WaveShaperNode delays the oversampled signal by 128 frames (oversample '2x') or 192 ('4x'); the shorter
+     *  FIR here is padded with a plain delay to `totalLatency` so a dry + shaped parallel sum (master drive, distortion
+     *  mix) combs exactly as in the Web Audio engine. 0 = no padding (just the filter latency). */
+    static constexpr int kChromium2x = 128, kChromium4x = 192;
 
-    Oversampler2x() noexcept
+    explicit Oversampler2x(int totalLatency = 0) : pad(std::max(0, totalLatency - (kTaps - 1) / 2))
     {
+        if (pad > 0) padLine.assign((size_t) pad, 0.0f);
         // Blackman-windowed sinc, cutoff at the base-rate Nyquist (quarter of the 2x rate), unity DC gain.
         const int m = kTaps - 1;
         double sum = 0;
@@ -67,6 +72,8 @@ public:
         up.fill(0);
         down.fill(0);
         upPos = downPos = 0;
+        std::fill(padLine.begin(), padLine.end(), 0.0f);
+        padPos = 0;
     }
 
     /** One base-rate sample through curve at 2x. */
@@ -80,6 +87,13 @@ public:
             push(down, downPos, applyCurve(curve, n, (float) u));
             const double d = fir(down, downPos);
             if (phaseIdx == 1) y = (float) d; // decimate
+        }
+        if (pad > 0)
+        {
+            const float out = padLine[(size_t) padPos];
+            padLine[(size_t) padPos] = y;
+            padPos = padPos + 1 == pad ? 0 : padPos + 1;
+            return out;
         }
         return y;
     }
@@ -105,6 +119,8 @@ private:
         return acc;
     }
 
+    int pad = 0, padPos = 0;
+    std::vector<float> padLine;
     std::array<double, kTaps> h {};
     Line up {}, down {};
     int upPos = 0, downPos = 0;

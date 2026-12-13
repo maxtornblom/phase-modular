@@ -83,6 +83,14 @@ public:
         return evalAt(b, k < n ? &ev[(size_t) k] : nullptr, t);
     }
 
+    /** k-rate read: folds the events at or before t (frees their slots), then returns valueAt(t). */
+    double foldValueAt(double t) noexcept
+    {
+        fold(t);
+        segValid = false;
+        return valueAt(t);
+    }
+
     /**
      * Render values at times time(i), i in [0, count); time(i) must be strictly increasing and never go
      * backwards across calls. The incremental segment state persists across calls and is re-derived

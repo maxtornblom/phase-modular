@@ -36,6 +36,9 @@ public:
     double callbackLoadMs() const noexcept { return loadMs.load (std::memory_order_relaxed); }
     float outputPeak() const noexcept { return peak.load (std::memory_order_relaxed); }
     float outputRms() const noexcept { return rms.load (std::memory_order_relaxed); }
+    /** Pre-monitor master level including the hosted plugin (2048-sample windows). */
+    float masterRms() const noexcept { return preRms.load (std::memory_order_relaxed); }
+    float masterPeak() const noexcept { return prePeak.load (std::memory_order_relaxed); }
     int xruns() const;
     juce::String lastError() const { return deviceError; }
 
@@ -71,6 +74,10 @@ private:
     std::array<std::atomic<float>, kScopeSize> scope {};
     std::atomic<uint32_t> scopeWrite { 0 };
     double loadAvg = 0;
+    std::atomic<float> preRms { 0 }, prePeak { 0 };
+    double masterSumSq = 0;
+    float masterPeakAcc = 0;
+    int masterCount = 0;
 
     JUCE_DECLARE_NON_COPYABLE (EngineHost)
 };

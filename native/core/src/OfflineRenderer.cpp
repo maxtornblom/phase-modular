@@ -10,7 +10,8 @@
 
 namespace phase
 {
-OfflineRenderer::Result OfflineRenderer::render(const PatchSnapshot& snap, int bars, double sampleRate, uint64_t seed)
+OfflineRenderer::Result OfflineRenderer::render(const PatchSnapshot& snap, int bars, double sampleRate, uint64_t seed,
+                                         const std::function<bool(double)>& progress)
 {
     Result r;
     if (!(sampleRate > 0) || !std::isfinite(sampleRate)) sampleRate = 48000;
@@ -54,6 +55,7 @@ OfflineRenderer::Result OfflineRenderer::render(const PatchSnapshot& snap, int b
                 r.right.push_back(rr[i]);
             }
         if (r.left.size() >= length) break;
+        if (progress && (pos / kBlock) % 64 == 0 && ! progress((double) r.left.size() / (double) length)) break;
         pos += kBlock;
         e.process(out, 2, kBlock, notes);
         e.collectGarbage();

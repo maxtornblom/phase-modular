@@ -57,6 +57,8 @@ const char* kSelftest = R"JS(
           perc: { w: Array(16).fill(0), v: Array(16).fill(0) } } } },
       { id: 'bass1', type: 'bass', params: { cutoff: 800 },
         pattern: { kind: 'notes', length: 16, steps: Array.from({ length: 16 }, (_, i) => ({ w: i % 2 ? 0 : 1, deg: 0, oct: 0, len: 1, acc: false, slide: false })) } },
+      { id: 'bogus1', type: 'not-a-module', params: {} },
+      { id: 'cmp1', type: 'compressor', params: {} },
       { id: 'out1', type: 'output', params: { level: 1 } },
     ],
     cables: [
@@ -90,7 +92,10 @@ const char* kSelftest = R"JS(
     await sleep(50);
     const ack = ev.acks.find((a) => a.rev === 7);
     check('patchAck rev=7', !!ack, JSON.stringify(ev.acks));
-    check('patchAck.unsupported = [bass1]', ack && ack.unsupported.length === 1 && ack.unsupported[0] === 'bass1', ack && JSON.stringify(ack.unsupported));
+    // expected: the PATCH modules whose type the engine does not advertise (hello info.supportedModules)
+    const unsupported = PATCH.modules.filter((m) => !(h.result.supportedModules || []).includes(m.type)).map((m) => m.id);
+    check('patchAck.unsupported = modules outside info.supportedModules', ack && JSON.stringify(ack.unsupported) === JSON.stringify(unsupported),
+      ack && JSON.stringify(ack.unsupported) + ' vs ' + JSON.stringify(unsupported));
     const badPatch = await send({ type: 'setPatch', rev: 8, patch: { modules: 5 } });
     check('malformed patch -> error reply', !badPatch.ok, badPatch.error);
 
@@ -102,6 +107,8 @@ const char* kSelftest = R"JS(
     check('~30 Hz frames while playing', nPlay >= 24 && nPlay <= 36, nPlay + ' frames in 1000 ms');
     const lf = ev.lastFrame;
     check('frame.transport.playing = true', lf && lf.transport.playing === true, lf && JSON.stringify(lf.transport));
+    check('frame.meters.cmp1 = compressor reduction (number <= 0)',
+      lf && typeof lf.meters.cmp1 === 'number' && lf.meters.cmp1 <= 0, lf && JSON.stringify(lf.meters));
     check('frame shape (activity[], meters{}, master.scope[128], master.spectrum[64], songBar null)',
       lf && Array.isArray(lf.activity) && typeof lf.meters === 'object' && typeof lf.master.rms === 'number'
         && lf.master.scope.length === 128 && lf.master.spectrum.length === 64 && lf.transport.songBar === null

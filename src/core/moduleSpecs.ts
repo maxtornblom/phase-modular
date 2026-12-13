@@ -283,7 +283,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ports: [audioIn, audioOut],
     params: [
       sel('time', 'TIME', optsL(['0.25', '1/16'], ['0.5', '1/8'], ['0.75', '3/16'], ['1', '1/4'], ['1.5', '3/8'], ['2', '1/2']), '0.75'),
-      knob('feedback', 'FDBK', 0, 0.95, 0.45),
+      knob('feedback', 'FDBK', 0, 0.76, 0.45), // max = DELAY_MAX_FEEDBACK (engine/modules/effects.ts): above it the tone filter's resonance makes the loop grow
       knob('tone', 'TONE', 400, 12000, 3500, { curve: 'exp', unit: 'Hz' }),
       tog('pingpong', 'PING', true),
       mix(0.3),

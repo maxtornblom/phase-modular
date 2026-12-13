@@ -7,7 +7,8 @@
 //  - apply(): curve replaced when drive / mode changed; glideTo(tone.frequency, tone); setMix(mix):
 //    equal-power glideTo(dry, cos(mix*pi/2)), glideTo(wet, sin(mix*pi/2)); glideTo(out.gain, level * 1.3).
 //    All glides tc 15 ms from the node defaults (gains 1, frequency 350).
-//  - Deviation: the shaper oversamples 2x (dsp::Oversampler2x, plan §C) where TS asks for '4x'.
+//  - Deviation: the shaper oversamples 2x (dsp::Oversampler2x, plan §C) where TS asks for '4x', but is padded to
+//    Chromium's 192-frame '4x' latency so the dry + shaped sum combs as in Web Audio.
 #pragma once
 
 #include "Tick.h"
@@ -49,6 +50,6 @@ private:
     dsp::AutomatedParam toneF { 350 }, dry { 1 }, wet { 1 }, out { 1 };
     dsp::Biquad tone;
     float lastF = -1;
-    dsp::Oversampler2x shaper;
+    dsp::Oversampler2x shaper { dsp::Oversampler2x::kChromium4x }; // TS: oversample '4x' (192 frames)
 };
 } // namespace phase

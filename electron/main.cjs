@@ -55,6 +55,7 @@ ipcMain.handle('phase:open', async (e, { filters }) => {
 ipcMain.handle('phase:selftest-result', async (_e, result) => {
   const outDir = path.join(process.cwd(), 'selftest-output');
   await fs.promises.mkdir(outDir, { recursive: true });
+  for (const [genre, buf] of Object.entries(result.parity || {})) await fs.promises.writeFile(path.join(outDir, `parity-${genre}.wav`), Buffer.from(buf));
   if (result.wav) await fs.promises.writeFile(path.join(outDir, 'export.wav'), Buffer.from(result.wav));
   for (const r of result.results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? '  — ' + r.detail : ''}`);
   const failed = result.results.filter((r) => !r.ok).length;
@@ -68,7 +69,11 @@ app.whenReady().then(() => {
   if (SELFTEST) {
     win.webContents.on('console-message', (_e, level, msg) => level >= 2 && console.log('[renderer]', msg));
     win.webContents.once('did-finish-load', () => {
-      win.webContents.executeJavaScript('window.__phaseSelfTest && window.__phaseSelfTest()').catch((err) => {
+      const parity = process.argv.find((a) => a.startsWith('--parity='));
+      const bars = Number((process.argv.find((a) => a.startsWith('--bars=')) || '=4').split('=')[1]);
+      const probe = process.argv.includes('--master-probe');
+      win.webContents
+        .executeJavaScript(probe ? 'window.__phaseMasterProbe()' : parity ? `window.__phaseParity(${JSON.stringify(parity.slice(parity.indexOf('=') + 1))}, ${bars})` : 'window.__phaseSelfTest && window.__phaseSelfTest()').catch((err) => {
         console.error('selftest crashed', err);
         app.exit(2);
       });

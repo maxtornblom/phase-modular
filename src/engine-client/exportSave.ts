@@ -18,4 +18,12 @@ export function readExportBytes(result: ExportResult): ArrayBuffer {
   return result.data.wav;
 }
 
+/** Bytes of an export in either form: in memory (web) or a file on the native host (read back through the bridge). */
+export async function loadExportBytes(result: ExportResult): Promise<ArrayBuffer> {
+  if (result.data.kind === 'memory') return result.data.wav;
+  const read = bridge()?.readExport;
+  if (!read) throw new Error('export result is a file on the host and the host cannot read it back');
+  return read(result.data.path);
+}
+
 export { parseWavHeader } from '../engine/wav';

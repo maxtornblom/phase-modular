@@ -8,6 +8,8 @@ interface PhaseBridge {
   reportSelfTest?(result: unknown): Promise<void>;
   setZoom?(factor: number): void;
   ephemeral?: boolean;
+  /** native host only: bytes of a finished file export */
+  readExport?(path: string): Promise<ArrayBuffer>;
 }
 
 declare global {

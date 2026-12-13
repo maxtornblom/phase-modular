@@ -25,7 +25,7 @@ public:
     WebView (Bridge&, const WebUiResources&, Config);
 
     /** Load the UI: dev URL if configured, else the resource provider root. */
-    void loadUi();
+    void loadUi (const juce::String& query = {}); // query: e.g. "?ephemeral"
     void loadPath (const juce::String& resourcePath); // e.g. "__phase/selftest.html"
 
     /** Emit a 'phase:evt' JSON string. juce mode: emitEventIfBrowserIsVisible (JUCE re-encodes the string

@@ -105,6 +105,7 @@ private:
 
     MasterAnalyser analyser;
     std::vector<float> analysisBuf;
+    std::vector<std::pair<std::string, float>> meterScratch; // Engine::moduleMeters() output, reused per frame
     double lastFrameMs = 0, lastStatsMs = 0;
     bool lastFrameHadActivity = false;
     uint64_t benchSeq = 0;

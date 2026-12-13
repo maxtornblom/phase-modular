@@ -77,7 +77,8 @@ export type EngineCommand =
   | { type: 'plugin.unload' }
   | { type: 'plugin.openEditor' }
   | { type: 'plugin.route'; sourceModuleId: string | null }
-  | { type: 'host.saveFile'; name: string; filters: FileFilter[]; text?: string; fromPath?: string }
+  | { type: 'host.readExport'; path: string }
+  | { type: 'host.saveFile'; name: string; filters: FileFilter[]; text?: string; fromPath?: string; dataBase64?: string }
   | { type: 'host.openFile'; filters: FileFilter[] }
   | { type: 'host.audioSettings' }
   | { type: 'host.selftestResult'; result: unknown };
@@ -188,6 +189,7 @@ export interface ReplyMap {
   'plugin.list': PluginDescription[];
   'plugin.load': PluginDescription;
   'host.saveFile': string | null;
+  'host.readExport': string;
   'host.openFile': { path: string; text: string } | null;
   [k: string]: unknown;
 }

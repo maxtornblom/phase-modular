@@ -42,7 +42,7 @@ TEST_CASE("Drums: four-on-floor, groove 0 -> kick onsets on the beats within 1 m
         for (size_t i = a; i < b; ++i)
             if (std::fabs(r.left[i]) > 0.01f)
             {
-                CHECK(std::fabs((double) i / r.sr - T) <= 0.001);
+                CHECK(std::fabs((double) i / r.sr - (T + dsp::Oversampler2x::kChromium2x / r.sr)) <= 0.001); // kick shaper: 128 frames as Chromium
                 ++found;
                 break;
             }

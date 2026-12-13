@@ -117,7 +117,7 @@ private:
     dsp::AutomatedParam fq { 1 };      // BiquadFilterNode.Q default
     dsp::Biquad filter;
     float lastF = -1, lastQ = -1, lastDet = 0;
-    dsp::Oversampler2x shaper;
+    dsp::Oversampler2x shaper { dsp::Oversampler2x::kChromium2x }; // bass.ts oversample '2x'
     double postGain = 1; // GainNode default 1, glides to level * (1 - drive * 0.45)
     float voiceBuf[kChunk] {};
 };

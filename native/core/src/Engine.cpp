@@ -2,10 +2,10 @@
 //
 // Threads:
 //  message thread: setSnapshot (compiles a CompiledGraph), play/stop/level/seed (control SPSC),
-//                  drainActivity, handleToId, collectGarbage.
+//                  drainActivity, handleToId, moduleMeters, collectGarbage.
 //  audio thread:   process(): adopt the newest graph, apply controls, then for each 128-frame chunk
 //                  schedule steps up to chunkEnd + 20 ms and render sample-accurately.
-//  any thread:     transport() (seqlock), meters(), moduleMeter(), droppedActivity() (atomics).
+//  any thread:     transport() (seqlock), meters(), droppedActivity() (atomics).
 #include "phase/Engine.h"
 
 #include "Denormals.h"
@@ -14,11 +14,13 @@
 #include "phase/Semantics.h"
 #include "phase/SpscRing.h"
 #include "phase/Transport.h"
+#include "modules/SpaceIR.h"
 #include "phase/dsp/WaveShaper.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <random>
@@ -126,8 +128,8 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::highpass: return NodeKind::filter;
         case ModuleType::distortion: return NodeKind::distortion;
         case ModuleType::bitcrusher: return NodeKind::bitcrusher;
-        case ModuleType::reverb:
-        case ModuleType::compressor: return NodeKind::bypass;
+        case ModuleType::compressor: return NodeKind::compressor;
+        case ModuleType::reverb: return NodeKind::reverb;
         default: return NodeKind::silent;
     }
 }
@@ -157,6 +159,11 @@ struct PendingNote
 };
 } // namespace
 
+namespace
+{
+std::atomic<bool> gMasterBypass { false };
+}
+
 struct Engine::Impl final : ModuleHost
 {
     // ---------------- message thread ----------------
@@ -176,6 +183,11 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<FilterState> filter;
         std::shared_ptr<DistortionState> distortion;
         std::shared_ptr<BitcrusherState> bitcrusher;
+        std::shared_ptr<CompressorState> compressor;
+        std::shared_ptr<ReverbState> reverb;
+        std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs; // every convolver the audio thread may still hold
+        std::string reverbKey;                                         // IR key of reverbConvs.back()
+        double reverbSize = 0, reverbRate = 0;                         // ... and its (clamped) size / sample rate
         int curveMode = 0; // distortion curve cache key (with curveDrive)
         StepPattern lastNotes;
         bool hasPattern = false;
@@ -200,6 +212,39 @@ struct Engine::Impl final : ModuleHost
         return padIR;
     }
 
+    // Reverb impulse responses (makeImpulse(size, 0.5), cached per size at 0.1 s steps like the TS irCache).
+    std::unordered_map<std::string, std::shared_ptr<const dsp::ConvolverIR>> reverbIRs;
+    std::shared_ptr<dsp::ConvolverState> reverbConv(Live& lv, double size, double rate)
+    {
+        if (!std::isfinite(size)) return lv.reverbConvs.empty() ? nullptr : lv.reverbConvs.back();
+        size = std::clamp(size, 0.01, 30.0); // bound the IR memory; the knob range is 0.3-10 s
+        char key[64];
+        std::snprintf(key, sizeof key, "%.1f:%g", size, rate);
+        if (!lv.reverbConvs.empty() && lv.reverbKey == key) return lv.reverbConvs.back();
+        auto& ir = reverbIRs[key];
+        if (!ir)
+        {
+            if (reverbIRs.size() > 24)
+            {
+                reverbIRs.clear();
+                ir = nullptr;
+            }
+            ir = makeSpaceIR(rate, size, 0.5, 0x5EB3u);
+        }
+        // drop convolvers nobody but this list references (none is in use by a graph or the audio thread)
+        std::erase_if(lv.reverbConvs, [](const auto& c) { return c.use_count() == 1; });
+        auto conv = std::make_shared<dsp::ConvolverState>();
+        conv->setIR(ir);
+        lv.reverbConvs.push_back(conv);
+        lv.reverbKey = key;
+        lv.reverbSize = size;
+        lv.reverbRate = rate;
+        return conv;
+    }
+
+    std::shared_ptr<const std::vector<float>> masterCurve; // shaperCurve(drive * 0.5, soft) of masterCurveDrive
+    double masterCurveDrive = 0;
+
     // ---------------- shared ----------------
     std::atomic<CompiledGraph*> pending { nullptr };
     SpscRing<CompiledGraph*, 64> retire;
@@ -208,6 +253,7 @@ struct Engine::Impl final : ModuleHost
     std::atomic<uint64_t> dropped { 0 };
     std::atomic<uint64_t> droppedNotes { 0 };
 
+    std::atomic<int> voiceCount { 0 }; // active drum/bass/lead/pad voices of the current graph (published per process())
     std::atomic<uint64_t> tSeq { 0 };
     std::atomic<bool> tPlaying { false };
     std::atomic<int64_t> tStep { 0 }, tBar { 0 }, tSongBar { -1 };
@@ -234,6 +280,8 @@ struct Engine::Impl final : ModuleHost
     float meterPeak = 0;
     int meterCount = 0;
     float mix[kChunk] {};
+    MasterBusState masterBus;
+    std::vector<float> preMono; // pre-monitor mono mix of the last process() call (sized by prepare())
 
     Impl()
     {
@@ -298,6 +346,16 @@ struct Engine::Impl final : ModuleHost
         g->swing = finiteOr(s.swing, 0);
         g->groove = finiteOr(s.groove, 0);
         g->masterVolume = finiteOr(s.master.volume, 0.8);
+        g->master.lowcut = finiteOr(s.master.lowcut, 25);
+        g->master.highcut = finiteOr(s.master.highcut, 18000);
+        g->master.drive = finiteOr(s.master.drive, 0.1);
+        g->master.glue = finiteOr(s.master.glue, 0.4);
+        if (!masterCurve || masterCurveDrive != g->master.drive)
+        {
+            masterCurve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(g->master.drive * 0.5, 0));
+            masterCurveDrive = g->master.drive;
+        }
+        g->master.curve = masterCurve;
         g->harmony.key = s.key;
         g->harmony.scale = &scaleById(s.scale);
         g->harmony.progression = s.progression;
@@ -335,6 +393,8 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::filter) lv.filter = std::make_shared<FilterState>(cm.handle);
                 if (cm.kind == NodeKind::distortion) lv.distortion = std::make_shared<DistortionState>(cm.handle);
                 if (cm.kind == NodeKind::bitcrusher) lv.bitcrusher = std::make_shared<BitcrusherState>(cm.handle);
+                if (cm.kind == NodeKind::compressor) lv.compressor = std::make_shared<CompressorState>(cm.handle);
+                if (cm.kind == NodeKind::reverb) lv.reverb = std::make_shared<ReverbState>(cm.handle);
             }
             if (cm.kind == NodeKind::clock)
             {
@@ -585,6 +645,24 @@ struct Engine::Impl final : ModuleHost
                     BitcrusherParams { num(ms, "bits", 8), num(ms, "rate", 4), num(ms, "mix", 0.5) });
                 cm.bitcrusher = lv.bitcrusher;
             }
+            else if (cm.kind == NodeKind::compressor)
+            {
+                cm.compressorParams = std::make_unique<CompressorParams>(CompressorParams {
+                    num(ms, "threshold", -18), num(ms, "ratio", 4), num(ms, "attack", 0.01), num(ms, "release", 0.2),
+                    num(ms, "makeup", 4) });
+                cm.compressor = lv.compressor;
+            }
+            else if (cm.kind == NodeKind::reverb)
+            {
+                auto p = std::make_unique<ReverbParams>();
+                p->size = num(ms, "size", 3);
+                p->damp = num(ms, "damp", 0.4);
+                p->predelay = num(ms, "predelay", 0.02);
+                p->mix = num(ms, "mix", 0.35);
+                p->conv = reverbConv(lv, p->size, sr);
+                cm.reverbParams = std::move(p);
+                cm.reverb = lv.reverb;
+            }
             g->modules.push_back(std::move(cm));
         }
         // forget modules that left the patch (their state lives on in graphs that still reference it)
@@ -694,6 +772,7 @@ struct Engine::Impl final : ModuleHost
             songOrigin = (transport.globalStep + 15) / 16;
         const double now = timeOf(frame);
         modAdopt(*g, now, engineSeed);
+        masterBus.adopt(g->master, now);
         for (CompiledModule& m : g->modules)
         {
             if (m.seq)
@@ -711,6 +790,8 @@ struct Engine::Impl final : ModuleHost
             if (m.filter) m.filter->adopt(*m.filterParams, now);
             if (m.distortion) m.distortion->adopt(*m.distortionParams, now);
             if (m.bitcrusher) m.bitcrusher->adopt(*m.bitcrusherParams, now);
+            if (m.compressor) m.compressor->adopt(*m.compressorParams, now);
+            if (m.reverb) m.reverb->adopt(*m.reverbParams, now);
             if (!m.track) continue;
             if (m.drums) m.drums->adopt(*m.drumsParams);
             if (m.bass) m.bass->adopt(*m.bassParams, now);
@@ -949,6 +1030,14 @@ struct Engine::Impl final : ModuleHost
                         sumInputs(G, m, n);
                         m.bitcrusher->process(m.buf, n, grid, frame);
                         break;
+                    case NodeKind::compressor:
+                        sumInputs(G, m, n);
+                        m.compressor->process(m.buf, n, grid, frame);
+                        break;
+                    case NodeKind::reverb:
+                        sumInputs(G, m, n);
+                        m.reverb->render(m.buf, m.buf, n, grid, frame);
+                        break;
                     case NodeKind::bypass:
                     case NodeKind::output:
                         std::memset(m.buf, 0, sizeof(float) * (size_t) n);
@@ -965,6 +1054,7 @@ struct Engine::Impl final : ModuleHost
             }
         }
 
+        if (!gMasterBypass.load(std::memory_order_relaxed)) masterBus.process(mix, n, grid, frame);
         const double k = std::exp(-dt / kMasterTc);
         const double mTarget = current ? current->masterVolume * current->masterVolume : masterGain;
         for (int i = 0; i < n; ++i)
@@ -972,6 +1062,7 @@ struct Engine::Impl final : ModuleHost
             masterGain = mTarget + (masterGain - mTarget) * k;
             monitorGain = monitorTarget + (monitorGain - monitorTarget) * k;
             const float pre = (float) (mix[i] * masterGain); // export / analyser tap point (pre-monitor)
+            if ((size_t) (offset + i) < preMono.size()) preMono[(size_t) (offset + i)] = pre;
             meterSumSq += (double) pre * pre;
             meterPeak = std::max(meterPeak, std::fabs(pre));
             if (++meterCount >= kMeterWindow)
@@ -992,6 +1083,12 @@ struct Engine::Impl final : ModuleHost
 
     void publishTransport() noexcept
     {
+        int voices = 0;
+        if (current)
+            for (const CompiledModule& m : current->modules)
+                voices += (m.drums ? m.drums->activeVoices() : 0) + (m.bass ? m.bass->activeVoices() : 0)
+                          + (m.lead ? m.lead->activeVoices() : 0) + (m.pad ? m.pad->activeVoices() : 0);
+        voiceCount.store(voices, std::memory_order_relaxed);
         const uint64_t s = tSeq.load(std::memory_order_relaxed);
         tSeq.store(s + 1, std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order_release);
@@ -1012,9 +1109,10 @@ Engine::Engine() : impl(new Impl) {}
 Engine::~Engine() { delete impl; }
 
 // Must not run concurrently with process() (JUCE: audioDeviceAboutToStart is not concurrent with callbacks).
-void Engine::prepare(double sampleRate, int)
+void Engine::prepare(double sampleRate, int maxBlock)
 {
     Impl& I = *impl;
+    I.preMono.assign((size_t) std::max(maxBlock, 0), 0.0f);
     if (!(sampleRate > 0) || !std::isfinite(sampleRate)) sampleRate = 48000;
     // keep engine time continuous across device restarts; voices are cleared (their filters depend on sr)
     I.grid.timeBase = I.timeOf(I.frame);
@@ -1040,7 +1138,24 @@ void Engine::prepare(double sampleRate, int)
         for (auto& [id, lv] : I.live)
             if (lv.pad) lv.pad->setSpaceIR(ir);
     }
+    I.reverbIRs.clear(); // reverb IRs depend on the sample rate too; re-set every convolver (not concurrent with process())
+    for (auto& [id, lv] : I.live)
+        if (!lv.reverbConvs.empty() && lv.reverbRate != sampleRate)
+        {
+            const auto ir = makeSpaceIR(sampleRate, lv.reverbSize, 0.5, 0x5EB3u);
+            for (auto& c : lv.reverbConvs) c->setIR(ir);
+            lv.reverbRate = sampleRate;
+            char key[64];
+            std::snprintf(key, sizeof key, "%.1f:%g", lv.reverbSize, sampleRate);
+            lv.reverbKey = key;
+        }
 }
+
+void Engine::setMasterBypassForTests(bool bypass) { gMasterBypass.store(bypass); }
+
+const float* Engine::preMonitor() const noexcept { return impl->preMono.data(); }
+
+float Engine::masterReduction() const { return impl->masterBus.reduction(); }
 
 void Engine::setSnapshot(const PatchSnapshot& s)
 {
@@ -1089,6 +1204,13 @@ void Engine::process(float* const* out, int numCh, int numFrames, NoteBlock& not
 
 bool Engine::popActivity(ActivityOut& a) { return impl->activityRing.pop(a); }
 
+uint32_t Engine::handleOf(const std::string& id) const
+{
+    if (id == kSongActivityId) return kSongHandle;
+    auto it = impl->idToHandle.find(id);
+    return it == impl->idToHandle.end() ? 0 : it->second;
+}
+
 bool Engine::handleToId(uint32_t handle, std::string& id) const
 {
     if (handle == kSongHandle)
@@ -1102,7 +1224,12 @@ bool Engine::handleToId(uint32_t handle, std::string& id) const
     return true;
 }
 
-float Engine::moduleMeter(uint32_t) const { return 0; } // no phase-1 module has a meter (TS: lfo, compressor)
+void Engine::moduleMeters(std::vector<std::pair<std::string, float>>& out) const
+{
+    out.clear();
+    for (const auto& [id, lv] : impl->live)
+        if (lv.compressor) out.emplace_back(id, lv.compressor->reduction());
+}
 
 TransportView Engine::transport() const
 {
@@ -1128,6 +1255,7 @@ MeterView Engine::meters() const
 {
     return { impl->mRms.load(std::memory_order_relaxed), impl->mPeak.load(std::memory_order_relaxed) };
 }
+int Engine::activeVoices() const { return impl->voiceCount.load(std::memory_order_relaxed); }
 uint64_t Engine::droppedActivity() const { return impl->dropped.load(std::memory_order_relaxed); }
 void Engine::collectGarbage() { impl->collect(); }
 } // namespace phase

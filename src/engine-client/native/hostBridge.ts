@@ -11,6 +11,13 @@ interface SaveOpts {
   filters: FileFilter[];
 }
 
+function toBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 export function installNativeHostBridge(): void {
   if (!isJuce() || typeof window === 'undefined') return;
   const req = <T extends 'host.saveFile' | 'host.openFile'>(cmd: Parameters<ReturnType<typeof getNativeClient>['request']>[0] & { type: T }) =>
@@ -22,9 +29,18 @@ export function installNativeHostBridge(): void {
       const { name, filters } = opts;
       if (opts.fromPath) return (await req({ type: 'host.saveFile', name, filters, fromPath: opts.fromPath })) as string | null;
       const text = opts.text ?? opts.data;
-      // The wire protocol carries text only: binary (ArrayBuffer) payloads must be exported via fromPath (native WAV export does).
-      if (typeof text !== 'string') throw new Error('Saving binary data is not supported by the native host; export to a file path instead');
+      if (typeof text !== 'string') {
+        if (!(text instanceof ArrayBuffer)) throw new Error('host.saveFile needs text, data or fromPath');
+        return (await req({ type: 'host.saveFile', name, filters, dataBase64: toBase64(text) })) as string | null;
+      }
       return (await req({ type: 'host.saveFile', name, filters, text })) as string | null;
+    },
+    async readExport(path: string): Promise<ArrayBuffer> {
+      const b64 = (await req({ type: 'host.readExport', path } as never)) as string;
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
     },
     async openFile(opts: { filters: FileFilter[] }) {
       return (await req({ type: 'host.openFile', filters: opts.filters })) as { path: string; text: string } | null;

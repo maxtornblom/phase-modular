@@ -124,6 +124,23 @@ void EngineHost::audioDeviceIOCallbackWithContext (const float* const*, int, flo
             std::fill (out[c], out[c] + numSamples, 0.0f);
     }
 
+    // Pre-monitor master meter (engine mix + plugin), 2048-sample windows like the engine's own meter.
+    const float* pre = engine.preMonitor();
+    for (int i = 0; i < n; ++i)
+    {
+        const float m = pre[i] + 0.5f * (pluginView.getSample (0, i) + pluginView.getSample (1, i));
+        masterSumSq += (double) m * m;
+        masterPeakAcc = std::max (masterPeakAcc, std::abs (m));
+        if (++masterCount >= 2048)
+        {
+            preRms.store ((float) std::sqrt (masterSumSq / masterCount), std::memory_order_relaxed);
+            prePeak.store (masterPeakAcc, std::memory_order_relaxed);
+            masterSumSq = 0;
+            masterPeakAcc = 0;
+            masterCount = 0;
+        }
+    }
+
     // Meters: peak with decay, block RMS.
     const float prevPk = peak.load (std::memory_order_relaxed);
     peak.store (std::max (pk, prevPk * 0.95f), std::memory_order_relaxed);

@@ -77,12 +77,12 @@ void WebView::emitEvt (const juce::String& json, EmitMode mode)
                         + "'," + jsStringLiteral (json) + ");");
 }
 
-void WebView::loadUi()
+void WebView::loadUi (const juce::String& query)
 {
     if (config.devOrigin)
-        goToURL (*config.devOrigin + "/");
+        goToURL (*config.devOrigin + "/" + query);
     else
-        goToURL (getResourceProviderRoot());
+        goToURL (getResourceProviderRoot() + query);
 }
 
 void WebView::loadPath (const juce::String& resourcePath) { goToURL (getResourceProviderRoot() + resourcePath); }

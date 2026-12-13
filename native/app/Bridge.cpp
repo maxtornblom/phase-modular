@@ -237,20 +237,46 @@ void Bridge::dispatch (const codec::Envelope& env)
             engineHost.setRoutedHandle (0);
             return reply (id);
         }
-        refreshHandles();
-        const auto it = idHandles.find (src.toString().toStdString());
-        if (it == idHandles.end())
+        const auto handle = engine.handleOf (src.toString().toStdString());
+        if (handle == 0)
             return replyError (id, "unknown module id '" + src.toString() + "'");
-        engineHost.setRoutedHandle (it->second);
+        engineHost.setRoutedHandle (handle);
         return reply (id);
+    }
+
+    if (t == cmd::hostReadExport)
+    {
+        // Only finished exports (HostServices::startExport temp files) can be read back.
+        const juce::File f (c.getProperty ("path", "").toString());
+        if (! juce::File::isAbsolutePath (f.getFullPathName()) || f.getParentDirectory() != juce::File::getSpecialLocation (juce::File::tempDirectory)
+            || ! f.getFileName().startsWith ("phase-export-") || f.getFileExtension() != ".wav" || ! f.existsAsFile())
+            return replyError (id, "host.readExport: not an export file");
+        juce::MemoryBlock bytes;
+        if (! f.loadFileAsData (bytes))
+            return replyError (id, "host.readExport: could not read the file");
+        return reply (id, juce::Base64::toBase64 (bytes.getData(), bytes.getSize()));
     }
 
     if (t == cmd::hostSaveFile)
     {
         auto weak = std::weak_ptr<bool> (alive);
+        // Binary payloads arrive as base64: spill them to a temp file, which saveFile then moves to the chosen path.
+        auto fromPath = optString (c, "fromPath");
+        juce::File tempFile;
+        if (const auto b64 = optString (c, "dataBase64"))
+        {
+            juce::MemoryOutputStream bytes;
+            tempFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                           .getChildFile ("phase-save-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()) + ".bin");
+            if (! juce::Base64::convertFromBase64 (bytes, *b64) || ! tempFile.replaceWithData (bytes.getData(), bytes.getDataSize()))
+                return replyError (id, "host.saveFile: could not decode dataBase64");
+            fromPath = tempFile.getFullPathName();
+        }
         host.saveFile (c.getProperty ("name", "").toString(), codec::decodeFilters (c.getProperty ("filters", var())),
-                       optString (c, "text"), optString (c, "fromPath"),
-                       [this, weak, id] (bool ok, const var& result, const juce::String& err) {
+                       optString (c, "text"), fromPath,
+                       [this, weak, id, tempFile] (bool ok, const var& result, const juce::String& err) {
+                           if (tempFile != juce::File())
+                               tempFile.deleteFile(); // left behind when the dialog was cancelled or the move failed
                            if (auto a = weak.lock(); a && *a)
                                ok ? reply (id, result.isVoid() ? var() : result) : replyError (id, err);
                        });
@@ -395,13 +421,20 @@ void Bridge::sendFrame()
     });
     lastFrameHadActivity = ! f.activity.empty();
 
-    // Per-module meters: Engine::moduleMeter() is always 0 in phase 1 (package C), so frame.meters stays empty.
+    // Per-module meters (compressor gain reduction; LFO meters are not ported yet)
+    if (telemetry.meters)
+    {
+        engine.moduleMeters (meterScratch);
+        for (const auto& [id, v] : meterScratch)
+            f.meters.emplace_back (juce::String (id), (double) v);
+    }
 
     engineHost.copyRecentSamples (analysisBuf.data(), (int) analysisBuf.size());
     analyser.analyse (analysisBuf.data(), engineHost.isRunning() ? engineHost.sampleRate() : 48000.0, f.master);
     const auto mv = engine.meters(); // pre-monitor, 2048-sample windows (package C)
-    f.master.rms = mv.masterRms;
-    f.master.peak = mv.masterPeak;
+    f.master.rms = engineHost.isRunning() ? engineHost.masterRms() : mv.masterRms; // host meter includes plugin audio
+    f.master.peak = engineHost.isRunning() ? engineHost.masterPeak() : mv.masterPeak;
+    f.master.reductionDb = (double) engine.masterReduction();
     f.droppedActivity = engine.droppedActivity();
 
     emitDroppable (codec::makeFrameEvent (f, telemetry), true);
@@ -455,9 +488,9 @@ codec::EngineStats Bridge::stats() const
     s.latencyMs = engineHost.latencyMs();
     s.loadMs = engineHost.callbackLoadMs();
     s.lateSteps = 0;
-    s.voices = 0;
+    s.voices = engine.activeVoices();
     s.step = tv.step;
-    s.reduction = 0;
+    s.reduction = (double) engine.masterReduction();
     s.horizonMs = kFixedHorizonMs;
     s.dspLoad = engineHost.isRunning() ? dm.getCpuUsage() : 0.0;
     s.xruns = engineHost.xruns();

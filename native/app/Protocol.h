@@ -26,6 +26,7 @@ constexpr const char* pluginUnload = "plugin.unload";
 constexpr const char* pluginOpenEditor = "plugin.openEditor";
 constexpr const char* pluginRoute = "plugin.route";
 constexpr const char* hostSaveFile = "host.saveFile";
+constexpr const char* hostReadExport = "host.readExport"; // {path} of a finished export -> base64 bytes (self-test)
 constexpr const char* hostOpenFile = "host.openFile";
 constexpr const char* hostAudioSettings = "host.audioSettings";
 constexpr const char* hostSelftestResult = "host.selftestResult";

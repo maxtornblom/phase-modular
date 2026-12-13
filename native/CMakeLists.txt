@@ -20,6 +20,7 @@ if(NOT _phase_core_dir_real STREQUAL _phase_core_dir_default)
     message(WARNING "PHASE_CORE_DIR=${PHASE_CORE_DIR} is not native/core: this build links another core "
                     "(e.g. the silent day-0 stub). Reconfigure with -DPHASE_CORE_DIR=${_phase_core_dir_default} for the real engine.")
 endif()
+enable_testing() # top level, so ctest from native/build/<preset> sees the core and hosting tests
 add_subdirectory("${PHASE_CORE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/core")
 
 if(PHASE_BUILD_APP OR PHASE_BUILD_PLUGINS)

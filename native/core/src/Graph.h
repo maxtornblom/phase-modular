@@ -6,13 +6,16 @@
 #include "modules/Bass.h"
 #include "modules/Bitcrusher.h"
 #include "modules/Clock.h"
+#include "modules/Compressor.h"
 #include "modules/Distortion.h"
 #include "modules/Drums.h"
 #include "modules/Filter.h"
 #include "ModRouting.h"
 #include "modules/Lead.h"
 #include "modules/Lfo.h"
+#include "modules/MasterBus.h"
 #include "modules/Pad.h"
+#include "modules/Reverb.h"
 #include "modules/Delay.h"
 #include "modules/Chorus.h"
 #include "modules/Flanger.h"
@@ -40,6 +43,8 @@ enum class NodeKind : uint8_t
     filter,  // lowpass / highpass
     distortion,
     bitcrusher,
+    compressor,
+    reverb,
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
 };
@@ -75,6 +80,10 @@ struct CompiledModule
     std::shared_ptr<DistortionState> distortion;
     std::unique_ptr<BitcrusherParams> bitcrusherParams;
     std::shared_ptr<BitcrusherState> bitcrusher;
+    std::unique_ptr<CompressorParams> compressorParams;
+    std::shared_ptr<CompressorState> compressor;
+    std::unique_ptr<ReverbParams> reverbParams;
+    std::shared_ptr<ReverbState> reverb;
     ModInputs mod;                 // mod cables into this module's mod inputs (ModRouting.h)
     TrackState* track = nullptr;   // song-gated state (drums / bass), owned by the shared_ptr above
     std::vector<int> clockTargets; // module indices (drums / bass) fed by this clock's out (cable order, duplicates kept)
@@ -92,6 +101,7 @@ struct CompiledGraph
 {
     double bpm = 128, swing = 0, groove = 0;
     double masterVolume = 0.8;
+    MasterParams master;
     Harmony harmony;
     bool songEnabled = false;
     int songTotal = 0;

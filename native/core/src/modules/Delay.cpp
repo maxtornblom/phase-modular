@@ -13,7 +13,7 @@ void DelayState::adopt(const DelayParams& p, double bpm, double now) noexcept
         ping = p.pingpong;
     }
     fxGlide(delayTime, p.delaySeconds(bpm), now, 0.05);
-    fxGlide(fb, p.feedback, now);
+    fxGlide(fb, std::min(p.feedback, DelayParams::kMaxFeedback), now); // NaN passes through as before
     fxGlide(toneF, p.tone, now);
     mixG.setMix(p.mix, now);
 }

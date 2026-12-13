@@ -198,6 +198,10 @@ struct Render
     double startTime = 0;
 };
 
+/** Module tests assert on the raw mix: the master chain (6 ms lookahead, filters, limiter) is off unless a test
+ *  turns it on (Engine::setMasterBypassForTests(false), see the master bus case in test_engine.cpp). */
+inline const bool kMasterBypassed = (Engine::setMasterBypassForTests(true), true);
+
 /** Live-engine render: prepare, seed, snapshot, play, then `seconds` of audio in `block`-frame calls. */
 template <class PerBlock>
 inline Render renderLive(const PatchSnapshot& s, double seconds, uint64_t seed, int block, PerBlock&& perBlock,

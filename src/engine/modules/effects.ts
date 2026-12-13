@@ -4,6 +4,10 @@ import type { ModuleType } from '../../core/types';
 import { glideTo, makeImpulse, shaperCurve, type ShapeMode } from '../synth/util';
 import { EngineModule, type EngineEnv } from './base';
 
+// The Q 1 dB tone lowpass peaks at |H| = 1.2533 for any cutoff, so delay feedback above 0.798 gives loop gain > 1
+// and the echoes grow. Capped for a worst-case loop gain of 0.953 (native: DelayParams::kMaxFeedback).
+export const DELAY_MAX_FEEDBACK = 0.76;
+
 const eqPower = (mix: number): [number, number] => [Math.cos((mix * Math.PI) / 2), Math.sin((mix * Math.PI) / 2)];
 
 /** Base for dry/wet effects: in → dry → out, in → (wet chain) → wet → out */
@@ -103,8 +107,9 @@ export class DelayModule extends WetDry {
     const ping = this.bool('pingpong');
     if (ping !== this.ping) this.wire(ping);
     this.onGlobal();
-    glideTo(this.fbL.gain, this.num('feedback'), this.ctx);
-    glideTo(this.fbR.gain, this.num('feedback'), this.ctx);
+    const fb = Math.min(this.num('feedback'), DELAY_MAX_FEEDBACK);
+    glideTo(this.fbL.gain, fb, this.ctx);
+    glideTo(this.fbR.gain, fb, this.ctx);
     glideTo(this.toneL.frequency, this.num('tone'), this.ctx);
     glideTo(this.toneR.frequency, this.num('tone'), this.ctx);
     this.setMix(this.num('mix'));

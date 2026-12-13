@@ -53,6 +53,9 @@ struct LaunchOptions
     juce::File runJs;
     phase::WebView::EmitMode emitMode = phase::WebView::EmitMode::fast;
     double quitAfter = 0;
+    bool ephemeral = false; // --ephemeral: the UI neither reads nor writes localStorage (self-test)
+    juce::String loadPlugin; // --load-plugin=<path>: scan + load a VST3 at startup
+    juce::String route;      // --route=<module id or type>: send that module's notes to the plugin
 
     static LaunchOptions parse (const juce::StringArray& args)
     {
@@ -85,6 +88,12 @@ struct LaunchOptions
                 o.webAudioUi = true;
             else if (a == "--no-audio")
                 o.noAudio = true;
+            else if (a == "--ephemeral")
+                o.ephemeral = true;
+            else if (a.startsWith ("--load-plugin="))
+                o.loadPlugin = value;
+            else if (a.startsWith ("--route="))
+                o.route = value;
             else if (a.startsWith ("--quit-after="))
                 o.quitAfter = value.getDoubleValue();
         }
@@ -168,7 +177,7 @@ public:
         if (launch.test != LaunchOptions::Test::none && ! launch.testOnUi)
             webView->loadPath (launch.test == LaunchOptions::Test::bench ? "__phase/bench.html" : "__phase/selftest.html");
         else
-            webView->loadUi();
+            webView->loadUi (launch.ephemeral ? "?ephemeral" : "");
 
         if (launch.test != LaunchOptions::Test::none)
         {
@@ -182,6 +191,19 @@ public:
                 }
             });
         }
+        if (launch.loadPlugin.isNotEmpty())
+        {
+            const auto found = pluginHost->scan (juce::StringArray (launch.loadPlugin));
+            juce::String error;
+            if (found.isEmpty())
+                logLine ("plugin: nothing found at " + launch.loadPlugin);
+            else if (! pluginHost->load (found[0].createIdentifierString(), error))
+                logLine ("plugin: load failed: " + error);
+            else
+                logLine ("plugin: loaded " + found[0].name);
+        }
+        if (launch.route.isNotEmpty())
+            resolveRoute (40);
         if (launch.quitAfter > 0)
             juce::Timer::callAfterDelay ((int) (launch.quitAfter * 1000), [] { quit(); });
     }
@@ -199,6 +221,23 @@ public:
     void systemRequestedQuit() override { quit(); }
 
 private:
+    /** --route: the UI sets the patch some time after startup; retry until a module id (exact, or "<type>-...") matches. */
+    void resolveRoute (int attemptsLeft)
+    {
+        std::string id;
+        for (uint32_t h = 2; engine->handleToId (h, id); ++h)
+            if (id == launch.route.toStdString() || juce::String (id).startsWith (launch.route + "-"))
+            {
+                engineHost->setRoutedHandle (h);
+                logLine ("plugin: routing notes from " + juce::String (id));
+                return;
+            }
+        if (attemptsLeft > 0)
+            juce::Timer::callAfterDelay (500, [this, attemptsLeft] { resolveRoute (attemptsLeft - 1); });
+        else
+            logLine ("plugin: --route=" + launch.route + " matched no module");
+    }
+
     void pageLoaded (const juce::String& url)
     {
         if (launch.runJs != juce::File() && ! url.startsWith ("about:") && ! ranJs)
@@ -238,10 +277,19 @@ private:
         if (testDone)
             return;
         testDone = true;
-        const bool pass = (bool) r.getProperty ("pass", false);
+        // Bridge selftest reports {pass, results[{pass}]}; the app's own selftest (src/selftest.ts) {results[{ok}]}.
+        auto passed = [] (const juce::var& v) { return (bool) v.getProperty ("pass", v.getProperty ("ok", false)); };
+        bool pass = passed (r);
+        if (! r.hasProperty ("pass"))
+        {
+            pass = r.getProperty ("results", juce::var()).getArray() != nullptr;
+            if (pass)
+                for (const auto& c : *r.getProperty ("results", juce::var()).getArray())
+                    pass = pass && passed (c);
+        }
         if (auto* results = r.getProperty ("results", juce::var()).getArray())
             for (const auto& c : *results)
-                logLine (juce::String ((bool) c.getProperty ("pass", false) ? "PASS " : "FAIL ") + c.getProperty ("name", "").toString()
+                logLine (juce::String (passed (c) ? "PASS " : "FAIL ") + c.getProperty ("name", "").toString()
                          + (c.getProperty ("detail", "").toString().isNotEmpty() ? "  :: " + c.getProperty ("detail", "").toString() : juce::String()));
 
         auto summary = r.clone();

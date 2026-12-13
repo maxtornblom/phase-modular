@@ -45,19 +45,8 @@ TEST_CASE("Engine: no clock cable / clock stopped / no output cable -> silence")
     CHECK(allZero(r.left));
 }
 
-TEST_CASE("Engine: unsupported effect in the path is a bypass; unsupported source is silent")
+TEST_CASE("Engine: a bass fed only by drum-pattern clock ticks stays silent")
 {
-    PatchSnapshot s = basicPatch(fourOnFloor());
-    ModuleSnapshot fx;
-    fx.id = "rev";
-    fx.type = ModuleType::reverb;
-    s.modules.push_back(fx);
-    s.cables = { cable("c1", "clk", "out", "drm", "clk"), cable("c2", "drm", "out", "rev", "in"),
-                 cable("c3", "rev", "out", "out", "in") };
-    const Render via = renderLive(s, 2.0, 4);
-    const Render direct = renderLive(basicPatch(fourOnFloor()), 2.0, 4);
-    CHECK(via.left == direct.left);
-
     PatchSnapshot b = basicPatch(fourOnFloor());
     ModuleSnapshot bass;
     bass.id = "bass";
@@ -65,6 +54,97 @@ TEST_CASE("Engine: unsupported effect in the path is a bypass; unsupported sourc
     b.modules.push_back(bass);
     b.cables = { cable("c1", "clk", "out", "bass", "clk"), cable("c2", "bass", "out", "out", "in") };
     CHECK(allZero(renderLive(b, 1.0).left));
+}
+
+TEST_CASE("Engine: compressor in the path compresses and reports its gain reduction through moduleMeters()")
+{
+    PatchSnapshot s = basicPatch(fourOnFloor());
+    ModuleSnapshot fx;
+    fx.id = "cmp";
+    fx.type = ModuleType::compressor;
+    fx.params = { { "threshold", -40.0 }, { "ratio", 20.0 }, { "makeup", 0.0 } };
+    s.modules.push_back(fx);
+    s.cables = { cable("c1", "clk", "out", "drm", "clk"), cable("c2", "drm", "out", "cmp", "in"),
+                 cable("c3", "cmp", "out", "out", "in") };
+    std::vector<std::pair<std::string, float>> meters;
+    float deepest = 0;
+    const Render via = renderLive(s, 2.0, 4, 256, [&](Engine& e, int64_t) {
+        e.moduleMeters(meters);
+        REQUIRE(meters.size() == 1);
+        CHECK(meters[0].first == "cmp");
+        deepest = std::min(deepest, meters[0].second);
+    });
+    const Render direct = renderLive(basicPatch(fourOnFloor()), 2.0, 4);
+    const double inLevel = rms(direct.left, 0, direct.left.size()), outLevel = rms(via.left, 0, via.left.size());
+    MESSAGE("compressed rms " << outLevel << " vs " << inLevel << ", deepest reduction " << deepest << " dB");
+    CHECK(outLevel < 0.7 * inLevel);
+    CHECK(outLevel > 0.05 * inLevel);
+    CHECK(deepest < -10);
+}
+
+TEST_CASE("Engine: reverb in the path adds a decaying tail, and a size change swaps the impulse after the debounce")
+{
+    auto patch = [](double size, double mix) {
+        PatchSnapshot s = basicPatch(fourOnFloor());
+        ModuleSnapshot fx;
+        fx.id = "rev";
+        fx.type = ModuleType::reverb;
+        fx.params = { { "size", size }, { "mix", mix }, { "predelay", 0.0 } };
+        s.modules.push_back(fx);
+        s.cables = { cable("c1", "clk", "out", "drm", "clk"), cable("c2", "drm", "out", "rev", "in"),
+                     cable("c3", "rev", "out", "out", "in") };
+        return s;
+    };
+    const Render dry = renderLive(patch(2.0, 0.0), 2.0, 4);
+    const Render wet = renderLive(patch(2.0, 0.6), 2.0, 4);
+    writeWav16(outPath("reverb_drums.wav"), wet.left, wet.right, 48000);
+    for (float v : wet.left) REQUIRE(std::isfinite(v));
+    const double dl = rms(dry.left, 0, dry.left.size()), wl = rms(wet.left, 0, wet.left.size());
+    MESSAGE("dry rms " << dl << ", wet rms " << wl);
+    CHECK(wl > 0.05 * dl);
+    CHECK(wl != doctest::Approx(dl).epsilon(0.02));
+    // size change mid-render (compiled again while playing) stays finite and keeps sounding
+    const Render sw = renderLive(patch(2.0, 0.6), 2.0, 4, 256, [&](Engine& e, int64_t frame) {
+        if (frame == 48000) e.setSnapshot(patch(0.6, 0.6));
+    });
+    for (float v : sw.left) REQUIRE(std::isfinite(v));
+    CHECK(rms(sw.left, 72000, sw.left.size()) > 0.01);
+}
+
+TEST_CASE("Engine: master bus - highcut/lowcut shape the mix, glue + limiter report reduction, output stays finite")
+{
+    struct MasterOn
+    {
+        MasterOn() { Engine::setMasterBypassForTests(false); }
+        ~MasterOn() { Engine::setMasterBypassForTests(true); }
+    } masterOn;
+    auto render = [](double lowcut, double highcut, double drive, double glue, float* reduction) {
+        PatchSnapshot s = basicPatch(fourOnFloor());
+        s.master.lowcut = lowcut;
+        s.master.highcut = highcut;
+        s.master.drive = drive;
+        s.master.glue = glue;
+        s.master.volume = 1.0;
+        float deepest = 0;
+        const Render r = renderLive(s, 2.0, 4, 256, [&](Engine& e, int64_t) { deepest = std::min(deepest, e.masterReduction()); });
+        if (reduction) *reduction = deepest;
+        for (float v : r.left) REQUIRE(std::isfinite(v));
+        return r;
+    };
+    float redOpen = 0, redGlued = 0;
+    const Render open = render(20, 20000, 0.0, 0.0, &redOpen);
+    const Render glued = render(20, 20000, 0.0, 1.0, &redGlued);
+    const Render dull = render(20, 300, 0.0, 0.0, nullptr);
+    const Render thin = render(2000, 20000, 0.0, 0.0, nullptr);
+    const Render driven = render(20, 20000, 1.0, 0.4, nullptr);
+    writeWav16(outPath("master_glue.wav"), glued.left, glued.right, 48000);
+    const double ro = rms(open.left, 0, open.left.size());
+    MESSAGE("open rms " << ro << " glued " << rms(glued.left, 0, glued.left.size()) << " reduction " << redOpen << " / " << redGlued);
+    CHECK(ro > 0.02);
+    CHECK(rms(glued.left, 0, glued.left.size()) < ro);
+    CHECK(rms(dull.left, 0, dull.left.size()) < ro);
+    CHECK(rms(thin.left, 0, thin.left.size()) < ro);
+    CHECK(rms(driven.left, 0, driven.left.size()) > 0.01);
 }
 
 TEST_CASE("Engine: song mode mutes a part (silent after the 12 ms gate lead) and emits __song")

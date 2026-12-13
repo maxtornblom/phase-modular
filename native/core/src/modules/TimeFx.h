@@ -22,10 +22,10 @@ struct WetDryGains
 {
     dsp::AutomatedParam dry { 1 }, wet { 1 }; // GainNode defaults
 
-    void setMix(double mix, double now) noexcept
+    void setMix(double mix, double now, double wetBoost = 1) noexcept
     {
         fxGlide(dry, std::cos(mix * std::numbers::pi / 2), now);
-        fxGlide(wet, std::sin(mix * std::numbers::pi / 2), now);
+        fxGlide(wet, std::sin(mix * std::numbers::pi / 2) * wetBoost, now);
     }
 };
 } // namespace phase

@@ -5,7 +5,8 @@
 // normal: fbL -> dl, fbR -> dr; ping-pong: fbL -> dr, fbR -> dl; [toneL, toneR] -> merger -> wet -> out.
 //  - delayTime = min(3.9, 60 / bpm * Number(time)) glided (tc 0.05) on every apply and on BPM change;
 //    DelayNode(4) a-rate: clamped to [0, 4] s, linear interpolation. Starts from the default 0.
-//  - feedback (both fb gains, default 1) and tone (lowpass frequency, default 350 Hz, Q 1 dB) glide 15 ms;
+//  - feedback (both fb gains, default 1; capped at kMaxFeedback) and tone (lowpass frequency, default 350 Hz,
+//    Q 1 dB) glide 15 ms;
 //    mix: equal-power dry/wet (15 ms). Ping-pong re-wires only when the flag changes (lines keep ringing).
 //
 // Feedback cycles as Chromium (Electron) renders them: a node marks itself processed *before* pulling its
@@ -32,6 +33,10 @@ namespace phase
 {
 struct DelayParams
 {
+    // The Q 1 dB tone lowpass peaks at |H| = 1.2533 for any cutoff, so feedback above 0.798 gives loop gain > 1
+    // and the echoes grow. Capped (same as the TS DelayModule) for a worst-case loop gain of 0.953.
+    static constexpr double kMaxFeedback = 0.76;
+
     double time = 0.75; // Number(time) in quarter notes (NaN for a bogus string)
     double feedback = 0.45, tone = 3500, mix = 0.3;
     bool pingpong = true;

@@ -260,7 +260,7 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     CHECK(lfoPulses > 100);
 }
 
-TEST_CASE("process() performs zero heap allocations/frees with lowpass / highpass / distortion / bitcrusher (knob edits, LFO -> cut)")
+TEST_CASE("process() performs zero heap allocations/frees with lowpass / highpass / distortion / bitcrusher / compressor (knob edits, LFO -> cut)")
 {
     PatchSnapshot s = basicPatch(fourOnFloor(), 0.8, 0.4, 1.0);
     s.modules.push_back(bassModule(notePattern({ 0, 3, -2, 7, 0, 5, 2, 9 }), "bas"));
@@ -273,6 +273,7 @@ TEST_CASE("process() performs zero heap allocations/frees with lowpass / highpas
     };
     const size_t lp = fx(ModuleType::lowpass, "lpf"), hp = fx(ModuleType::highpass, "hpf");
     const size_t ds = fx(ModuleType::distortion, "dst"), bc = fx(ModuleType::bitcrusher, "bit");
+    const size_t cp = fx(ModuleType::compressor, "cmp");
     ModuleSnapshot lfo;
     lfo.id = "lfo";
     lfo.type = ModuleType::lfo;
@@ -281,7 +282,8 @@ TEST_CASE("process() performs zero heap allocations/frees with lowpass / highpas
     s.cables = { cable("c1", "clk", "out", "drm", "clk"), cable("c2", "clk", "out", "bas", "clk"),
                  cable("a1", "drm", "out", "dst", "in"), cable("a2", "bas", "out", "dst", "in"),
                  cable("a3", "dst", "out", "lpf", "in"), cable("a4", "lpf", "out", "hpf", "in"),
-                 cable("a5", "hpf", "out", "bit", "in"), cable("a6", "bit", "out", "out", "in"),
+                 cable("a5", "hpf", "out", "bit", "in"), cable("a6", "bit", "out", "cmp", "in"),
+                 cable("a7", "cmp", "out", "out", "in"),
                  cable("m1", "lfo", "out", "lpf", "cut"), cable("m2", "lfo", "out", "hpf", "cut") };
     Engine e;
     e.prepare(48000, 480);
@@ -311,6 +313,11 @@ TEST_CASE("process() performs zero heap allocations/frees with lowpass / highpas
             setParam(s.modules[bc], "bits", 1.0 + (i % 16));
             setParam(s.modules[bc], "rate", 1.0 + (i % 40));
             setParam(s.modules[bc], "mix", (i % 4) * 0.33);
+            setParam(s.modules[cp], "threshold", -50.0 + (i % 6) * 8);
+            setParam(s.modules[cp], "ratio", 1.0 + (i % 5) * 4);
+            setParam(s.modules[cp], "attack", 0.001 + (i % 3) * 0.05);
+            setParam(s.modules[cp], "release", 0.02 + (i % 4) * 0.2);
+            setParam(s.modules[cp], "makeup", (i % 7) * 3.0);
             e.setSnapshot(s);
         }
         if (i == 700) e.stop();
