@@ -118,6 +118,7 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::bass: return NodeKind::bass;
         case ModuleType::lead: return NodeKind::lead;
         case ModuleType::pad: return NodeKind::pad;
+        case ModuleType::lfo: return NodeKind::lfo;
         case ModuleType::reverb:
         case ModuleType::delay:
         case ModuleType::distortion:
@@ -157,6 +158,7 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<LeadState> lead;
         std::shared_ptr<PadState> pad;
         std::shared_ptr<SequencerState> seq;
+        std::shared_ptr<LfoState> lfo;
         StepPattern lastNotes;
         bool hasPattern = false;
         DrumPattern lastPattern;
@@ -308,6 +310,7 @@ struct Engine::Impl final : ModuleHost
                     lv.pad->setSpaceIR(padSpaceIR(sr));
                 }
                 if (ms.type == ModuleType::sequencer) lv.seq = std::make_shared<SequencerState>(cm.handle);
+                if (ms.type == ModuleType::lfo) lv.lfo = std::make_shared<LfoState>(cm.handle);
             }
             if (cm.kind == NodeKind::clock)
             {
@@ -485,6 +488,16 @@ struct Engine::Impl final : ModuleHost
                 cm.seqParams = std::move(p);
                 cm.seq = lv.seq;
             }
+            else if (cm.kind == NodeKind::lfo)
+            {
+                auto p = std::make_unique<LfoParams>();
+                p->shape = LfoParams::shapeOf(str(ms, "shape", "sine").c_str());
+                const ParamValue* rate = findParam(ms, "rate");
+                p->rate = rate ? toNumber(*rate) : 4.0; // Number(rate): NaN for a bogus string
+                p->depth = num(ms, "depth", 0.4);
+                cm.lfoParams = std::move(p);
+                cm.lfo = lv.lfo;
+            }
             g->modules.push_back(std::move(cm));
         }
         // forget modules that left the patch (their state lives on in graphs that still reference it)
@@ -522,7 +535,8 @@ struct Engine::Impl final : ModuleHost
                 auto& in = b.audioInputs;
                 if (std::find(in.begin(), in.end(), ia->second) == in.end()) in.push_back(ia->second);
             }
-            // mod cables: no native module produces or consumes them yet
+            else if (st == SignalType::mod)
+                addModCable(b, ia->second, c.to.port);
         }
 
         // audio order (Kahn); nodes on cycles are left out and stay silent
@@ -541,13 +555,17 @@ struct Engine::Impl final : ModuleHost
         for (size_t q = 0; q < queue.size(); ++q)
         {
             const int i = queue[q];
-            if (g->modules[(size_t) i].kind != NodeKind::clock) g->audioOrder.push_back(i);
+            if (g->modules[(size_t) i].kind != NodeKind::clock && g->modules[(size_t) i].kind != NodeKind::lfo)
+                g->audioOrder.push_back(i);
             for (int o : outs[(size_t) i])
                 if (--indeg[(size_t) o] == 0) queue.push_back(o);
         }
 
         for (size_t i = 0; i < n; ++i)
+        {
             if (g->modules[i].track) g->tracks.push_back((int) i);
+            if (g->modules[i].lfo) g->lfos.push_back((int) i);
+        }
 
         g->buffers.assign(n * kChunk, 0.0f);
         for (size_t i = 0; i < n; ++i) g->modules[i].buf = g->buffers.data() + i * kChunk;
@@ -588,6 +606,7 @@ struct Engine::Impl final : ModuleHost
         if (transport.playing && !(old && old->songActive()) && g->songActive())
             songOrigin = (transport.globalStep + 15) / 16;
         const double now = timeOf(frame);
+        modAdopt(*g, now, engineSeed);
         for (CompiledModule& m : g->modules)
         {
             if (m.seq)
@@ -652,6 +671,7 @@ struct Engine::Impl final : ModuleHost
                 st.gate.setTargetAtTime(st.gateTarget, now, 0.01);
                 if (PadState* pad = current->modules[(size_t) ti].pad.get()) pad->onStart();
             }
+        modStart(*current, now + kPlayLead); // LfoModule.onStart: phase 0 on the downbeat
         transport.start(now + kPlayLead);
     }
 
@@ -687,7 +707,10 @@ struct Engine::Impl final : ModuleHost
                 case Control::seed:
                     engineSeed = c.seedValue;
                     if (current)
+                    {
                         for (CompiledModule& m : current->modules) seedTrack(m);
+                        modReseed(*current, engineSeed);
+                    }
                     break;
             }
         }
@@ -751,6 +774,7 @@ struct Engine::Impl final : ModuleHost
                 },
                 [&](double at, double v) { activity(m.handle, at, (float) v); });
         }
+        modStep(G, tick, *this);
     }
 
     void flushNotes(int64_t chunkEnd, int64_t callStart, NoteBlock& notes) noexcept
@@ -795,15 +819,19 @@ struct Engine::Impl final : ModuleHost
         if (current)
         {
             CompiledGraph& G = *current;
+            modRenderSources(G, n, grid, frame);
+            float cut[kChunk], pitch[kChunk];
             for (int idx : G.audioOrder)
             {
                 CompiledModule& m = G.modules[(size_t) idx];
                 switch (m.kind)
                 {
                     case NodeKind::drums: m.drums->render(*m.drumsParams, m.buf, n, grid, frame); break;
-                    case NodeKind::bass: m.bass->render(*m.bassParams, m.buf, n, grid, frame); break;
-                    case NodeKind::lead: m.lead->render(*m.leadParams, m.buf, n, grid, frame); break;
-                    case NodeKind::pad: m.pad->render(*m.padParams, m.buf, n, grid, frame); break;
+                    case NodeKind::bass: m.bass->render(*m.bassParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n)); break;
+                    case NodeKind::lead: m.lead->render(*m.leadParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n),
+                                                       modSum(G, m, ModPort::pitch, pitch, n));
+                        break;
+                    case NodeKind::pad: m.pad->render(*m.padParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n)); break;
                     case NodeKind::bypass:
                     case NodeKind::output:
                         std::memset(m.buf, 0, sizeof(float) * (size_t) n);

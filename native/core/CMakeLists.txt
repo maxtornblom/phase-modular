@@ -32,6 +32,8 @@ add_library(phase_core STATIC
   src/modules/Pad.cpp
   src/modules/Sequencer.cpp
   src/NoteRouting.cpp
+  src/modules/Lfo.cpp
+  src/ModRouting.cpp
 )
 add_library(phase::core ALIAS phase_core)
 target_include_directories(phase_core PUBLIC include PRIVATE src)
@@ -77,7 +79,8 @@ if(PHASE_CORE_TESTS)
     tests/test_theory_bass.cpp
     tests/test_lead.cpp
     tests/test_pad.cpp
-    tests/test_sequencer.cpp)
+    tests/test_sequencer.cpp
+    tests/test_lfo.cpp)
   target_link_libraries(phase_core_tests PRIVATE phase_core phase_doctest)
   target_include_directories(phase_core_tests PRIVATE src tests)
   target_compile_definitions(phase_core_tests PRIVATE PHASE_TEST_OUTPUT_DIR="${PHASE_TEST_OUTPUT_DIR}")

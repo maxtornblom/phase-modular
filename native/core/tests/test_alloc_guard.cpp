@@ -146,6 +146,18 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         s.cables.push_back(cable("n7", "b2", "out", "out", "in"));
     }
     int seqNotes = 0, routedNotes = 0;
+    const size_t lfoIdx = s.modules.size(); // LFO into every mod input (shape / rate / depth edits below)
+    {
+        ModuleSnapshot lfo;
+        lfo.id = "lfo";
+        lfo.type = ModuleType::lfo;
+        lfo.params = { { "shape", std::string("random") }, { "rate", std::string("0.5") }, { "depth", 0.6 } };
+        s.modules.push_back(lfo);
+        s.cables.push_back(cable("m1", "lfo", "out", "bas", "cut"));
+        s.cables.push_back(cable("m2", "lfo", "out", "led", "cut"));
+        s.cables.push_back(cable("m3", "lfo", "out", "led", "pitch"));
+        s.cables.push_back(cable("m4", "lfo", "out", "pad", "cut"));
+    }
     Engine e;
     e.prepare(48000, 480);
     e.seed(3);
@@ -157,7 +169,7 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     NoteBlock notes { nb.data(), (int) nb.size(), 0 };
     long total = 0, totalFrees = 0;
     int noteCount = 0, bassNotes = 0, leadNotes = 0;
-    int padChords = 0;
+    int padChords = 0, lfoPulses = 0;
     for (int i = 0; i < 3000; ++i)
     {
         if (i % 97 == 0) // pad knob edits, applied by the setSnapshot below
@@ -182,6 +194,10 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
             setParam(s.modules[leadIdx], "modDest", std::string((i / 97) % 2 ? "pitch" : "cutoff"));
             setParam(s.modules[leadIdx], "fmAmt", (i / 97) % 3 ? 0.5 : 0.0);
             setParam(s.modules[leadIdx], "cutoff", 800.0 + (i % 5) * 900);
+            static const char* const shapes[] = { "random", "sine", "square", "sawtooth", "triangle" };
+            setParam(s.modules[lfoIdx], "shape", std::string(shapes[(i / 97) % 5]));
+            setParam(s.modules[lfoIdx], "rate", std::string((i / 97) % 2 ? "0.25" : "1"));
+            setParam(s.modules[lfoIdx], "depth", (i % 3) * 0.4);
             s.bpm = 120 + (i % 4) * 5;
             e.setSnapshot(s);
         }
@@ -204,7 +220,11 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
             else if (id == "seq" || id == "sqd") ++seqNotes;
             else if (id == "l2" || id == "b2") ++routedNotes;
         }
-        e.drainActivity([&](const ActivityOut& a) { padChords += e.handleToId(a.moduleHandle, id) && id == "pad" ? 1 : 0; });
+        e.drainActivity([&](const ActivityOut& a) {
+            const bool known = e.handleToId(a.moduleHandle, id);
+            padChords += known && id == "pad" ? 1 : 0;
+            lfoPulses += known && id == "lfo" ? 1 : 0;
+        });
         e.collectGarbage();
     }
     CHECK(total == 0);
@@ -215,4 +235,5 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
     CHECK(padChords > 20);
     CHECK(seqNotes > 100);
     CHECK(routedNotes > 7 * 50); // each melodic sequencer note fans out through the lead <-> bass loop
+    CHECK(lfoPulses > 100);
 }

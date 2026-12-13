@@ -88,7 +88,9 @@ public:
     /** BassModule.play (times in engine seconds). */
     void play(const BassParams& p, double time, double midi, double vel, double dur, bool slide, bool accent,
               double now) noexcept;
-    void render(const BassParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** cutCents: summed `cut` modulation (filter detune, cents per sample) or nullptr (ModRouting.h). */
+    void render(const BassParams& p, float* out, int count, const TimeGrid& grid, int64_t f0,
+                const float* cutCents = nullptr) noexcept;
     /** EngineModule.onStop + BassModule.onStop. */
     void stopVoices(double now) noexcept;
     int activeVoices() const noexcept { return pool.activeCount(); }
@@ -114,7 +116,7 @@ private:
     dsp::AutomatedParam ffreq { 350 }; // BiquadFilterNode.frequency default
     dsp::AutomatedParam fq { 1 };      // BiquadFilterNode.Q default
     dsp::Biquad filter;
-    float lastF = -1, lastQ = -1;
+    float lastF = -1, lastQ = -1, lastDet = 0;
     dsp::Oversampler2x shaper;
     double postGain = 1; // GainNode default 1, glides to level * (1 - drive * 0.45)
     float voiceBuf[kChunk] {};

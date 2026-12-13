@@ -83,7 +83,10 @@ public:
     /** EngineModule.apply for a newly adopted graph (`now` = engine time at adoption). */
     void adopt(const LeadParams& p, double now) noexcept;
     void onClock(const LeadParams& p, const Harmony& h, const Tick& tick, double groove, ModuleHost& host) noexcept;
-    void render(const LeadParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** cutCents / pitchCents: summed `cut` (filter detune) / `pitch` (pitchBus) modulation in cents per
+     *  sample, or nullptr (ModRouting.h). */
+    void render(const LeadParams& p, float* out, int count, const TimeGrid& grid, int64_t f0,
+                const float* cutCents = nullptr, const float* pitchCents = nullptr) noexcept;
     /** EngineModule.onStop + LeadModule.onStop. */
     void stopVoices(double now) noexcept;
     int activeVoices() const noexcept { return pool.activeCount(); }
