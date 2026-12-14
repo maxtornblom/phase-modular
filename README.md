@@ -80,7 +80,7 @@ npm run dev          # builds the native app (first run fetches JUCE) and opens 
 | `npm run dist` | Release build archived to `native/build/release/packages/phase-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows) |
 | `npm run dev:web` / `build:ui` | Web UI only (Vite dev server / type-check + build) |
 
-CI (`.github/workflows/ci.yml`) runs the unit tests, builds and tests the native app on Linux, uploads the package, and attaches it to a GitHub release when a `v*` tag is pushed. A Windows build runs there too, as an experimental job.
+CI (`.github/workflows/ci.yml`) runs the unit tests, builds and tests the native app on Linux, uploads the package, and attaches it to a GitHub release when a `v*` tag is pushed. The Windows build is not in CI for now (it compiled once in CI and the CMake/WebView2 changes are kept, but the app is untested on Windows).
 
 ## Native engine
 
