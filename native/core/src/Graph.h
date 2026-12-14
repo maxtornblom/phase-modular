@@ -95,6 +95,8 @@ struct CompiledSongPart
 {
     int bars = 0;
     std::vector<uint32_t> muted; // module handles
+    int scene = 0;
+    std::vector<std::pair<int, int>> ramp; // (step in part, scene), ascending
 };
 
 struct CompiledGraph
@@ -106,6 +108,10 @@ struct CompiledGraph
     bool songEnabled = false;
     int songTotal = 0;
     std::vector<CompiledSongPart> parts;
+    // Scene graphs share this graph's modules' persistent state; only track-module params differ. The root graph
+    // (scene 0) owns them; every graph in the set carries the same table (index = scene).
+    std::vector<std::unique_ptr<CompiledGraph>> scenes;
+    std::vector<CompiledGraph*> sceneTable;
     std::vector<CompiledModule> modules; // snapshot order (= onStep order)
     std::vector<int> audioOrder;         // topological order of audio-producing nodes (cycles excluded)
     std::vector<int> tracks;             // song-gated modules (drums, bass): CompiledModule::track is set
@@ -129,6 +135,26 @@ struct CompiledGraph
             start += p.bars;
         }
         return nullptr;
+    }
+    /** Scene the song is in at global 16th step `step` (0 when there is no song or no scenes). */
+    int sceneAtStep(int64_t step, int64_t origin) const noexcept
+    {
+        if (!songActive() || sceneTable.size() < 2) return 0;
+        const int64_t total = (int64_t) songTotal * 16;
+        const int64_t ss = (((step - origin * 16) % total) + total) % total;
+        int64_t start = 0;
+        for (const auto& p : parts)
+        {
+            if (ss < start + (int64_t) p.bars * 16)
+            {
+                int scene = p.scene;
+                for (const auto& [at, sc] : p.ramp)
+                    if (ss - start >= at) scene = sc;
+                return scene < (int) sceneTable.size() ? scene : 0;
+            }
+            start += (int64_t) p.bars * 16;
+        }
+        return 0;
     }
     static bool isMuted(const CompiledSongPart* p, uint32_t handle) noexcept
     {

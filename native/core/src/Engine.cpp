@@ -189,10 +189,30 @@ struct Engine::Impl final : ModuleHost
         std::string reverbKey;                                         // IR key of reverbConvs.back()
         double reverbSize = 0, reverbRate = 0;                         // ... and its (clamped) size / sample rate
         int curveMode = 0; // distortion curve cache key (with curveDrive)
-        StepPattern lastNotes;
-        bool hasPattern = false;
-        DrumPattern lastPattern;
+        // Pattern revisions are content-based: the same pattern always gets the same revision, so compiling scene
+        // graphs (or switching back to an earlier pattern) never makes a module restart its runtime pattern.
+        struct SeenNotes { bool has; StepPattern pat; uint32_t rev; };
+        struct SeenDrums { bool has; DrumPattern pat; uint32_t rev; };
+        std::vector<SeenNotes> seenNotes;
+        std::vector<SeenDrums> seenDrums;
         uint32_t patternRev = 0;
+        static constexpr size_t kSeenMax = 32;
+        uint32_t noteRev(bool has, const StepPattern& pat)
+        {
+            for (const SeenNotes& e : seenNotes)
+                if (e.has == has && (!has || e.pat == pat)) return e.rev;
+            if (seenNotes.size() >= kSeenMax) seenNotes.erase(seenNotes.begin());
+            seenNotes.push_back({ has, pat, ++patternRev });
+            return patternRev;
+        }
+        uint32_t drumRev(bool has, const DrumPattern& pat)
+        {
+            for (const SeenDrums& e : seenDrums)
+                if (e.has == has && (!has || samePattern(e.pat, pat))) return e.rev;
+            if (seenDrums.size() >= kSeenMax) seenDrums.erase(seenDrums.begin());
+            seenDrums.push_back({ has, pat, ++patternRev });
+            return patternRev;
+        }
         double curveDrive = std::nan("");
         std::shared_ptr<const std::vector<float>> curve;
     };
@@ -261,7 +281,10 @@ struct Engine::Impl final : ModuleHost
     std::atomic<float> mRms { 0 }, mPeak { 0 };
 
     // ---------------- audio thread ----------------
-    CompiledGraph* current = nullptr;
+    CompiledGraph* current = nullptr;     // the scene graph being played (the root or one of its scenes)
+    CompiledGraph* currentRoot = nullptr; // owner of `current`'s whole scene set
+    int curScene = 0;
+    int64_t lastStep = -1; // last global 16th step handed to stepAt()
     Transport transport;
     int64_t lastBar = -1;
     int64_t songOrigin = 0;
@@ -291,7 +314,7 @@ struct Engine::Impl final : ModuleHost
 
     ~Impl()
     {
-        delete current;
+        delete currentRoot;
         delete pending.exchange(nullptr);
         CompiledGraph* g = nullptr;
         while (retire.pop(g)) delete g;
@@ -426,14 +449,7 @@ struct Engine::Impl final : ModuleHost
                     p->pattern = *dp;
                     p->pattern.length = std::min(dp->length, kMaxSteps);
                 }
-                const bool changed = p->hasPattern != lv.hasPattern || (p->hasPattern && !samePattern(p->pattern, lv.lastPattern));
-                if (changed || lv.patternRev == 0)
-                {
-                    ++lv.patternRev;
-                    lv.hasPattern = p->hasPattern;
-                    lv.lastPattern = p->pattern;
-                }
-                p->patternRev = lv.patternRev;
+                p->patternRev = lv.drumRev(p->hasPattern, p->pattern);
                 if (!(p->kickDrive == lv.curveDrive) || !lv.curve)
                 {
                     lv.curveDrive = p->kickDrive;
@@ -463,13 +479,7 @@ struct Engine::Impl final : ModuleHost
                 const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
                 if (np && np->length > 0) p->pattern = StepPattern::from(*np);
                 const bool has = p->pattern.length > 0;
-                if (has != lv.hasPattern || !(p->pattern == lv.lastNotes) || lv.patternRev == 0)
-                {
-                    ++lv.patternRev;
-                    lv.hasPattern = has;
-                    lv.lastNotes = p->pattern;
-                }
-                p->patternRev = lv.patternRev;
+                p->patternRev = lv.noteRev(has, p->pattern);
                 if (!(p->drive == lv.curveDrive) || !lv.curve)
                 {
                     lv.curveDrive = p->drive;
@@ -515,13 +525,7 @@ struct Engine::Impl final : ModuleHost
                 const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
                 if (np && np->length > 0) p->pattern = StepPattern::from(*np);
                 const bool has = p->pattern.length > 0;
-                if (has != lv.hasPattern || !(p->pattern == lv.lastNotes) || lv.patternRev == 0)
-                {
-                    ++lv.patternRev;
-                    lv.hasPattern = has;
-                    lv.lastNotes = p->pattern;
-                }
-                p->patternRev = lv.patternRev;
+                p->patternRev = lv.noteRev(has, p->pattern);
                 cm.leadParams = std::move(p);
                 cm.lead = lv.lead;
                 cm.track = cm.lead.get();
@@ -562,13 +566,7 @@ struct Engine::Impl final : ModuleHost
                 const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
                 if (np && np->length > 0) p->pattern = StepPattern::from(*np);
                 const bool has = p->pattern.length > 0;
-                if (has != lv.hasPattern || !(p->pattern == lv.lastNotes) || lv.patternRev == 0)
-                {
-                    ++lv.patternRev;
-                    lv.hasPattern = has;
-                    lv.lastNotes = p->pattern;
-                }
-                p->patternRev = lv.patternRev;
+                p->patternRev = lv.noteRev(has, p->pattern);
                 cm.seqParams = std::move(p);
                 cm.seq = lv.seq;
             }
@@ -741,6 +739,8 @@ struct Engine::Impl final : ModuleHost
         {
             CompiledSongPart cp;
             cp.bars = std::max(0, sp.bars);
+            cp.scene = std::max(0, sp.scene);
+            for (const SceneRamp& r : sp.ramp) cp.ramp.emplace_back(std::max(0, r.step), std::max(0, r.scene));
             for (const std::string& id : sp.muted)
             {
                 auto it = idToHandle.find(id);
@@ -750,6 +750,28 @@ struct Engine::Impl final : ModuleHost
             g->parts.push_back(std::move(cp));
         }
         return g.release();
+    }
+
+    /** Compile the patch (scene 0) and every scene it lists; the root owns the whole set. */
+    CompiledGraph* compileSet(const PatchSnapshot& s)
+    {
+        std::unique_ptr<CompiledGraph> root(compile(s));
+        if (s.scenes.empty()) return root.release();
+        constexpr size_t kMaxScenes = 512;
+        PatchSnapshot variant = s;
+        variant.scenes.clear();
+        for (size_t i = 0; i < s.scenes.size() && i < kMaxScenes; ++i)
+        {
+            variant.modules = s.modules;
+            for (const ModuleSnapshot& over : s.scenes[i].modules)
+                for (ModuleSnapshot& m : variant.modules)
+                    if (m.id == over.id && m.type == over.type) m = over;
+            root->scenes.emplace_back(compile(variant));
+        }
+        root->sceneTable.push_back(root.get());
+        for (auto& sc : root->scenes) root->sceneTable.push_back(sc.get());
+        for (auto& sc : root->scenes) sc->sceneTable = root->sceneTable;
+        return root.release();
     }
 
     void collect()
@@ -764,16 +786,19 @@ struct Engine::Impl final : ModuleHost
         if (retire.full()) return; // message thread hasn't collected yet; keep the current graph
         CompiledGraph* g = pending.exchange(nullptr, std::memory_order_acq_rel);
         if (!g) return;
-        CompiledGraph* old = current;
-        current = g;
+        CompiledGraph* old = currentRoot;
+        currentRoot = g;
         if (old) retire.push(old);
         // Song switched on mid-playback: part 1 starts on the next bar that has not been scheduled yet.
         if (transport.playing && !(old && old->songActive()) && g->songActive())
             songOrigin = (transport.globalStep + 15) / 16;
+        // Enter the scene the song is in at the last scheduled step (a knob turn must not snap a variation back).
+        curScene = transport.playing && lastStep >= 0 ? g->sceneAtStep(lastStep, songOrigin) : 0;
+        current = curScene > 0 ? g->sceneTable[(size_t) curScene] : g;
         const double now = timeOf(frame);
         modAdopt(*g, now, engineSeed);
         masterBus.adopt(g->master, now);
-        for (CompiledModule& m : g->modules)
+        for (CompiledModule& m : current->modules)
         {
             if (m.seq)
             {
@@ -815,6 +840,22 @@ struct Engine::Impl final : ModuleHost
         if (pendingPlay) doPlay(timeOf(frame));
     }
 
+    /** Song reached a step in another scene: the track modules take that scene's params (a live knob edit). */
+    void switchScene(int scene, double t) noexcept
+    {
+        CompiledGraph* to = currentRoot->sceneTable[(size_t) scene];
+        current = to;
+        curScene = scene;
+        for (CompiledModule& m : to->modules)
+        {
+            if (!m.track) continue;
+            if (m.drums) m.drums->adopt(*m.drumsParams);
+            if (m.bass) m.bass->adopt(*m.bassParams, t);
+            if (m.lead) m.lead->adopt(*m.leadParams, t);
+            if (m.pad) m.pad->adopt(*m.padParams, t);
+        }
+    }
+
     void seedTrack(CompiledModule& m) noexcept
     {
         if (m.drums) m.drums->seed(mixSeed(engineSeed, m.handle));
@@ -837,6 +878,8 @@ struct Engine::Impl final : ModuleHost
         pendingPlay = false;
         songOrigin = 0;
         lastBar = -1;
+        lastStep = -1;
+        if (const int sc = currentRoot->sceneAtStep(0, 0); sc != curScene) switchScene(sc, now);
         for (int ti : current->tracks)
             {
                 TrackState& st = *current->modules[(size_t) ti].track;
@@ -920,6 +963,8 @@ struct Engine::Impl final : ModuleHost
 
     void stepAt(int64_t g, double time, double dur) noexcept
     {
+        lastStep = g;
+        if (const int want = currentRoot->sceneAtStep(g, songOrigin); want != curScene) switchScene(want, std::max(chunkNow, time - kGateLead));
         CompiledGraph& G = *current;
         const int64_t bar = g >= 0 ? g / 16 : -((-g + 15) / 16);
         if (bar != lastBar)
@@ -1160,7 +1205,7 @@ float Engine::masterReduction() const { return impl->masterBus.reduction(); }
 void Engine::setSnapshot(const PatchSnapshot& s)
 {
     impl->collect();
-    CompiledGraph* g = impl->compile(s);
+    CompiledGraph* g = impl->compileSet(s);
     delete impl->pending.exchange(g, std::memory_order_acq_rel); // never seen by the audio thread
 }
 

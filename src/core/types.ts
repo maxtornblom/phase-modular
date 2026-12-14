@@ -80,6 +80,14 @@ export interface DrumPattern {
 
 export type Pattern = NotePattern | DrumPattern;
 
+/** A stored alternative state of one module (full params and pattern), played by Arrange clips. */
+export interface Variant {
+  id: string;
+  name: string;
+  params: Record<string, ParamValue>;
+  pattern?: Pattern;
+}
+
 export interface ModuleState {
   id: string;
   type: ModuleType;
@@ -88,6 +96,8 @@ export interface ModuleState {
   params: Record<string, ParamValue>;
   pattern?: Pattern;
   locked: boolean;
+  /** Alternative states (drums, bass, lead, pad) that Arrange clips can play instead of the module's own */
+  variants?: Variant[];
 }
 
 export interface PortRef {
@@ -129,12 +139,20 @@ export interface SongPart {
   bars: number;
   /** module ids silenced in this part; any module not listed plays */
   muted: string[];
+  /** track id -> variant id for tracks whose clip plays a variant here (compiled from the lanes) */
+  variants?: Record<string, string>;
+  /** track id -> a glide this section lies in: from variant (null = the rack's own state), `offset` bars into a glide of `total` bars */
+  glides?: Record<string, { from: string | null; offset: number; total: number }>;
 }
 
 /** A stretch of bars where one track plays (Arrange lane clip). */
 export interface Clip {
   start: number;
   len: number;
+  /** Variant of the track's module this clip plays; absent = the module as it is in the rack */
+  variant?: string;
+  /** Bars from the clip start over which the knobs glide from the previous clip's state into this one */
+  glide?: number;
 }
 
 export interface Song {
@@ -160,6 +178,8 @@ export interface Patch {
   modules: ModuleState[];
   cables: Cable[];
   view: ViewState;
+  /** Mixer switches: tracks turned off, and soloed tracks (when any, only those play). Not part of the sound itself. */
+  mixer?: { off: string[]; solo: string[] };
 }
 
 export interface NoteEvent {

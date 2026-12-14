@@ -20,7 +20,13 @@ export function normalizeClips(clips: Clip[]): Clip[] {
       prev.len = start - prev.start;
       if (prev.len < 1) out.pop();
     }
-    out.push({ start, len });
+    out.push({ ...c, start, len });
+  }
+  for (const c of out) {
+    const g = Math.min(Math.round(c.glide ?? 0), c.len);
+    if (g >= 1) c.glide = g;
+    else delete c.glide;
+    if (!c.variant) delete c.variant;
   }
   return out;
 }
@@ -32,8 +38,8 @@ export function placeClip(clips: Clip[], clip: Clip): Clip[] {
   for (const c of clips) {
     if (clipEnd(c) <= clip.start || c.start >= end) rest.push(c);
     else {
-      if (c.start < clip.start) rest.push({ start: c.start, len: clip.start - c.start });
-      if (clipEnd(c) > end) rest.push({ start: end, len: clipEnd(c) - end });
+      if (c.start < clip.start) rest.push({ ...c, len: clip.start - c.start });
+      if (clipEnd(c) > end) rest.push({ ...c, start: end, len: clipEnd(c) - end, glide: undefined });
     }
   }
   return normalizeClips([...rest, clip]);
@@ -45,7 +51,7 @@ export const clipAt = (clips: Clip[], bar: number): Clip | undefined => clips.fi
 export function splitAt(clips: Clip[], bar: number): Clip[] {
   const c = clipAt(clips, bar);
   if (!c || bar <= c.start) return clips;
-  return normalizeClips([...clips.filter((x) => x !== c), { start: c.start, len: bar - c.start }, { start: bar, len: clipEnd(c) - bar }]);
+  return normalizeClips([...clips.filter((x) => x !== c), { ...c, len: bar - c.start }, { ...c, start: bar, len: clipEnd(c) - bar, glide: undefined }]);
 }
 
 /** Lanes of an old-style song: consecutive sections in which a track is not muted become one clip. */
@@ -81,10 +87,15 @@ export function lanesTotalBars(lanes: Lanes): number {
 }
 
 /** Compile lanes into sections. Section names survive where an old section started at the same bar. */
-export function lanesToSong(lanes: Lanes, trackIds: string[], prev: Song): Song {
+export function lanesToSong(lanes: Lanes, trackIds: string[], prev: Song, validVariant: (track: string, variant: string) => boolean = () => true): Song {
   const total = lanesTotalBars(lanes);
   const cuts = new Set<number>([0, total]);
-  for (const id of trackIds) for (const c of lanes[id] ?? []) (cuts.add(c.start), cuts.add(clipEnd(c)));
+  for (const id of trackIds)
+    for (const c of lanes[id] ?? []) {
+      cuts.add(c.start);
+      cuts.add(clipEnd(c));
+      if (c.glide) cuts.add(c.start + c.glide);
+    }
   const sorted = [...cuts].filter((b) => b <= total).sort((a, b) => a - b);
 
   const prevStarts = new Map<number, SongPart>();
@@ -96,10 +107,28 @@ export function lanesToSong(lanes: Lanes, trackIds: string[], prev: Song): Song 
     const from = sorted[i];
     const to = sorted[i + 1];
     const muted = trackIds.filter((id) => !(lanes[id] ?? []).some((c) => c.start <= from && clipEnd(c) >= to));
+    const variants: NonNullable<SongPart['variants']> = {};
+    const glides: NonNullable<SongPart['glides']> = {};
+    for (const id of trackIds) {
+      const clips = lanes[id] ?? [];
+      const c = clips.find((x) => x.start <= from && clipEnd(x) >= to);
+      if (!c) continue;
+      const to_ = c.variant && validVariant(id, c.variant) ? c.variant : null;
+      if (to_) variants[id] = to_;
+      if (c.glide && from >= c.start && to <= c.start + c.glide) {
+        const before = clips.find((x) => clipEnd(x) === c.start);
+        const from_ = before?.variant && validVariant(id, before.variant) ? before.variant : null;
+        if (from_ !== to_) glides[id] = { from: from_, offset: from - c.start, total: c.glide };
+      }
+    }
     const old = prevStarts.get(from);
     for (let s = from; s < to; s += MAX_SECTION_BARS) {
       const bars = Math.min(MAX_SECTION_BARS, to - s);
-      parts.push({ id: old && s === from ? old.id : newId('part'), name: old && s === from ? old.name : `Part ${parts.length + 1}`, bars, muted: [...muted] });
+      const part: SongPart = { id: old && s === from ? old.id : newId('part'), name: old && s === from ? old.name : `Part ${parts.length + 1}`, bars, muted: [...muted] };
+      if (Object.keys(variants).length) part.variants = { ...variants };
+      if (Object.keys(glides).length) part.glides = JSON.parse(JSON.stringify(glides));
+      if (s !== from && part.glides) for (const g of Object.values(part.glides)) g.offset += s - from;
+      parts.push(part);
     }
   }
   return { enabled: prev.enabled, parts, lanes: Object.fromEntries(trackIds.map((id) => [id, normalizeClips(lanes[id] ?? [])])) };
