@@ -13,6 +13,8 @@ import './styles.css';
 
 installNativeHostBridge();
 initSettings({ ephemeral: !!window.phase?.ephemeral });
+import { initTheme } from './ui/theme';
+initTheme();
 const restored = getSettings().autosave ? restoreAutosave() : null;
 if (restored) {
   store.set({ patch: restored, selected: null });
