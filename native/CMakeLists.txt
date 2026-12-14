@@ -39,6 +39,7 @@ if(PHASE_BUILD_APP OR PHASE_BUILD_PLUGINS)
     add_compile_definitions(
         JUCE_WEB_BROWSER=1
         JUCE_USE_CURL=0
+        $<$<PLATFORM_ID:Windows>:JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1>
         $<$<PLATFORM_ID:Linux>:JUCE_JACK=1>
         $<$<PLATFORM_ID:Linux>:JUCE_ALSA=1>
         JUCE_PLUGINHOST_VST3=1

@@ -20,6 +20,7 @@ juce_add_gui_app(PhaseNative
     COMPANY_NAME "PHASE"
     VERSION ${PROJECT_VERSION}
     NEEDS_WEB_BROWSER TRUE
+    NEEDS_WEBVIEW2 TRUE # Windows: JUCE fetches the WebView2 SDK (NuGet) and links it statically; ignored elsewhere
     NEEDS_CURL FALSE)
 
 target_sources(PhaseNative PRIVATE

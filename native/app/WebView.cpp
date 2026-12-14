@@ -18,8 +18,19 @@ WebView::Options WebView::makeOptions (Bridge& bridge, const WebUiResources& res
           " delete window.__JUCE__; }"
         : "";
 
+#if JUCE_WINDOWS
+    // WebView2 is the only Windows backend with the resource provider; keep its profile out of the install folder.
+    const auto webView2 = Options::WinWebView2 {}.withUserDataFolder (
+        juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("PHASE").getChildFile ("WebView2"));
+    constexpr auto backend = Options::Backend::webview2;
+#else
+    constexpr auto backend = Options::Backend::defaultBackend;
+#endif
     return Options {}
-        .withBackend (Options::Backend::defaultBackend)
+        .withBackend (backend)
+#if JUCE_WINDOWS
+        .withWinWebView2Options (webView2)
+#endif
         .withNativeIntegrationEnabled()
         .withKeepPageLoadedWhenBrowserIsHidden()
         .withUserScript (nativeInfo + hideBackend)

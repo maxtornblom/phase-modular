@@ -30,10 +30,12 @@ namespace
 {
 // WebKitGTK inside JUCE's XEmbed child does not work on the Wayland GDK backend. This must happen
 // before GTK is initialised in this process and in the forked WebKit child (which inherits the env).
+#if JUCE_LINUX
 const int gdkBackendInit = [] {
     ::setenv ("GDK_BACKEND", "x11", 1);
     return 0;
 }();
+#endif
 
 void logLine (const juce::String& s)
 {
