@@ -1,10 +1,18 @@
 // Song (arrangement) mutations. Mute is audio-only; patterns are never touched.
-import { autoArrange, createSongPart } from '../core/song';
+import { lanesToSong, type Lanes } from '../core/arrangement';
+import { autoArrange, createSongPart, songTracks } from '../core/song';
 import type { Patch, Song, SongPart } from '../core/types';
 import { getSettings } from './settings';
 import { store } from './store';
 
-const setSong = (fn: (song: Song, p: Patch) => Song) => store.updatePatch((p) => ({ ...p, song: fn(p.song, p) }));
+/** Section edits invalidate the lanes (they are re-derived from the sections); toggling `enabled` keeps them. */
+const setSong = (fn: (song: Song, p: Patch) => Song) =>
+  store.updatePatch((p) => {
+    const next = fn(p.song, p);
+    if (next.parts === p.song.parts || !next.lanes) return { ...p, song: next };
+    const { lanes: _lanes, ...rest } = next;
+    return { ...p, song: rest };
+  });
 const mapPart = (id: string, fn: (part: SongPart) => SongPart) =>
   setSong((s) => ({ ...s, parts: s.parts.map((part) => (part.id === id ? fn(part) : part)) }));
 
@@ -59,4 +67,9 @@ export function autoArrangeSong() {
 
 export function clearSong() {
   setSong((s) => ({ ...s, parts: [] }));
+}
+
+/** Arrange: replace all lanes (one undo step) and recompile the sections the engine plays. */
+export function commitLanes(lanes: Lanes) {
+  store.updatePatch((p) => ({ ...p, song: lanesToSong(lanes, songTracks(p).map((m) => m.id), p.song) }));
 }
