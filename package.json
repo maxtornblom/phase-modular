@@ -6,7 +6,6 @@
   "author": "PHASE",
   "license": "MIT",
   "type": "module",
-  "main": "electron/main.cjs",
   "scripts": {
     "dev": "node scripts/native.mjs dev",
     "dev:web": "vite",
@@ -21,12 +20,7 @@
     "dist:win": "node scripts/native.mjs package",
     "native:configure": "cmake -S native --preset debug",
     "native:build": "cmake --build native/build/debug --target PhaseNative -j12",
-    "native:dev": "node scripts/native.mjs dev",
-    "legacy:dev": "node scripts/legacy-dev.mjs",
-    "legacy:start": "electron .",
-    "legacy:selftest": "npm run build:ui && electron . --selftest",
-    "legacy:dist:win": "npm run build:ui && electron-builder --win",
-    "legacy:dist:linux": "npm run build:ui && electron-builder --linux"
+    "native:dev": "node scripts/native.mjs dev"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -36,43 +30,11 @@
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.7.0",
-    "electron": "^33.4.11",
-    "electron-builder": "^25.1.8",
     "typescript": "^5.9.3",
     "vite": "^5.4.21",
     "vitest": "^2.1.9"
   },
-  "build": {
-    "appId": "app.phase.modular",
-    "productName": "PHASE",
-    "files": [
-      "dist/**",
-      "electron/**",
-      "package.json"
-    ],
-    "directories": {
-      "output": "release"
-    },
-    "win": {
-      "icon": "build/icons/512x512.png",
-      "target": [
-        "nsis",
-        "portable"
-      ]
-    },
-    "linux": {
-      "icon": "build/icons",
-      "target": [
-        "AppImage",
-        "pacman",
-        "deb",
-        "tar.gz"
-      ],
-      "category": "Audio"
-    }
-  },
   "allowScripts": {
-    "electron@33.4.11": true,
     "esbuild@0.21.5": true
   }
 }

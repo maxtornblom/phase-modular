@@ -2,7 +2,7 @@
 
 ![PHASE modular screenshot](docs/screenshot.png)
 
-Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine on JUCE 8 with VST3 hosting, and the React UI inside a web view. The old Electron + Web Audio build is deprecated (see [Legacy Electron build](#legacy-electron-build)).
+Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine on JUCE 8 with VST3 hosting, and the React UI inside a web view.
 
 ---
 
@@ -93,15 +93,8 @@ Useful flags for `PHASE Native`: `--webui-dir=dist` (serve a built UI), `--bridg
 
 JUCE is AGPLv3 or commercially licensed; the license for distributed native binaries is not settled yet.
 
-## Legacy Electron build
-
-The Electron + Web Audio build still exists as a fallback and as the reference for parity checks, but it is deprecated and gets no new features. It runs with `npm run legacy:dev`, `legacy:start`, `legacy:selftest` and packages with `legacy:dist:linux` / `legacy:dist:win`.
-
-Web Audio parity checks against the native engine: `npm run build:ui && npx electron . --selftest --parity=<genres> --bars=4` exports the Web Audio render to `selftest-output/`, then `PHASE_PARITY_DIR=selftest-output native/build/core/phase_core_tests -tc="Presets: native render vs*"` compares it with the native render.
-
 ## Stack
 
 - **C++20 + JUCE 8** — native audio engine, VST3 host and app shell; all synthesis, no samples
 - **Vite 5 + React 18 + TypeScript** — UI, shown in the JUCE web view
 - **Vitest** and **doctest** — unit tests for the generation core and the native engine
-- **Electron 33 + Web Audio** — legacy build, deprecated

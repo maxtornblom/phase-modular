@@ -8,7 +8,7 @@ MainWindow::MainWindow (const juce::String& title, std::unique_ptr<juce::Compone
     setUsingNativeTitleBar (true);
     setResizable (true, false);
     setResizeLimits (1000, 640, 10000, 10000);
-    content->setSize (1500, 920); // same default as electron/main.cjs
+    content->setSize (1500, 920);
     setContentOwned (content.release(), true);
     centreWithSize (getWidth(), getHeight());
     setVisible (true);
