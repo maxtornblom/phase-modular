@@ -1,7 +1,7 @@
 // Patch construction, ids, validation and (de)serialization.
 import { SPECS, defaultParams } from './moduleSpecs';
 import { defaultSong, normalizeSong } from './song';
-import type { Cable, ModuleState, ModuleType, Patch } from './types';
+import type { Cable, ModuleState, ModuleType, Patch, Variant } from './types';
 
 let counter = 0;
 export function newId(prefix: string): string {
@@ -65,6 +65,7 @@ export function parsePatch(json: string): Patch {
       params: { ...defaultParams(type), ...(isObj(m.params) ? (m.params as ModuleState['params']) : {}) },
       pattern: isObj(m.pattern) ? (m.pattern as unknown as ModuleState['pattern']) : undefined,
       locked: !!m.locked,
+      ...parseVariants(m.variants),
     });
   }
   if (!modules.some((m) => m.type === 'output')) modules.push(base.modules[0]);
@@ -85,7 +86,21 @@ export function parsePatch(json: string): Patch {
     modules,
     cables,
     song: normalizeSong(p.song, ids),
+    ...parseMixer(p.mixer, ids),
   };
+}
+
+function parseVariants(raw: unknown): { variants: Variant[] } | Record<string, never> {
+  if (!Array.isArray(raw)) return {};
+  const variants = raw.filter((v): v is Variant => isObj(v) && typeof v.id === 'string' && v.id !== '' && isObj(v.params)).map((v) => ({ id: v.id, name: typeof v.name === 'string' ? v.name : 'Var', params: { ...v.params }, ...(isObj(v.pattern) ? { pattern: v.pattern } : {}) }));
+  return variants.length ? { variants } : {};
+}
+
+function parseMixer(raw: unknown, ids: Set<string>): { mixer: NonNullable<Patch['mixer']> } | Record<string, never> {
+  if (!isObj(raw)) return {};
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && ids.has(x)) : []);
+  const mixer = { off: list(raw.off), solo: list(raw.solo) };
+  return mixer.off.length || mixer.solo.length ? { mixer } : {};
 }
 
 function clampNum(v: unknown, lo: number, hi: number, def: number): number {

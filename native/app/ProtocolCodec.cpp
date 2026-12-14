@@ -195,16 +195,18 @@ bool decodePatch (const var& p, PatchSnapshot& out, std::vector<std::string>& un
             if (auto* muted = prop (part, "muted").getArray())
                 for (const auto& m : *muted)
                     sp.muted.push_back (str (m));
+            sp.scene = std::max (0, integer (prop (part, "scene"), 0));
+            if (auto* ramp = prop (part, "ramp").getArray())
+                for (const auto& r : *ramp)
+                    sp.ramp.push_back ({ std::max (0, integer (prop (r, "step"), 0)), std::max (0, integer (prop (r, "scene"), 0)) });
             out.song.parts.push_back (std::move (sp));
         }
 
     const auto& supported = supportedModules();
-    for (const auto& m : *modules.getArray())
-    {
-        ModuleSnapshot ms;
+    const auto decodeModule = [&] (const var& m, ModuleSnapshot& ms) {
         ms.id = str (prop (m, "id"));
         if (ms.id.empty())
-            continue;
+            return false;
         ms.type = moduleTypeFromName (prop (m, "type").toString());
 
         if (auto* params = prop (m, "params").getDynamicObject())
@@ -236,12 +238,33 @@ bool decodePatch (const var& p, PatchSnapshot& out, std::vector<std::string>& un
                 ms.pattern = std::move (dp);
             }
         }
+        return true;
+    };
 
+    for (const auto& m : *modules.getArray())
+    {
+        ModuleSnapshot ms;
+        if (! decodeModule (m, ms))
+            continue;
         if (std::find (supported.begin(), supported.end(), ms.type) == supported.end())
             unsupported.push_back (ms.id);
 
         out.modules.push_back (std::move (ms));
     }
+
+    if (auto* scenes = prop (p, "scenes").getArray())
+        for (const auto& sc : *scenes)
+        {
+            SceneSnapshot ss;
+            if (auto* mods = prop (sc, "modules").getArray())
+                for (const auto& m : *mods)
+                {
+                    ModuleSnapshot ms;
+                    if (decodeModule (m, ms))
+                        ss.modules.push_back (std::move (ms));
+                }
+            out.scenes.push_back (std::move (ss));
+        }
 
     if (auto* cables = prop (p, "cables").getArray())
         for (const auto& c : *cables)

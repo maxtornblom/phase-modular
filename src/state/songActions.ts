@@ -1,7 +1,9 @@
 // Song (arrangement) mutations. Mute is audio-only; patterns are never touched.
-import { lanesToSong, type Lanes } from '../core/arrangement';
+import { lanesOf, lanesToSong, type Lanes } from '../core/arrangement';
+import { isVariantModule } from '../engine-client/scenes';
 import { autoArrange, createSongPart, songTracks } from '../core/song';
-import type { Patch, Song, SongPart } from '../core/types';
+import type { Clip, ModuleState, Patch, Song, SongPart } from '../core/types';
+import { makeVariant, type VariationAmount } from './actions';
 import { getSettings } from './settings';
 import { store } from './store';
 
@@ -69,7 +71,61 @@ export function clearSong() {
   setSong((s) => ({ ...s, parts: [] }));
 }
 
+const compileLanes = (p: Patch, lanes: Lanes): Song =>
+  lanesToSong(lanes, songTracks(p).map((m) => m.id), p.song, (track, variant) => !!p.modules.find((m) => m.id === track)?.variants?.some((v) => v.id === variant));
+
 /** Arrange: replace all lanes (one undo step) and recompile the sections the engine plays. */
 export function commitLanes(lanes: Lanes) {
-  store.updatePatch((p) => ({ ...p, song: lanesToSong(lanes, songTracks(p).map((m) => m.id), p.song) }));
+  store.updatePatch((p) => ({ ...p, song: compileLanes(p, lanes) }));
+}
+
+export interface ClipRef {
+  track: string;
+  start: number;
+}
+
+/** Edit the referenced clips (and optionally the patch's modules) as one undo step. */
+function editClips(items: ClipRef[], fn: (clip: Clip, track: ModuleState) => { clip: Clip; module?: ModuleState } | null) {
+  store.updatePatch((p) => {
+    const lanes = lanesOf(p.song, songTracks(p).map((m) => m.id));
+    let modules = p.modules;
+    for (const { track, start } of items) {
+      const mod = modules.find((m) => m.id === track);
+      const clips = lanes[track];
+      const i = clips?.findIndex((c) => c.start === start) ?? -1;
+      if (!mod || i < 0) continue;
+      const res = fn(clips[i], mod);
+      if (!res) continue;
+      clips[i] = res.clip;
+      if (res.module) modules = modules.map((m) => (m.id === track ? res.module! : m));
+    }
+    const next = { ...p, modules };
+    return { ...next, song: compileLanes(next, lanes) };
+  });
+}
+
+/** Give each clip a new variation of its track's module (drums, bass, lead, pad). */
+export function addVariationToClips(items: ClipRef[], amount: VariationAmount) {
+  const genre = store.get().patch.genre;
+  editClips(items, (clip, mod) => {
+    if (!isVariantModule(mod)) return null;
+    const variant = makeVariant(mod, genre, amount, `Var ${(mod.variants?.length ?? 0) + 1}`);
+    return { clip: { ...clip, variant: variant.id }, module: { ...mod, variants: [...(mod.variants ?? []), variant] } };
+  });
+}
+
+/** Back to the module as it is in the rack (null) or to a stored variant. */
+export function setClipsVariant(items: ClipRef[], variant: string | null) {
+  editClips(items, (clip) => {
+    const { variant: _old, ...rest } = clip;
+    return { clip: variant ? { ...rest, variant } : rest };
+  });
+}
+
+/** Glide the knobs from the previous clip's state into these clips over `bars` bars (0 = off). */
+export function setClipsGlide(items: ClipRef[], bars: number) {
+  editClips(items, (clip) => {
+    const { glide: _old, ...rest } = clip;
+    return { clip: bars > 0 ? { ...rest, glide: Math.min(bars, clip.len) } : rest };
+  });
 }

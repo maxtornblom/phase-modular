@@ -173,6 +173,18 @@ TEST_CASE("process() performs zero heap allocations/frees (play, graph swaps, so
         s.cables.push_back(cable("xi2", "pad", "out", "cho", "in"));
         s.cables.push_back(cable("xi3", "bas", "out", "flg", "in"));
     }
+    { // scenes: variants of the drums and bass (other patterns, knobs, kick curve); song part B plays scene 2, A ramps into 1
+        SceneSnapshot a, b;
+        ModuleSnapshot drm1 = drumsModule(pattern(16, { { 0, { 0, 6, 10 } }, { 3, { 4, 12 } } }), "drm", 0.6, 0.3, 0.5);
+        setParam(drm1, "kickDrive", 0.9);
+        ModuleSnapshot bas1 = bassModule(notePattern({ 0, 7, 3 }, { 0, 1 }, 0.9f), "bas", 0.7, 0.2, 0.4);
+        setParam(bas1, "cutoff", 2000.0);
+        a.modules = { drm1 };
+        b.modules = { drm1, bas1 };
+        s.scenes = { a, b };
+        s.song.parts[0].ramp = { { 8, 1 } };
+        s.song.parts[1].scene = 2;
+    }
     Engine e;
     e.prepare(48000, 480);
     e.seed(3);

@@ -80,12 +80,29 @@ struct MasterSnapshot
     double volume = 0.8, lowcut = 25, highcut = 18000, drive = 0.1, glue = 0.4;
 };
 
+// A scene is the rack with some track modules (drums / bass / lead / pad) swapped for variants. Scene 0 is the
+// patch itself; PatchSnapshot::scenes[i] is scene i + 1 and lists only the modules that differ (matched by id).
+struct SceneSnapshot
+{
+    std::vector<ModuleSnapshot> modules;
+};
+
+// From `step` (16th notes since the part start) the part plays `scene`: glides are runs of scenes with
+// interpolated knob values.
+struct SceneRamp
+{
+    int step = 0;
+    int scene = 0;
+};
+
 struct SongPartSnapshot
 {
     std::string id;
     std::string name;
     int bars = 8;
     std::vector<std::string> muted;
+    int scene = 0;                // scene the part starts in
+    std::vector<SceneRamp> ramp;  // ascending by step
 };
 
 struct SongSnapshot
@@ -103,6 +120,7 @@ struct PatchSnapshot
     int barsPerChord = 2;
     MasterSnapshot master;
     SongSnapshot song;
+    std::vector<SceneSnapshot> scenes; // see SceneSnapshot
     std::vector<ModuleSnapshot> modules;
     std::vector<CableSnapshot> cables;
 };

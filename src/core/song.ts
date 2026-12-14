@@ -40,6 +40,26 @@ export function songTracks(p: Patch): ModuleState[] {
   return p.modules.filter((m) => SONG_TRACK_TYPES.includes(m.type));
 }
 
+function parseVariantMap(raw: unknown, moduleIds: Set<string>): Record<string, string> | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const out: Record<string, string> = {};
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) if (moduleIds.has(id) && typeof v === 'string' && v) out[id] = v;
+  return Object.keys(out).length ? out : undefined;
+}
+
+function parseGlides(raw: unknown, moduleIds: Set<string>): SongPart['glides'] {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const out: NonNullable<SongPart['glides']> = {};
+  for (const [id, g] of Object.entries(raw as Record<string, unknown>)) {
+    const o = g as { from?: unknown; offset?: unknown; total?: unknown };
+    if (!moduleIds.has(id) || typeof o !== 'object' || o === null) continue;
+    const offset = Number(o.offset);
+    const total = Number(o.total);
+    if (Number.isFinite(offset) && Number.isFinite(total) && total >= 1 && offset >= 0) out[id] = { from: typeof o.from === 'string' && o.from ? o.from : null, offset: Math.round(offset), total: Math.round(total) };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Never throws. Valid input comes back structurally identical (same key order). */
 export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
   try {
@@ -56,12 +76,17 @@ export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
         if (Array.isArray(o.muted)) {
           for (const id of o.muted as unknown[]) if (typeof id === 'string' && moduleIds.has(id) && !muted.includes(id)) muted.push(id);
         }
-        parts.push({
+        const part: SongPart = {
           id: typeof o.id === 'string' && o.id ? o.id : newId('part'),
           name: typeof o.name === 'string' ? o.name.slice(0, 24) : `Part ${parts.length + 1}`,
           bars: clampBars(bars),
           muted,
-        });
+        };
+        const variants = parseVariantMap(o.variants, moduleIds);
+        if (variants) part.variants = variants;
+        const glides = parseGlides(o.glides, moduleIds);
+        if (glides) part.glides = glides;
+        parts.push(part);
       }
     }
     const song: Song = { enabled: r.enabled === true, parts };
@@ -80,7 +105,20 @@ export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
 }
 
 export function pruneSong(song: Song, moduleIds: Set<string>): Song {
-  const next: Song = { ...song, parts: song.parts.map((p) => ({ ...p, muted: p.muted.filter((id) => moduleIds.has(id)) })) };
+  const keep = <T,>(rec: Record<string, T> | undefined): Record<string, T> | undefined => {
+    if (!rec) return undefined;
+    const out = Object.fromEntries(Object.entries(rec).filter(([id]) => moduleIds.has(id)));
+    return Object.keys(out).length ? out : undefined;
+  };
+  const next: Song = {
+    ...song,
+    parts: song.parts.map((p) => {
+      const { variants, glides, ...rest } = p;
+      const v = keep(variants);
+      const g = keep(glides);
+      return { ...rest, muted: p.muted.filter((id) => moduleIds.has(id)), ...(v ? { variants: v } : {}), ...(g ? { glides: g } : {}) };
+    }),
+  };
   if (song.lanes) next.lanes = Object.fromEntries(Object.entries(song.lanes).filter(([id]) => moduleIds.has(id)));
   return next;
 }

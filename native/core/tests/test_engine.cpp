@@ -394,3 +394,44 @@ TEST_CASE("Engine: play() before the first snapshot starts cleanly when the grap
     CHECK(kicks.front() >= snapAt + (int64_t) (0.08 * sr) - 1);
     CHECK(e.transport().playing);
 }
+
+TEST_CASE("Engine: song scenes swap track params on the bar line, in a ramp, and render deterministically")
+{
+    // scene 1 = the same drums with density 0 (every step fails the density check -> silence)
+    auto sceneSong = [](bool ramp) {
+        PatchSnapshot s = basicPatch(fourOnFloor());
+        s.song.enabled = true;
+        SceneSnapshot sc;
+        sc.modules = { drumsModule(fourOnFloor(), "drm", 0) };
+        s.scenes = { sc };
+        if (ramp)
+        {
+            s.song.parts = { { "p1", "A", 2, {} } };
+            s.song.parts[0].ramp = { { 16, 1 } }; // second bar of one two-bar part
+        }
+        else
+        {
+            s.song.parts = { { "p1", "A", 1, {} }, { "p2", "B", 1, {} } };
+            s.song.parts[1].scene = 1;
+        }
+        return s;
+    };
+    const double bar = 16 * stepDur(128);
+    for (bool ramp : { false, true })
+    {
+        const PatchSnapshot s = sceneSong(ramp);
+        const Render r = renderLive(s, 4 * bar + 0.2, 9);
+        auto at = [&](double t) { return (size_t) (t * r.sr); };
+        const double t0 = r.startTime;
+        const double open = rms(r.left, at(t0 + 0.05), at(t0 + bar));
+        CHECK(open > 0.02);
+        // scene 1 from the second bar: after the kick tail of bar 0 has died the bar is silent...
+        CHECK(rms(r.left, at(t0 + bar + 0.9), at(t0 + 2 * bar - 0.02)) < open * 1e-2);
+        // ... and the loop wraps back into scene 0 (bar 2)
+        CHECK(rms(r.left, at(t0 + 2 * bar + 0.05), at(t0 + 3 * bar)) > open * 0.5);
+        // the new scene must not take effect before the bar line (bar 0 is fully audible to its end)
+        CHECK(rms(r.left, at(t0 + bar - 0.5), at(t0 + bar - 0.05)) > open * 0.2);
+        const Render again = renderLive(s, 4 * bar + 0.2, 9);
+        CHECK(again.left == r.left);
+    }
+}

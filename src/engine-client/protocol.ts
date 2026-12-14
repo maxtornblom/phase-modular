@@ -1,5 +1,6 @@
 // Engine wire protocol: JSON-serializable messages shared by every engine (Web Audio, native JUCE).
-import type { Cable, MasterState, ModuleType, ParamValue, Patch, Pattern, Song } from '../core/types';
+import type { Cable, MasterState, ModuleType, ParamValue, Patch, Pattern, SongPart } from '../core/types';
+import { VARIANT_TYPES, buildScenes, partWithScenes, type EnginePartScenes, type EngineScene } from './scenes';
 
 export const PROTOCOL_VERSION = 1 as const;
 /** JS→native event name; payload is a JSON string of CommandEnvelope */
@@ -25,13 +26,21 @@ export interface EnginePatch {
   scale: string;
   harmony: { progression: number[]; barsPerChord: number };
   master: MasterState;
-  song: Song;
+  song: { enabled: boolean; parts: (Omit<SongPart, 'variants' | 'glides'> & Partial<EnginePartScenes>)[] };
+  /** Variation scenes (index + 1): only the modules that differ from `modules` */
+  scenes?: EngineScene[];
   modules: EngineModuleState[];
   cables: Cable[];
 }
 
 /** Engine-relevant projection (drops view, genre, x/y, locked). Patch is structurally assignable to EnginePatch. */
 export function toEnginePatch(p: Patch): EnginePatch {
+  const built = buildScenes(p);
+  // Mixer off / solo: silenced tracks get level 0 on the way to the engine (their stored knobs stay untouched).
+  const off = new Set(p.mixer?.off);
+  const solo = new Set(p.mixer?.solo);
+  const silenced = (m: { id: string; type: string }) => (VARIANT_TYPES as readonly string[]).includes(m.type) && (off.has(m.id) || (solo.size > 0 && !solo.has(m.id)));
+  const quiet = <M extends EngineModuleState>(m: M): M => (silenced(m) ? { ...m, params: { ...m.params, level: 0 } } : m);
   return {
     version: 1,
     bpm: p.bpm,
@@ -41,9 +50,10 @@ export function toEnginePatch(p: Patch): EnginePatch {
     scale: p.scale,
     harmony: { progression: p.harmony.progression, barsPerChord: p.harmony.barsPerChord },
     master: p.master,
-    song: { enabled: p.song.enabled, parts: p.song.parts },
+    song: { enabled: p.song.enabled, parts: p.song.parts.map((part) => partWithScenes(part, built.parts.get(part.id))) },
+    ...(built.scenes.length ? { scenes: built.scenes.map((sc) => ({ modules: sc.modules.map(quiet) })) } : {}),
     cables: p.cables,
-    modules: p.modules.map((m) => ({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),
+    modules: p.modules.map((m) => quiet({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),
   };
 }
 
