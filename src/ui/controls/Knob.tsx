@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { paramHelp } from '../../core/help';
 import { getSettings } from '../../state/settings';
 
 interface Props {
@@ -106,10 +107,11 @@ export function Knob({ id, label, value, min, max, def, curve, unit, int, size =
       onPointerUp={end}
       onPointerCancel={end}
       onDoubleClick={() => onChange(def)}
-      title={`${label}: ${formatValue(value, unit, int)}${unit && unit !== 'ct' ? ' ' + unit : ''} — drag, wheel, double-click to reset`}
+      title={`${label}: ${formatValue(value, unit, int)}${unit && unit !== 'ct' ? ' ' + unit : ''}${id && paramHelp(id) ? `\n${paramHelp(id)}` : ''}\nDrag or scroll to change, double-click to reset`}
     >
       <svg width={size} height={size}>
         <path d={arc(c, c, c - 3, START, START + SWEEP)} className="knob-track" />
+        <circle cx={c} cy={c} r={c - 7} className="knob-cap" />
         {n > 0.003 && <path d={arc(c, c, c - 3, START, angle)} className="knob-value" style={{ stroke: color }} />}
         <line
           x1={c}

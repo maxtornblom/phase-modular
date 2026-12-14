@@ -4,8 +4,13 @@ import { SPECS } from '../../core/moduleSpecs';
 import { SONG_ACTIVITY_ID, songTotalBars, songTracks } from '../../core/song';
 import type { Clip } from '../../core/types';
 import { usePatch } from '../../state/store';
-import { autoArrangeSong, clearSong, commitLanes, setSongEnabled } from '../../state/songActions';
+import { addVariationToClips, autoArrangeSong, clearSong, commitLanes, setClipsGlide, setClipsVariant, setSongEnabled } from '../../state/songActions';
+import type { VariationAmount } from '../../state/actions';
+import { isVariantModule } from '../../engine-client/scenes';
 import { onActivity } from '../activity';
+import { openMenu } from '../ContextMenu';
+import { goToSource } from '../goToSource';
+import { toggleTrackOff, toggleTrackSolo } from '../../state/actions';
 import './composer.css';
 
 type Tool = 'select' | 'draw' | 'cut';
@@ -45,6 +50,7 @@ export function Composer({ onClose }: { onClose: () => void }) {
   const seconds = (total * 4 * 60) / Math.max(1, patch.bpm);
 
   const [tool, setTool] = useState<Tool>('select');
+  const [amount, setAmount] = useState<VariationAmount>('medium');
   const [px, setPx] = useState(14);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [draft, setDraft] = useState<Lanes | null>(null);
@@ -144,7 +150,7 @@ export function Composer({ onClose }: { onClose: () => void }) {
     } else if (d.kind === 'trim') {
       const c = d.clip;
       const rest = d.orig[d.track].filter((x) => x.start !== c.start);
-      const clip = d.edge === 'l' ? { start: Math.min(c.start + delta, clipEnd(c) - 1), len: 0 } : { start: c.start, len: Math.max(1, c.len + delta) };
+      const clip: Clip = d.edge === 'l' ? { ...c, start: Math.min(c.start + delta, clipEnd(c) - 1), len: 0 } : { ...c, len: Math.max(1, c.len + delta) };
       if (d.edge === 'l') {
         clip.start = Math.max(0, clip.start);
         clip.len = clipEnd(c) - clip.start;
@@ -157,7 +163,7 @@ export function Composer({ onClose }: { onClose: () => void }) {
         const mine = d.orig[t].filter((c) => moving.has(keyOf(t, c)));
         if (!mine.length) continue;
         let out = d.copy ? d.orig[t] : d.orig[t].filter((c) => !moving.has(keyOf(t, c)));
-        for (const c of mine) out = placeClip(out, { start: c.start + shift, len: c.len });
+        for (const c of mine) out = placeClip(out, { ...c, start: c.start + shift });
         next[t] = out;
       }
     }
@@ -220,13 +226,13 @@ export function Composer({ onClose }: { onClose: () => void }) {
         eat();
         const base = Math.min(...clipboard.current.map((x) => x.clip.start));
         const at = lastBar.current;
-        apply((t, clips) => clipboard.current.filter((x) => x.track === t).reduce((acc, x) => placeClip(acc, { start: at + x.clip.start - base, len: x.clip.len }), clips));
+        apply((t, clips) => clipboard.current.filter((x) => x.track === t).reduce((acc, x) => placeClip(acc, { ...x.clip, start: at + x.clip.start - base }), clips));
       } else if (S.size && mod && k === 'd') {
         eat();
         const items = selected();
         const lo = Math.min(...items.map((x) => x.clip.start));
         const span = Math.max(...items.map((x) => clipEnd(x.clip))) - lo;
-        apply((t, clips) => items.filter((x) => x.track === t).reduce((acc, x) => placeClip(acc, { start: x.clip.start + span, len: x.clip.len }), clips));
+        apply((t, clips) => items.filter((x) => x.track === t).reduce((acc, x) => placeClip(acc, { ...x.clip, start: x.clip.start + span }), clips));
         setSel(new Set(items.map((x) => keyOf(x.track, { start: x.clip.start + span, len: x.clip.len }))));
       } else if (S.size && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         eat();
@@ -234,13 +240,21 @@ export function Composer({ onClose }: { onClose: () => void }) {
         const items = selected();
         if (d < 0 && items.some((x) => x.clip.start === 0)) return;
         const gone = new Set(items.map((x) => keyOf(x.track, x.clip)));
-        apply((t, clips) => items.filter((x) => x.track === t).reduce((acc, x) => placeClip(acc, { start: x.clip.start + d, len: x.clip.len }), clips.filter((c) => !gone.has(keyOf(t, c)))));
+        apply((t, clips) => items.filter((x) => x.track === t).reduce((acc, x) => placeClip(acc, { ...x.clip, start: x.clip.start + d }), clips.filter((c) => !gone.has(keyOf(t, c)))));
         setSel(new Set(items.map((x) => keyOf(x.track, { start: x.clip.start + d, len: x.clip.len }))));
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
+
+  const selRefs = [...sel].map((k) => ({ track: k.split(':')[0], start: Number(k.split(':')[1]) }));
+  const canVary = selRefs.length > 0 && selRefs.every((r) => isVariantModule(tracks.find((t) => t.id === r.track)!));
+  const glideOf = (() => {
+    const gs = new Set(selRefs.map((r) => lanes[r.track]?.find((c) => c.start === r.start)?.glide ?? 0));
+    return gs.size === 1 ? [...gs][0] : 0;
+  })();
+  const variantName = (track: string, id?: string) => (id ? tracks.find((t) => t.id === track)?.variants?.find((v) => v.id === id)?.name : undefined);
 
   const rulerMarks = Array.from({ length: Math.floor(visibleBars / 4) }, (_, i) => i * 4);
 
@@ -268,6 +282,26 @@ export function Composer({ onClose }: { onClose: () => void }) {
               {label}
             </button>
           ))}
+        </div>
+        <div className="cp-tools" role="group" aria-label="Variation">
+          <select value={amount} onChange={(e) => setAmount(e.target.value as VariationAmount)} title="How far a new variation strays from the rack">
+            <option value="subtle">Subtle</option>
+            <option value="medium">Medium</option>
+            <option value="wild">Wild</option>
+          </select>
+          <button className="cp-btn" disabled={!canVary} onClick={() => addVariationToClips(selRefs, amount)} title="Give the selected clips a new variation (drums, bass, lead, pad)">
+            + VARIATION
+          </button>
+          <button className="cp-btn" disabled={!canVary} onClick={() => setClipsVariant(selRefs, null)} title="Selected clips play the rack as it is">
+            ORIGINAL
+          </button>
+          <select value={glideOf} disabled={!canVary} onChange={(e) => setClipsGlide(selRefs, Number(e.target.value))} title="Glide the knobs from the previous clip into the selected clips">
+            <option value={0}>Cut</option>
+            <option value={1}>Glide 1 bar</option>
+            <option value={2}>Glide 2 bars</option>
+            <option value={4}>Glide 4 bars</option>
+            <option value={8}>Glide 8 bars</option>
+          </select>
         </div>
         <button className="cp-btn" disabled={tracks.length === 0} onClick={() => autoArrangeSong()} title="Build an arrangement from the rack">
           AUTO-ARRANGE
@@ -319,7 +353,19 @@ export function Composer({ onClose }: { onClose: () => void }) {
               {tracks.map((t, r) => {
                 const color = SPECS[t.type].color;
                 return [
-                  <div className="ar-label" key={`l${t.id}`} style={{ ['--c' as string]: color }}>
+                  <div
+                    className="ar-label"
+                    key={`l${t.id}`}
+                    style={{ ['--c' as string]: color }}
+                    onContextMenu={(e) =>
+                      openMenu(e, [
+                        { heading: labels[r] },
+                        { label: 'Go to source', onClick: () => goToSource(t.id) },
+                        { label: 'Solo', checked: !!patch.mixer?.solo.includes(t.id), onClick: () => toggleTrackSolo(t.id) },
+                        { label: 'Off', checked: !!patch.mixer?.off.includes(t.id), onClick: () => toggleTrackOff(t.id) },
+                      ])
+                    }
+                  >
                     <i />
                     {labels[r]}
                   </div>,
@@ -335,11 +381,32 @@ export function Composer({ onClose }: { onClose: () => void }) {
                       <div
                         key={c.start}
                         data-clip={c.start}
-                        className={`cp-cell${sel.has(keyOf(t.id, c)) ? ' sel' : ''}${tool === 'cut' ? ' cut' : ''}`}
+                        className={`cp-cell${sel.has(keyOf(t.id, c)) ? ' sel' : ''}${tool === 'cut' ? ' cut' : ''}${c.variant ? ' var' : ''}`}
                         style={{ left: c.start * px, width: c.len * px - 1 }}
                         title={`${labels[r]}: bar ${c.start + 1}, ${c.len} bar${c.len === 1 ? '' : 's'}`}
+                        onContextMenu={(e) => {
+                          const k = keyOf(t.id, c);
+                          const refs = sel.has(k) ? selRefs : [{ track: t.id, start: c.start }];
+                          if (!sel.has(k)) setSel(new Set([k]));
+                          const vary = isVariantModule(t);
+                          openMenu(e, [
+                            { heading: `${labels[r]} · bar ${c.start + 1}` },
+                            { label: 'Add variation: subtle', disabled: !vary, onClick: () => addVariationToClips(refs, 'subtle') },
+                            { label: 'Add variation: medium', disabled: !vary, onClick: () => addVariationToClips(refs, 'medium') },
+                            { label: 'Add variation: wild', disabled: !vary, onClick: () => addVariationToClips(refs, 'wild') },
+                            ...(t.variants ?? []).map((v) => ({ label: `Play ${v.name}`, checked: c.variant === v.id, onClick: () => setClipsVariant(refs, v.id) })),
+                            { label: 'Back to original', checked: !c.variant, disabled: !c.variant, onClick: () => setClipsVariant(refs, null) },
+                            'sep',
+                            ...[0, 1, 2, 4, 8].map((b) => ({ label: b ? `Glide in over ${b} bar${b === 1 ? '' : 's'}` : 'No glide (cut)', checked: (c.glide ?? 0) === b, disabled: !vary, onClick: () => setClipsGlide(refs, b) })),
+                            'sep',
+                            { label: 'Go to source', onClick: () => goToSource(t.id) },
+                            { label: 'Delete', hint: 'Del', danger: true, onClick: () => (commitLanes(Object.fromEntries(Object.entries(stored).map(([tr, clips]) => [tr, clips.filter((x) => !refs.some((rf) => rf.track === tr && rf.start === x.start))]))), setSel(new Set())) },
+                          ]);
+                        }}
                       >
                         <span className="h l" data-h="l" />
+                        {c.glide ? <span className="glide" style={{ width: Math.min(c.glide, c.len) * px }} title={`Glide ${c.glide} bar${c.glide === 1 ? '' : 's'}`} /> : null}
+                        {c.variant ? `⤮ ${variantName(t.id, c.variant) ?? 'Var'} · ` : ''}
                         {labels[r]}
                         <span className="h r" data-h="r" />
                       </div>

@@ -7,7 +7,7 @@ import { SPECS, portDef } from '../core/moduleSpecs';
 import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
 import { Rng } from '../core/rng';
 import { pruneSong, remapSongIds } from '../core/song';
-import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, ViewState } from '../core/types';
+import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Variant, ViewState } from '../core/types';
 import { getSettings } from './settings';
 import { store, type UpdateOpts } from './store';
 
@@ -105,6 +105,20 @@ function nudgeKnobs(m: ModuleState, genreId: string, share: number, rng: Rng): M
   return { ...m, params };
 }
 
+export type VariationAmount = 'subtle' | 'medium' | 'wild';
+const AMOUNT: Record<VariationAmount, { knobs: number; pattern: number }> = {
+  subtle: { knobs: 0.2, pattern: 0.3 },
+  medium: { knobs: 0.4, pattern: 0.6 },
+  wild: { knobs: 0.7, pattern: 0.95 },
+};
+
+/** A stored alternative of one module: its knobs nudged and, often, a fresh pattern. */
+export function makeVariant(m: ModuleState, genreId: string, amount: VariationAmount, name: string, rng: Rng = new Rng()): Variant {
+  const nudged = nudgeKnobs(m, genreId, AMOUNT[amount].knobs, rng);
+  const pattern = m.pattern && rng.next() < AMOUNT[amount].pattern ? regeneratePattern(nudged, rng) : m.pattern;
+  return { id: newId('var'), name, params: nudged.params, ...(pattern ? { pattern } : {}) };
+}
+
 /** VARIATION: same patch, new rhythm and a few knobs. Locked modules are untouched. */
 export function variation() {
   store.updatePatch((p) => {
@@ -172,6 +186,54 @@ export function rollPart(type: ModuleType, mode: PartMode) {
     return { ...base, modules: base.modules.map((m) => (m.type === type ? randomizeOne(m, getGenre(base.genre), rng) : m)) };
   });
   requestFit();
+}
+
+const toggleIn = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+
+/** Mixer: switch a track off / on. */
+export function toggleTrackOff(id: string) {
+  store.updatePatch((p) => ({ ...p, mixer: { off: toggleIn(p.mixer?.off ?? [], id), solo: p.mixer?.solo ?? [] } }));
+}
+
+/** Mixer: solo a track. A plain click switches the solo to this track; `add` (Ctrl+click) solos several. */
+export function toggleTrackSolo(id: string, add = false) {
+  store.updatePatch((p) => {
+    const cur = p.mixer?.solo ?? [];
+    const solo = add ? toggleIn(cur, id) : cur.length === 1 && cur[0] === id ? [] : [id];
+    return { ...p, mixer: { off: p.mixer?.off ?? [], solo } };
+  });
+}
+
+/** Right-click "Randomize knobs only": new knob values, pattern and cables stay. */
+export function randomizeKnobs(id: string) {
+  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id && !m.locked ? nudgeKnobs(m, p.genre, 1, new Rng()) : m)) }));
+}
+
+/** Right-click "Pull out all cables". */
+export function unplugModule(id: string) {
+  store.updatePatch((p) => ({ ...p, cables: p.cables.filter((c) => c.from.module !== id && c.to.module !== id) }));
+}
+
+/** CLEAR: an empty rack (the output stays). One undo step. */
+export function clearRack() {
+  store.updatePatch((p) => {
+    const keep = p.modules.filter((m) => m.type === 'output');
+    const ids = new Set(keep.map((m) => m.id));
+    return { ...p, modules: keep, cables: [], song: pruneSong(p.song, ids), mixer: undefined };
+  });
+  store.set({ selected: null });
+}
+
+/** Store a new variation of a module without placing it in Arrange (it shows in the Mixer strip). */
+export function addVariant(id: string, amount: VariationAmount = 'medium') {
+  store.updatePatch((p) => ({
+    ...p,
+    modules: p.modules.map((m) => (m.id === id ? { ...m, variants: [...(m.variants ?? []), makeVariant(m, p.genre, amount, `Var ${(m.variants?.length ?? 0) + 1}`)] } : m)),
+  }));
+}
+
+export function removeVariant(id: string, variantId: string) {
+  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id ? { ...m, variants: (m.variants ?? []).filter((v) => v.id !== variantId) } : m)) }));
 }
 
 export function undo() {
@@ -257,10 +319,13 @@ export function addPart(type: ModuleType) {
   requestFit();
 }
 
+const FACTORY_SEEDS: Record<string, number> = { minimal: 11, detroit: 23, melodic: 37, industrial: 41, acid: 53, deephouse: 67, proghouse: 71, trance: 83, ambient: 97, synthpop: 101, electro: 113, motorik: 127, italo: 131, minimalwave: 139, dnb: 151, ukg: 157, ebm: 163, bigbeat: 167, krautrock: 173 };
+
+/** The factory machine of a genre (deterministic). */
+export const factoryPatch = (genre: string): Patch => factoryPreset(createEmptyPatch(), genre, FACTORY_SEEDS[genre] ?? 1);
+
 export function loadFactoryPreset(genre: string) {
-  const seeds: Record<string, number> = { minimal: 11, detroit: 23, melodic: 37, industrial: 41, acid: 53, deephouse: 67, proghouse: 71, trance: 83, ambient: 97, synthpop: 101, electro: 113, motorik: 127, italo: 131, minimalwave: 139, dnb: 151, ukg: 157, ebm: 163, bigbeat: 167, krautrock: 173 };
-  const base = createEmptyPatch();
-  store.replacePatch({ ...factoryPreset(base, genre, seeds[genre] ?? 1), view: store.get().patch.view }, { selected: null });
+  store.replacePatch({ ...factoryPatch(genre), view: store.get().patch.view }, { selected: null });
   requestFit();
 }
 

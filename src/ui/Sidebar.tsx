@@ -41,6 +41,12 @@ export function Sidebar() {
   const [presets, setPresets] = useState(listPresets);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const hit = (label: string) => !q || label.toLowerCase().includes(q);
+  const sources = SOURCE_TYPES.filter((t) => hit(SPECS[t].label));
+  const effects = EFFECT_TYPES.filter((t) => hit(SPECS[t].label));
+  const genres = GENRES.filter((g) => hit(g.label));
 
   const saveCurrent = () => {
     const n = name.trim() || `Patch ${presets.length + 1}`;
@@ -50,21 +56,28 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <section>
+      <label className="side-search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <circle cx="11" cy="11" r="6" />
+          <path d="M20 20l-4.5-4.5" />
+        </svg>
+        <input value={query} placeholder="Search" onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQuery('')} aria-label="Search modules and presets" />
+      </label>
+      <section hidden={sources.length === 0}>
         <h3>Generators</h3>
-        {SOURCE_TYPES.map((t) => (
+        {sources.map((t) => (
           <ModuleItem key={t} type={t} />
         ))}
       </section>
-      <section>
+      <section hidden={effects.length === 0}>
         <h3>Effects</h3>
-        {EFFECT_TYPES.map((t) => (
+        {effects.map((t) => (
           <ModuleItem key={t} type={t} />
         ))}
       </section>
-      <section>
+      <section hidden={genres.length === 0}>
         <h3>Genre presets</h3>
-        {GENRES.map((g) => (
+        {genres.map((g) => (
           <button key={g.id} className="preset-item" onClick={() => loadFactoryPreset(g.id)} title={`Load the ${g.label} factory machine (${g.bpm[0]}–${g.bpm[1]} BPM)`}>
             <span>{g.label}</span>
             <small>{Math.round((g.bpm[0] + g.bpm[1]) / 2)}</small>
@@ -80,7 +93,7 @@ export function Sidebar() {
           </button>
         </div>
         {presets.length === 0 && <p className="muted">Nothing stored yet.</p>}
-        {presets.map((p) => (
+        {presets.filter((p) => hit(p.name)).map((p) => (
           <div key={p.name} className="preset-item user">
             <button
               onClick={() => {
