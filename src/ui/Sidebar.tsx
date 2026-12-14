@@ -6,6 +6,7 @@ import { addModule, loadFactoryPreset, loadPatch } from '../state/actions';
 import { deletePreset, listPresets, loadPreset, savePreset } from '../state/library';
 import { store } from '../state/store';
 import { Icon } from './Icon';
+import { useRackView } from './rackView';
 import { DND_TYPE } from './workspace/Workspace';
 
 function addAtCenter(type: ModuleType) {
@@ -44,7 +45,8 @@ export function Sidebar() {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const hit = (label: string) => !q || label.toLowerCase().includes(q);
-  const sources = SOURCE_TYPES.filter((t) => hit(SPECS[t].label));
+  const master = useRackView() === 'master';
+  const sources = master ? [] : SOURCE_TYPES.filter((t) => hit(SPECS[t].label));
   const effects = EFFECT_TYPES.filter((t) => hit(SPECS[t].label));
   const genres = GENRES.filter((g) => hit(g.label));
 

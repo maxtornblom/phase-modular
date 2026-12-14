@@ -227,6 +227,31 @@ async function variationCheck(): Promise<Result> {
   }
 }
 
+async function masterChainCheck(): Promise<Result> {
+  const base = testPatch(['clock', 'drums']);
+  const min = { ...createModule('masterin', 0, 0), rack: 'master' as const };
+  const lp = { ...createModule('lowpass', 0, 0), rack: 'master' as const, params: { ...createModule('lowpass', 0, 0).params, cutoff: 150, res: 1 } };
+  const mout = { ...createModule('masterout', 0, 0), rack: 'master' as const };
+  const cab = (id: string, a: ModuleState, ap: string, b: ModuleState, bp: string): Cable => ({ id, from: { module: a.id, port: ap }, to: { module: b.id, port: bp } });
+  const chain = (patched: boolean): Patch => ({
+    ...base,
+    modules: [...base.modules, min, lp, mout],
+    cables: [...base.cables, ...(patched ? [cab('m1', min, 'out', lp, 'in')] : []), cab('m2', lp, 'out', mout, 'in')],
+  });
+  loadPatch(base);
+  if (!audio.playing()) await audio.play(); // the song checks stop the transport
+  await sleep(1200);
+  const bright = await centroid(1500);
+  loadPatch(chain(true));
+  await sleep(1200);
+  const dark = await centroid(1500);
+  const heard = mean(await rmsSeries(800));
+  loadPatch(chain(false));
+  await sleep(1200);
+  const silent = mean(await rmsSeries(800));
+  return { name: 'Master chain processes the whole mix', ok: dark < bright * 0.6 && heard > 0.003 && silent < 0.001, detail: `centroid ${bright.toFixed(0)} Hz -> ${dark.toFixed(0)} Hz through the chain, RMS ${heard.toFixed(3)}; MASTER IN unpatched RMS ${silent.toFixed(4)}` };
+}
+
 async function mutedSyncCheck(): Promise<Result> {
   const base = testPatch(['clock', 'drums']);
   const drumsId = base.modules.find((m) => m.type === 'drums')!.id;
@@ -472,6 +497,7 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
     ['Song mutes are bar-accurate', songMuteCheck],
     ['Muted modules keep sync', mutedSyncCheck],
     ['Variation clips change the sound on the bar line and glide', variationCheck],
+    ['Master chain processes the whole mix', masterChainCheck],
     ['Composer and Settings UI', composerSettingsUi],
   ] as const) {
     try {

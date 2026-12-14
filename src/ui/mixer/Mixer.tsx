@@ -3,7 +3,8 @@ import { SPECS } from '../../core/moduleSpecs';
 import { songTracks } from '../../core/song';
 import type { ModuleState, ModuleType } from '../../core/types';
 import { VARIANT_TYPES } from '../../engine-client/scenes';
-import { addVariant, removeModule, removeVariant, rollPart, setMaster, setParam, toggleTrackOff, toggleTrackSolo } from '../../state/actions';
+import { showPanel } from '../layout';
+import { addVariant, openMasterChain, removeModule, removeVariant, rollPart, setMaster, setParam, toggleTrackOff, toggleTrackSolo } from '../../state/actions';
 import { Icon } from '../Icon';
 import { openMenu } from '../ContextMenu';
 import { goToSource } from '../goToSource';
@@ -241,7 +242,7 @@ export function Mixer() {
           </div>
         </div>
         <div className="mx-foot">
-          <button className="mx-chain" disabled title="The master chain as its own rack: coming later">
+          <button className="mx-chain" onClick={() => (openMasterChain(), showPanel('racks', true))} title="Open the master chain as a rack: add any effect to the whole mix">
             Chain
           </button>
         </div>

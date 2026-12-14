@@ -34,8 +34,37 @@ export interface EnginePatch {
 }
 
 /** Engine-relevant projection (drops view, genre, x/y, locked). Patch is structurally assignable to EnginePatch. */
+/**
+ * The master chain is routed in the patch by MASTER IN -> effects -> MASTER OUT. The engines only know Output modules,
+ * so MASTER IN dissolves: whatever was cabled into the track rack's Output feeds MASTER IN's targets directly (an
+ * effect's `in` sums its sources), and MASTER OUT becomes the one Output. Without a chain the patch is unchanged.
+ */
+export function resolveMasterChain(p: Patch): { modules: Patch['modules']; cables: Cable[] } {
+  const mIn = p.modules.filter((m) => m.type === 'masterin').map((m) => m.id);
+  if (!mIn.length) return { modules: p.modules, cables: p.cables };
+  const feeds = new Set(mIn);
+  const outs = new Set(p.modules.filter((m) => m.type === 'output').map((m) => m.id));
+  const sources = p.cables.filter((c) => outs.has(c.to.module));
+  // MASTER OUT takes over the Output's id so the engine's output node is the same one with or without a chain
+  const outId = p.modules.find((m) => m.type === 'output')?.id;
+  const mOut = new Set(p.modules.filter((m) => m.type === 'masterout').map((m) => m.id));
+  const rename = (r: Cable['to']) => (outId && mOut.has(r.module) ? { ...r, module: outId } : r);
+  const cables: Cable[] = p.cables
+    .filter((c) => !outs.has(c.to.module) && !feeds.has(c.from.module) && !feeds.has(c.to.module))
+    .map((c) => ({ ...c, to: rename(c.to) }));
+  for (const t of p.cables.filter((c) => feeds.has(c.from.module)))
+    for (const s of sources) cables.push({ id: `${s.id}>${t.id}`, from: s.from, to: rename(t.to) });
+  return {
+    modules: p.modules
+      .filter((m) => !outs.has(m.id) && !feeds.has(m.id))
+      .map((m) => (m.type === 'masterout' ? { ...m, type: 'output' as const, ...(outId ? { id: outId } : {}) } : m)),
+    cables,
+  };
+}
+
 export function toEnginePatch(p: Patch): EnginePatch {
   const built = buildScenes(p);
+  const chain = resolveMasterChain(p);
   // Mixer off / solo: silenced tracks get level 0 on the way to the engine (their stored knobs stay untouched).
   const off = new Set(p.mixer?.off);
   const solo = new Set(p.mixer?.solo);
@@ -52,8 +81,8 @@ export function toEnginePatch(p: Patch): EnginePatch {
     master: p.master,
     song: { enabled: p.song.enabled, parts: p.song.parts.map((part) => partWithScenes(part, built.parts.get(part.id))) },
     ...(built.scenes.length ? { scenes: built.scenes.map((sc) => ({ modules: sc.modules.map(quiet) })) } : {}),
-    cables: p.cables,
-    modules: p.modules.map((m) => quiet({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),
+    cables: chain.cables,
+    modules: chain.modules.map((m) => quiet({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),
   };
 }
 

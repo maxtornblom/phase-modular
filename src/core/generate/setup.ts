@@ -79,9 +79,9 @@ class Builder {
 /** Randomize the whole machine in the given genre. Locked modules and harmony survive untouched. */
 export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked): Patch {
   const g = getGenre(genreId);
-  let keep = patch.modules.filter((m) => m.locked || m.type === 'output');
+  let keep = patch.modules.filter((m) => m.locked || m.type === 'output' || m.rack === 'master');
   // on a fresh rack, put the output where the layout expects it
-  if (keep.every((m) => m.type === 'output')) keep = keep.map((m) => ({ ...m, x: COL.out, y: 300 }));
+  if (keep.every((m) => m.type === 'output' || m.rack === 'master')) keep = keep.map((m) => (m.rack === 'master' ? m : { ...m, x: COL.out, y: 300 }));
   const keepIds = new Set(keep.map((m) => m.id));
   const keepCables = patch.cables.filter((c) => keepIds.has(c.from.module) && keepIds.has(c.to.module));
   const b = new Builder(keep, keepCables, g, rng);
@@ -198,6 +198,6 @@ export function addPartSetup(patch: Patch, type: ModuleType, rng: Rng = new Rng(
 
 /** A deterministic factory preset for a genre. */
 export function factoryPreset(base: Patch, genreId: string, seed: number): Patch {
-  const clean: Patch = { ...base, modules: base.modules.filter((m) => m.type === 'output').map((m) => ({ ...m, locked: false })), cables: [], harmony: { ...base.harmony, locked: false } };
+  const clean: Patch = { ...base, modules: base.modules.filter((m) => m.type === 'output' || m.rack === 'master').map((m) => ({ ...m, locked: false })), cables: [], harmony: { ...base.harmony, locked: false } };
   return buildSetup(clean, genreId, new Rng(seed));
 }
