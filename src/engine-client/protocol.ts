@@ -1,5 +1,6 @@
 // Engine wire protocol: JSON-serializable messages shared by every engine (Web Audio, native JUCE).
 import type { Cable, MasterState, ModuleType, ParamValue, Patch, Pattern, SongPart } from '../core/types';
+import { loopSong } from '../core/arrangement';
 import { VARIANT_TYPES, buildScenes, partWithScenes, type EnginePartScenes, type EngineScene } from './scenes';
 
 export const PROTOCOL_VERSION = 1 as const;
@@ -62,13 +63,19 @@ export function resolveMasterChain(p: Patch): { modules: Patch['modules']; cable
   };
 }
 
-export function toEnginePatch(p: Patch): EnginePatch {
+export function toEnginePatch(whole: Patch): EnginePatch {
+  const p = whole.song.loop ? { ...whole, song: loopSong(whole.song) } : whole;
   const built = buildScenes(p);
   const chain = resolveMasterChain(p);
   // Mixer off / solo: silenced tracks get level 0 on the way to the engine (their stored knobs stay untouched).
   const off = new Set(p.mixer?.off);
   const solo = new Set(p.mixer?.solo);
-  const silenced = (m: { id: string; type: string }) => (VARIANT_TYPES as readonly string[]).includes(m.type) && (off.has(m.id) || (solo.size > 0 && !solo.has(m.id)));
+  const rackOf = new Map(p.modules.map((m) => [m.id, `rack:${m.rack ?? 'main'}`]));
+  const silenced = (m: { id: string; type: string }) => {
+    if (!(VARIANT_TYPES as readonly string[]).includes(m.type)) return false;
+    const r = rackOf.get(m.id) ?? 'rack:main';
+    return off.has(m.id) || off.has(r) || (solo.size > 0 && !solo.has(m.id) && !solo.has(r));
+  };
   const quiet = <M extends EngineModuleState>(m: M): M => (silenced(m) ? { ...m, params: { ...m.params, level: 0 } } : m);
   return {
     version: 1,
@@ -99,7 +106,8 @@ export type FileFilter = { name: string; extensions: string[] };
 export type EngineCommand =
   | { type: 'hello'; protocol: number; client: string }
   | { type: 'setPatch'; rev: number; patch: EnginePatch }
-  | { type: 'play' }
+  /** resume: continue from where the last stop left off (native); the Web Audio engine always starts from the top */
+  | { type: 'play'; resume?: boolean }
   | { type: 'stop' }
   /** 0..1, monitor only (not in exports) */
   | { type: 'setOutputLevel'; value: number }
@@ -120,6 +128,8 @@ export type EngineCommand =
   | { type: 'host.saveFile'; name: string; filters: FileFilter[]; text?: string; fromPath?: string; dataBase64?: string }
   | { type: 'host.openFile'; filters: FileFilter[] }
   | { type: 'host.audioSettings' }
+  | { type: 'audio.get' }
+  | { type: 'audio.set'; driver?: string; device?: string; sampleRate?: number; bufferSize?: number }
   | { type: 'host.selftestResult'; result: unknown };
 
 export interface CommandEnvelope {
@@ -220,6 +230,19 @@ export type EngineEvent =
   | { type: 'exportProgress'; exportId: string; fraction: number }
   | { type: 'log'; level: 'info' | 'warn' | 'error'; message: string };
 
+/** Output device choice and what the system offers (native engine). `error` is set when a change was refused. */
+export interface AudioDevices {
+  types: { driver: string; devices: string[] }[];
+  driver: string;
+  device?: string;
+  sampleRate?: number;
+  bufferSize?: number;
+  sampleRates?: number[];
+  bufferSizes?: number[];
+  latencyMs?: number;
+  error?: string;
+}
+
 export interface ReplyMap {
   hello: EngineInfo;
   getStats: EngineStats;
@@ -230,5 +253,7 @@ export interface ReplyMap {
   'host.saveFile': string | null;
   'host.readExport': string;
   'host.openFile': { path: string; text: string } | null;
+  'audio.get': AudioDevices;
+  'audio.set': AudioDevices;
   [k: string]: unknown;
 }

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EFFECT_TYPES, SPECS, portOffset } from '../../core/moduleSpecs';
 import { estimateHeight } from '../../core/patch';
 import type { ModuleState, ModuleType, Patch, PortDef } from '../../core/types';
-import { addModule, closeMasterChain, connect, disconnect, moveModule, openMasterChain, select, setView, showRack } from '../../state/actions';
+import { addModule, closeMasterChain, connect, disconnect, moveModule, openMasterChain, select, setView } from '../../state/actions';
 import { setSettings, useSettings } from '../../state/settings';
 import { store, useStore } from '../../state/store';
 import { Icon } from '../Icon';
-import { getRackView, useRackView } from '../rackView';
+import { getRackView, rackOf, useRackView } from '../rackView';
+import { RackTabs } from './RackTabs';
 import { Cables, SIGNAL_COLORS, type PendingCable } from './Cables';
 import { ModulePanel } from './ModulePanel';
 
@@ -27,11 +28,11 @@ function warning(m: ModuleState, patched: string): string | null {
 
 /** Fit all modules into the visible area. */
 export function fitView(el: HTMLElement, patch: Patch, maxZoom = 1.1) {
-  const master = getRackView() === 'master';
-  const ms = patch.modules.filter((m) => (m.rack === 'master') === master);
+  const view = getRackView();
+  const ms = patch.modules.filter((m) => rackOf(m) === view);
   if (!ms.length) return;
   const x0 = Math.min(...ms.map((m) => m.x)) - 60;
-  const y0 = Math.min(...ms.map((m) => m.y)) - 40;
+  const y0 = Math.min(...ms.map((m) => m.y)) - 70;
   const x1 = Math.max(...ms.map((m) => m.x + SPECS[m.type].width)) + 60;
   const y1 = Math.max(...ms.map((m) => m.y + estimateHeight(m.type))) + 40;
   const r = el.getBoundingClientRect();
@@ -44,7 +45,7 @@ export function Workspace() {
   const allModules = useStore((s) => s.patch.modules);
   const allCables = useStore((s) => s.patch.cables);
   const hasChain = useMemo(() => allModules.some((m) => m.type === 'masterin'), [allModules]);
-  const modules = useMemo(() => allModules.filter((m) => (m.rack === 'master') === (rackView === 'master')), [allModules, rackView]);
+  const modules = useMemo(() => allModules.filter((m) => rackOf(m) === rackView), [allModules, rackView]);
   const cables = useMemo(() => {
     const ids = new Set(modules.map((m) => m.id));
     return allCables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module));
@@ -296,7 +297,7 @@ export function Workspace() {
         })}
         <Cables cables={cables} modules={moduleMap} pending={pending} />
       </div>
-      {rackView === 'main' && modules.length <= 1 && (
+      {rackView !== 'master' && modules.length <= 1 && (
         <div className="empty-hint">
           <div className="big">Empty rack</div>
           <div>Drag modules in from the left and patch them with cables,</div>
@@ -305,6 +306,7 @@ export function Workspace() {
           </div>
         </div>
       )}
+      <RackTabs />
       <div className="legend">
         {Object.entries(SIGNAL_COLORS).map(([k, c]) => (
           <span key={k}>
@@ -314,9 +316,6 @@ export function Workspace() {
         ))}
       </div>
       <div className="rack-toolbar" onPointerDown={(e) => e.stopPropagation()}>
-        <button className={rackView === 'main' ? 'on' : ''} onClick={() => showRack('main')} title="The track rack">
-          Rack
-        </button>
         <button className={rackView === 'master' ? 'on' : ''} onClick={openMasterChain} title="The master chain: MASTER IN, any effects, MASTER OUT">
           Master
         </button>

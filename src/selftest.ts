@@ -72,7 +72,7 @@ function testPatch(types: ModuleType[]): Patch {
     }
   }
   if (prev) cables.push({ id: `c-${prev.id}-out`, from: { module: prev.id, port: 'out' }, to: { module: out.id, port: 'in' } });
-  return { ...p, swing: 0, groove: 0, modules: [{ ...out, x: 100 + types.length * 360, y: 100 }, ...ms], cables };
+  return { ...p, swing: 0, groove: 0, mixer: undefined, racks: undefined, modules: [{ ...out, x: 100 + types.length * 360, y: 100 }, ...ms], cables };
 }
 
 /** Key-order independent JSON for deep comparison. */
@@ -250,6 +250,61 @@ async function masterChainCheck(): Promise<Result> {
   await sleep(1200);
   const silent = mean(await rmsSeries(800));
   return { name: 'Master chain processes the whole mix', ok: dark < bright * 0.6 && heard > 0.003 && silent < 0.001, detail: `centroid ${bright.toFixed(0)} Hz -> ${dark.toFixed(0)} Hz through the chain, RMS ${heard.toFixed(3)}; MASTER IN unpatched RMS ${silent.toFixed(4)}` };
+}
+
+async function loopCheck(): Promise<Result> {
+  const base = testPatch(['clock', 'drums']);
+  const drums = base.modules.find((m) => m.type === 'drums')!;
+  const sr = sampleRate();
+  const bar = Math.round(16 * (60 / base.bpm / 4) * sr);
+  const song = lanesToSong({ [drums.id]: [{ start: 0, len: 2 }] }, [drums.id], { enabled: true, parts: [] });
+  try {
+    const frames = async (loop?: { start: number; len: number }) => {
+      loadPatch({ ...base, song: { ...song, ...(loop ? { loop } : {}) } });
+      await sleep(400);
+      const wav = await loadExportBytes(await audio.exportAudio({ kind: 'song' }));
+      return (wav.byteLength - 44) / 4;
+    };
+    const whole = await frames();
+    const looped = await frames({ start: 1, len: 1 });
+    return { name: 'Loop region limits the song', ok: Math.abs(whole - 2 * bar) < 64 && Math.abs(looped - bar) < 64, detail: `whole ${whole} frames (2 bars = ${2 * bar}), looped ${looped} (1 bar = ${bar})` };
+  } finally {
+    store.updatePatch((q) => ({ ...q, song: { ...q.song, enabled: false } }));
+  }
+}
+
+async function audioDeviceCheck(): Promise<Result> {
+  const a = await audio.request({ type: 'audio.get' });
+  if (!a.device || !a.sampleRate || !a.bufferSize) return { name: 'Audio device settings', ok: false, detail: `no device info: ${JSON.stringify(a)}` };
+  loadPatch(testPatch(['clock', 'drums']));
+  const sizes = a.bufferSizes ?? [];
+  const other = sizes.find((b) => b >= 128 && b !== a.bufferSize);
+  const b = other ? await audio.request({ type: 'audio.set', bufferSize: other }) : a;
+  if (!audio.playing()) await audio.play();
+  await sleep(1000);
+  const rms = mean(await rmsSeries(800));
+  const back = other ? await audio.request({ type: 'audio.set', bufferSize: a.bufferSize }) : b;
+  return { name: 'Audio device settings', ok: !b.error && b.bufferSize === (other ?? a.bufferSize) && rms > 0.003 && back.bufferSize === a.bufferSize, detail: `${a.device} ${a.sampleRate} Hz, buffer ${a.bufferSize} -> ${b.bufferSize} (${sizes.length} sizes offered), RMS ${rms.toFixed(3)}${b.error ? `, error ${b.error}` : ''}` };
+}
+
+async function racksCheck(): Promise<Result> {
+  const base = testPatch(['clock', 'drums']);
+  const extra = testPatch(['clock', 'bass']);
+  const rack = 'rack-test';
+  const second = extra.modules.map((m) => ({ ...m, id: `r2-${m.id}`, rack }));
+  const cables = extra.cables.map((c) => ({ ...c, id: `r2-${c.id}`, from: { ...c.from, module: `r2-${c.from.module}` }, to: { ...c.to, module: `r2-${c.to.module}` } }));
+  const both = (mixer?: Patch['mixer']): Patch => ({ ...base, racks: [{ id: rack, name: 'Rack 2' }], modules: [...base.modules, ...second], cables: [...base.cables, ...cables], mixer });
+  loadPatch(both());
+  if (!audio.playing()) await audio.play(); // the song checks stop the transport
+  await sleep(1200);
+  const all = mean(await rmsSeries(1200));
+  loadPatch(both({ off: ['rack:main'], solo: [] }));
+  await sleep(900);
+  const second_only = mean(await rmsSeries(1200));
+  loadPatch(both({ off: ['rack:main', `rack:${rack}`], solo: [] }));
+  await sleep(900);
+  const none = mean(await rmsSeries(1000));
+  return { name: 'Racks play together and switch off separately', ok: all > 0.01 && second_only > 0.003 && second_only < all && none < 0.001, detail: `both ${all.toFixed(3)}, only rack 2 ${second_only.toFixed(3)}, both off ${none.toFixed(4)}` };
 }
 
 async function mutedSyncCheck(): Promise<Result> {
@@ -498,6 +553,9 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
     ['Muted modules keep sync', mutedSyncCheck],
     ['Variation clips change the sound on the bar line and glide', variationCheck],
     ['Master chain processes the whole mix', masterChainCheck],
+    ['Racks play together and switch off separately', racksCheck],
+    ['Audio device settings', audioDeviceCheck],
+    ['Loop region limits the song', loopCheck],
     ['Composer and Settings UI', composerSettingsUi],
   ] as const) {
     try {

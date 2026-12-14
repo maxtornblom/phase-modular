@@ -43,6 +43,13 @@ textarea {
   -webkit-user-select: text;
 }
 
+html {
+  color-scheme: dark;
+}
+html[data-theme='light'] {
+  color-scheme: light;
+}
+
 button,
 select,
 input {
@@ -52,6 +59,12 @@ input {
 
 button {
   cursor: pointer;
+}
+
+option,
+optgroup {
+  background: var(--panel);
+  color: var(--text);
 }
 
 select {
@@ -881,10 +894,10 @@ input:focus-visible {
   opacity: 1;
 }
 .jack-in .jack-label {
-  right: 19px;
+  left: 16px; /* inside the box, so the label never hangs outside the module */
 }
 .jack-out .jack-label {
-  left: 19px;
+  right: 16px;
 }
 .jack:hover .jack-label {
   color: var(--text);
@@ -1492,3 +1505,88 @@ input:focus-visible {
 .export-range { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
 .export-status { font-size: 12px; }
 .wa-continue.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* rack tabs */
+.rack-tabs {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  z-index: 5;
+}
+.rack-tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 7px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: default;
+}
+.rack-tab:hover {
+  color: var(--text);
+}
+.rack-tab.on {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.rack-tab.off .rt-name {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.rack-tab input {
+  width: 90px;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+}
+.rt-btn {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+  background: transparent;
+  padding: 0;
+}
+.rt-btn.lit {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.rt-s {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0;
+}
+.rt-s.on {
+  background: var(--accent);
+  color: #fff;
+}
+.rack-tab-add {
+  width: 30px;
+  height: 30px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+}
+.rack-tab-add:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
