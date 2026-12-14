@@ -8,6 +8,11 @@ add_subdirectory(hosting)
 # Long-term fix (D): link one shared JUCE static lib instead of the JUCE module targets.
 if(UNIX AND NOT APPLE)
     target_link_libraries(phase_hosting PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS)
+elseif(WIN32)
+    # same reason on Windows: its copy of juce_gui_extra needs the WebView2 headers (JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING)
+    list(APPEND CMAKE_MODULE_PATH "${juce_SOURCE_DIR}/extras/Build/CMake")
+    find_package(WebView2 REQUIRED)
+    target_link_libraries(phase_hosting PRIVATE juce::juce_webview2)
 endif()
 
 set(PHASE_WEBUI_DIST "${PROJECT_SOURCE_DIR}/../dist" CACHE PATH "Built web UI (Vite dist/) to embed")
