@@ -1,7 +1,7 @@
 // Patch construction, ids, validation and (de)serialization.
 import { SPECS, defaultParams } from './moduleSpecs';
 import { defaultSong, normalizeSong } from './song';
-import type { Cable, ModuleState, ModuleType, Patch, Variant } from './types';
+import type { Cable, ModuleState, ModuleType, Patch, Rack, Variant } from './types';
 
 let counter = 0;
 export function newId(prefix: string): string {
@@ -54,8 +54,11 @@ export function parsePatch(json: string): Patch {
   }
   const base = createEmptyPatch();
   const modules: ModuleState[] = [];
+  const racks = parseRacks(raw.racks);
+  const rackIds = new Set(['main', 'master', ...racks.map((r) => r.id)]);
   for (const m of raw.modules as unknown[]) {
     if (!isObj(m) || typeof m.id !== 'string' || !(String(m.type) in SPECS)) continue;
+    if (m.rack !== undefined && !rackIds.has(String(m.rack))) continue; // a module of a rack that is gone
     const type = m.type as ModuleType;
     modules.push({
       id: m.id,
@@ -65,12 +68,15 @@ export function parsePatch(json: string): Patch {
       params: { ...defaultParams(type), ...(isObj(m.params) ? (m.params as ModuleState['params']) : {}) },
       pattern: isObj(m.pattern) ? (m.pattern as unknown as ModuleState['pattern']) : undefined,
       locked: !!m.locked,
-      ...(m.rack === 'master' ? { rack: 'master' as const } : {}),
+      ...(typeof m.rack === 'string' && m.rack !== '' && m.rack !== 'main' ? { rack: m.rack } : {}),
       ...parseVariants(m.variants),
     });
   }
-  if (!modules.some((m) => m.type === 'output')) modules.push(base.modules[0]);
+  if (!modules.some((m) => m.type === 'output' && !m.rack)) modules.push(base.modules[0]);
+  for (const r of racks) if (!modules.some((m) => m.type === 'output' && m.rack === r.id)) modules.push({ ...createModule('output', 1420, 300), rack: r.id });
   const ids = new Set(modules.map((m) => m.id));
+  for (const r of racks) ids.add(`rack:${r.id}`);
+  ids.add('rack:main');
   const cables = (raw.cables as Cable[]).filter((c) => isObj(c) && ids.has(c.from?.module) && ids.has(c.to?.module));
   const p = raw as Partial<Patch>;
   return {
@@ -86,9 +92,15 @@ export function parsePatch(json: string): Patch {
     view: { ...base.view, ...(isObj(p.view) ? p.view : {}) },
     modules,
     cables,
+    ...(racks.length ? { racks } : {}),
     song: normalizeSong(p.song, ids),
     ...parseMixer(p.mixer, ids),
   };
+}
+
+function parseRacks(raw: unknown): Rack[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((r): r is Rack => isObj(r) && typeof r.id === 'string' && r.id !== '' && r.id !== 'main' && r.id !== 'master').map((r) => ({ id: r.id, name: typeof r.name === 'string' && r.name.trim() ? r.name.slice(0, 40) : 'Rack' }));
 }
 
 function parseVariants(raw: unknown): { variants: Variant[] } | Record<string, never> {

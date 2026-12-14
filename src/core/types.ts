@@ -98,8 +98,8 @@ export interface ModuleState {
   params: Record<string, ParamValue>;
   pattern?: Pattern;
   locked: boolean;
-  /** 'master': lives in the master chain rack (MASTER IN -> effects -> MASTER OUT), not the track rack */
-  rack?: 'master';
+  /** Which rack the module lives in: absent = the first rack, 'master' = the master chain, else a Patch.racks id */
+  rack?: string;
   /** Alternative states (drums, bass, lead, pad) that Arrange clips can play instead of the module's own */
   variants?: Variant[];
 }
@@ -166,6 +166,14 @@ export interface Song {
   parts: SongPart[];
   /** Arrange lanes (track id -> clips). Absent on old files: derived from the sections' mutes. */
   lanes?: Record<string, Clip[]>;
+  /** Loop region (bars from the start of the song): when set, the song plays only this stretch, over and over */
+  loop?: { start: number; len: number };
+}
+
+/** An extra rack (tab). The first rack is implicit; its modules carry no `rack`. */
+export interface Rack {
+  id: string;
+  name: string;
 }
 
 export interface Patch {
@@ -181,8 +189,10 @@ export interface Patch {
   master: MasterState;
   modules: ModuleState[];
   cables: Cable[];
+  /** Extra racks beside the first: each its own Output and clock, all on the one transport */
+  racks?: Rack[];
   view: ViewState;
-  /** Mixer switches: tracks turned off, and soloed tracks (when any, only those play). Not part of the sound itself. */
+  /** Mixer switches: tracks (and racks, as `rack:<id>`, `rack:main` for the first) turned off, and soloed ones (when any, only those play). Not part of the sound itself. */
   mixer?: { off: string[]; solo: string[] };
 }
 

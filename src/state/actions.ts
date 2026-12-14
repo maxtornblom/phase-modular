@@ -7,8 +7,8 @@ import { SPECS, portDef } from '../core/moduleSpecs';
 import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
 import { Rng } from '../core/rng';
 import { pruneSong, remapSongIds } from '../core/song';
-import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Variant, ViewState } from '../core/types';
-import { getRackView, setRackView, type RackView } from '../ui/rackView';
+import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Rack, Variant, ViewState } from '../core/types';
+import { getRackView, rackOf, setRackView, type RackView } from '../ui/rackView';
 import { getSettings } from './settings';
 import { store, type UpdateOpts } from './store';
 
@@ -39,19 +39,36 @@ export function select(id: string | null) {
   store.set({ selected: id });
 }
 
+/** The rack the part buttons, RANDOM and friends act on: the one on screen (the master chain isn't a track rack). */
+const currentRack = (): RackView => (getRackView() === 'master' ? 'main' : getRackView());
+
+/** Run a whole-patch generator on one rack only; the other racks and the master chain stay as they are. */
+function inRack(p: Patch, rack: RackView, fn: (sub: Patch) => Patch): Patch {
+  const mine = (m: ModuleState) => rackOf(m) === rack;
+  const ids = new Set(p.modules.filter(mine).map((m) => m.id));
+  const r = fn({ ...p, modules: p.modules.filter(mine), cables: p.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module)) });
+  const tag = (m: ModuleState): ModuleState => {
+    const { rack: _r, ...rest } = m;
+    return rack === 'main' ? rest : { ...rest, rack };
+  };
+  const modules = [...p.modules.filter((m) => !mine(m)), ...r.modules.map(tag)];
+  const cables = [...p.cables.filter((c) => !ids.has(c.from.module) && !ids.has(c.to.module)), ...r.cables];
+  return { ...r, racks: p.racks, mixer: p.mixer, song: pruneSong(p.song, new Set(modules.map((m) => m.id))), modules, cables };
+}
+
 /** True for the modules of the master chain rack (MASTER IN, MASTER OUT and the effects between). */
 export const inMasterRack = (m: ModuleState) => m.rack === 'master';
 
 export function addModule(type: ModuleType, x: number, y: number): string {
-  const master = getRackView() === 'master';
+  const rack = getRackView();
   const m = createModule(type, Math.round(x), Math.round(y));
-  if (master) m.rack = 'master';
+  if (rack !== 'main') m.rack = rack;
   const pattern = regeneratePattern(m, new Rng());
   if (pattern) m.pattern = pattern;
   store.updatePatch((p) => {
     const cables = [...p.cables];
     // convenience: clock new generators from an existing clock
-    const clock = master ? undefined : p.modules.find((x) => x.type === 'clock');
+    const clock = rack === 'master' ? undefined : p.modules.find((x) => x.type === 'clock' && rackOf(x) === rack);
     if (clock && SPECS[type].ports.some((pt) => pt.id === 'clk' && pt.dir === 'in')) {
       cables.push({ id: newId('c'), from: { module: clock.id, port: 'out' }, to: { module: m.id, port: 'clk' } });
     }
@@ -129,8 +146,9 @@ export function makeVariant(m: ModuleState, genreId: string, amount: VariationAm
 export function variation() {
   store.updatePatch((p) => {
     const rng = new Rng();
+    const view = getRackView();
     const modules = p.modules.map((m) => {
-      if (m.locked) return m;
+      if (m.locked || rackOf(m) !== view) return m;
       let next = nudgeKnobs(m, p.genre, 0.25, rng);
       if (m.pattern && rng.next() < 0.7) next = { ...next, pattern: regeneratePattern(next, rng) };
       return next;
@@ -143,7 +161,8 @@ export function variation() {
 export function randomKnobs() {
   store.updatePatch((p) => {
     const rng = new Rng();
-    return { ...p, modules: p.modules.map((m) => (m.locked ? m : nudgeKnobs(m, p.genre, 1, rng))) };
+    const view = getRackView();
+    return { ...p, modules: p.modules.map((m) => (m.locked || rackOf(m) !== view ? m : nudgeKnobs(m, p.genre, 1, rng))) };
   });
 }
 
@@ -174,8 +193,8 @@ function soloPatch(p: Patch, keep: ModuleType): Patch {
 }
 
 /** Part buttons: REPLACE re-rolls the part, ADD layers a second one, SOLO keeps only this part. Locked modules are never re-rolled. */
-export function rollPart(type: ModuleType, mode: PartMode) {
-  store.updatePatch((p) => {
+export function rollPart(type: ModuleType, mode: PartMode, rack: RackView = currentRack()) {
+  store.updatePatch((whole) => inRack(whole, rack, (p) => {
     const rng = new Rng();
     let base = mode === 'solo' ? soloPatch(p, type) : p;
     const existing = base.modules.filter((m) => m.type === type);
@@ -190,7 +209,7 @@ export function rollPart(type: ModuleType, mode: PartMode) {
       return { ...base, modules: [...base.modules, copy], cables: [...base.cables, ...extra] };
     }
     return { ...base, modules: base.modules.map((m) => (m.type === type ? randomizeOne(m, getGenre(base.genre), rng) : m)) };
-  });
+  }));
   requestFit();
 }
 
@@ -222,11 +241,12 @@ export function unplugModule(id: string) {
 
 /** CLEAR: an empty rack (the output stays). One undo step. */
 export function clearRack() {
-  store.updatePatch((p) => {
-    const keep = p.modules.filter((m) => m.type === 'output' || m.rack === 'master');
-    const ids = new Set(keep.map((m) => m.id));
-    return { ...p, modules: keep, cables: p.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module)), song: pruneSong(p.song, ids), mixer: undefined };
-  });
+  store.updatePatch((whole) =>
+    inRack(whole, currentRack(), (p) => {
+      const keep = p.modules.filter((m) => m.type === 'output');
+      return { ...p, modules: keep, cables: [] };
+    }),
+  );
   store.set({ selected: null });
 }
 
@@ -311,6 +331,53 @@ export function showRack(v: RackView) {
   requestFit();
 }
 
+const rackName = (p: Patch, id: RackView) => (id === 'main' ? 'Rack 1' : p.racks?.find((r) => r.id === id)?.name ?? 'Rack');
+
+/** A new empty rack (its own Output) as another tab, shown right away. One undo step. */
+export function addRack(): string {
+  const id = newId('rack');
+  store.updatePatch((p) => {
+    const rack: Rack = { id, name: `Rack ${(p.racks?.length ?? 0) + 2}` };
+    return { ...p, racks: [...(p.racks ?? []), rack], modules: [...p.modules, { ...createModule('output', 1420, 300), rack: id }] };
+  });
+  store.set({ selected: null });
+  showRack(id);
+  return id;
+}
+
+export function renameRack(id: string, name: string) {
+  const n = name.trim().slice(0, 40);
+  if (!n) return;
+  store.updatePatch((p) => ({ ...p, racks: p.racks?.map((r) => (r.id === id ? { ...r, name: n } : r)) }), { coalesce: `rack-name-${id}` });
+}
+
+/** Copy a rack with all its modules and cables as a new tab. */
+export function duplicateRack(id: RackView) {
+  if (id === 'master') return;
+  const newRack = newId('rack');
+  store.updatePatch((p) => {
+    const src = p.modules.filter((m) => rackOf(m) === id);
+    const map = new Map(src.map((m) => [m.id, newId(m.type)]));
+    const modules = src.map((m) => ({ ...m, id: map.get(m.id)!, rack: newRack, locked: false, params: { ...m.params } }));
+    const cables = p.cables.filter((c) => map.has(c.from.module) && map.has(c.to.module)).map((c) => ({ id: newId('c'), from: { ...c.from, module: map.get(c.from.module)! }, to: { ...c.to, module: map.get(c.to.module)! } }));
+    return { ...p, racks: [...(p.racks ?? []), { id: newRack, name: `${rackName(p, id)} copy` }], modules: [...p.modules, ...modules], cables: [...p.cables, ...cables] };
+  });
+  showRack(newRack);
+}
+
+/** Delete a rack with everything in it (the first rack can't be deleted; use CLEAR). One undo step. */
+export function removeRack(id: string) {
+  store.updatePatch((p) => {
+    if (!p.racks?.some((r) => r.id === id)) return p;
+    const gone = new Set(p.modules.filter((m) => m.rack === id).map((m) => m.id));
+    const modules = p.modules.filter((m) => !gone.has(m.id));
+    const key = `rack:${id}`;
+    const mixer = p.mixer ? { off: p.mixer.off.filter((x) => x !== key && !gone.has(x)), solo: p.mixer.solo.filter((x) => x !== key && !gone.has(x)) } : undefined;
+    return { ...p, racks: p.racks.filter((r) => r.id !== id), modules, cables: p.cables.filter((c) => !gone.has(c.from.module) && !gone.has(c.to.module)), song: pruneSong(p.song, new Set(modules.map((m) => m.id))), mixer };
+  });
+  if (getRackView() === id) showRack('main');
+}
+
 /** Open the master chain, creating MASTER IN -> MASTER OUT on first use (one undo step). */
 export function openMasterChain() {
   if (!store.get().patch.modules.some((m) => m.type === 'masterin')) {
@@ -340,17 +407,17 @@ export function requestFit() {
 
 export function randomizeAll(genre?: string) {
   const first = store.get().patch.modules.length <= 1;
-  store.updatePatch((p) => {
-    const keepHarmony = getSettings().randomizeRespectsHarmonyLock ? p.harmony.locked : false;
-    const next = buildSetup(p, genre ?? p.genre, new Rng(), [], keepHarmony);
-    return { ...next, song: remapSongIds(p.song, p.modules, next.modules) };
+  store.updatePatch((whole) => {
+    const keepHarmony = getSettings().randomizeRespectsHarmonyLock ? whole.harmony.locked : false;
+    const next = inRack(whole, currentRack(), (p) => buildSetup(p, genre ?? p.genre, new Rng(), [], keepHarmony));
+    return { ...next, song: remapSongIds(whole.song, whole.modules, next.modules) };
   });
   if (first || genre) requestFit();
 }
 
 /** Add a single source part to the current patch, properly generated and wired. */
 export function addPart(type: ModuleType) {
-  store.updatePatch((p) => addPartSetup(p, type, new Rng()));
+  store.updatePatch((whole) => inRack(whole, currentRack(), (p) => addPartSetup(p, type, new Rng())));
   requestFit();
 }
 

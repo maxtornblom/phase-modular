@@ -11,6 +11,7 @@ import { store, useCanRedo, useCanUndo, usePatch } from '../state/store';
 import { setTheme, useTheme } from './theme';
 import { openMenu } from './ContextMenu';
 import { onFrame } from './activity';
+import { PART_DND, rackOf, useRackView } from './rackView';
 import { Icon } from './Icon';
 
 /** Stable dot colour per genre, spread around the hue wheel. */
@@ -28,14 +29,21 @@ const MODES: { id: PartMode; tip: string }[] = [
 
 function PartButtons({ mode }: { mode: PartMode }) {
   const modules = usePatch((p) => p.modules);
+  const view = useRackView();
+  const here = view === 'master' ? 'main' : view;
   return (
     <div className="part-buttons">
       <span className="row-label">Parts</span>
       {PART_TYPES.map((t) => {
-        const present = modules.some((m) => m.type === t);
+        const present = modules.some((m) => m.type === t && rackOf(m) === here);
         return (
           <button
             key={t}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData(PART_DND, t);
+              e.dataTransfer.effectAllowed = 'copy';
+            }}
             className={`part-btn cat-${SPECS[t].category}${present ? ' present' : ''}`}
             onClick={() => rollPart(t, mode)}
             onContextMenu={(e) =>
@@ -92,9 +100,10 @@ export function useTransport() {
   const [playing, setPlaying] = useState(engine.playing());
   // follow the engine (export can start playback on its own)
   useEffect(() => onFrame(() => setPlaying(engine.playing())), []);
-  const toggle = async () => {
+  /** `resume` (Shift+Space): play on from where it stopped instead of from the start */
+  const toggle = async (resume = false) => {
     if (engine.playing()) engine.stop();
-    else await engine.play();
+    else await engine.play(resume);
     setPlaying(engine.playing());
   };
   return { playing, toggle };
@@ -173,7 +182,7 @@ export function TopBar({ transport, composerOpen, onToggleComposer, onOpenSettin
         </button>
         <DragNumber label="BPM" value={bpm} min={80} max={180} onChange={(v) => setGlobal({ bpm: v })} />
         <div className="transport">
-          <button className={`play${transport.playing ? ' on' : ''}`} onClick={transport.toggle} title="Play / Stop (Space)" aria-label={transport.playing ? 'Stop' : 'Play'}>
+          <button className={`play${transport.playing ? ' on' : ''}`} onClick={() => transport.toggle()} title="Play from the start / Stop (Space). Shift+Space continues from where it stopped" aria-label={transport.playing ? 'Stop' : 'Play'}>
             <Icon name={transport.playing ? 'stop' : 'play'} size={16} />
           </button>
           <button className="stop-btn" onClick={() => transport.playing && transport.toggle()} disabled={!transport.playing} title="Stop" aria-label="Stop">

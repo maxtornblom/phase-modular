@@ -87,13 +87,14 @@ function Fader({ value, onChange, label, meter }: { value: number; onChange: (v:
   );
 }
 
-/** Meter driver: note activity kicks the bar up, it falls back each frame (written straight to the DOM). */
-const activityMeter = (id: string) => (bar: HTMLDivElement) => {
+/** Meter driver: note activity kicks the bar up, it falls back each frame (written straight to the DOM).
+ *  The bar follows the strip's fader: `gain()` is the part's level knob, 0.8 being what the raw kick is scaled for. */
+const activityMeter = (id: string, gain: () => number) => (bar: HTMLDivElement) => {
   let level = 0;
   const off = onActivity(id, (v) => (level = Math.max(level, Math.min(1, 0.3 + Math.abs(v) * 0.35))));
   const stop = onFrame(() => {
     level *= 0.9;
-    bar.style.setProperty('--cover', `${(1 - toPos(level)) * 100}%`);
+    bar.style.setProperty('--cover', `${(1 - toPos(Math.min(1, (level * gain()) / 0.8))) * 100}%`);
   });
   return () => (off(), stop());
 };
@@ -106,10 +107,12 @@ const masterMeter = (bar: HTMLDivElement) => {
   });
 };
 
-function Strip({ m, index, label, off, solo }: { m: ModuleState; index: number; label: string; off: boolean; solo: boolean }) {
+function Strip({ m, index, label, rack, off, solo }: { m: ModuleState; index: number; label: string; rack?: string; off: boolean; solo: boolean }) {
   const spec = SPECS[m.type];
   const level = Number(m.params.level ?? 0.8);
-  const meter = useMemo(() => activityMeter(m.id), [m.id]);
+  const gain = useRef(level);
+  gain.current = level;
+  const meter = useMemo(() => activityMeter(m.id, () => gain.current), [m.id]);
   return (
     <div
       className={`mx-strip${off ? ' off' : ''}${solo ? ' soloed' : ''}`}
@@ -129,6 +132,7 @@ function Strip({ m, index, label, off, solo }: { m: ModuleState; index: number; 
       <div className="mx-head">
         <span className="mx-title" onDoubleClick={() => goToSource(m.id)} title="Double-click: go to source">
           {label}
+          {rack && <small className="mx-rack">{rack}</small>}
         </span>
         <button className="mx-x" onClick={() => removeModule(m.id)} title="Remove this part from the rack (Undo brings it back)" aria-label={`Remove ${label}`}>
           ×
@@ -204,7 +208,8 @@ const ADDABLE: ModuleType[] = ['drums', 'bass', 'lead', 'pad'];
 
 export function Mixer() {
   const patch = usePatch((p) => p);
-  const tracks = songTracks(patch).filter((m) => (VARIANT_TYPES as readonly string[]).includes(m.type));
+  const rackIndex = (m: ModuleState) => (m.rack ? 1 + (patch.racks?.findIndex((r) => r.id === m.rack) ?? -1) : 0);
+  const tracks = songTracks(patch).filter((m) => (VARIANT_TYPES as readonly string[]).includes(m.type)).sort((a, b) => rackIndex(a) - rackIndex(b));
   const off = new Set(patch.mixer?.off);
   const solo = new Set(patch.mixer?.solo);
   const counts: Record<string, number> = {};
@@ -215,11 +220,12 @@ export function Mixer() {
     return counts[t.type] > 1 ? `${SPECS[t.type].label} ${seen[t.type]}` : SPECS[t.type].label;
   };
   const master = patch.master;
+  const rackLabel = (m: ModuleState) => (patch.racks?.length ? (m.rack ? patch.racks.find((r) => r.id === m.rack)?.name : 'Rack 1') : undefined);
 
   return (
     <div className="mixer">
       {tracks.map((m, i) => (
-        <Strip key={m.id} m={m} index={i} label={label(m)} off={off.has(m.id)} solo={solo.has(m.id)} />
+        <Strip key={m.id} m={m} index={i} label={label(m)} rack={rackLabel(m)} off={off.has(m.id)} solo={solo.has(m.id)} />
       ))}
       <button
         className="mx-add"
