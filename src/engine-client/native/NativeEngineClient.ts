@@ -115,9 +115,9 @@ export class NativeEngineClient implements EngineClient {
     this.request(cmd).catch((err) => !this.disposed && console.warn(`[phase] ${cmd.type} failed:`, err instanceof Error ? err.message : err));
   }
 
-  async play(): Promise<void> {
+  async play(resume = false): Promise<void> {
     this.flushPatch();
-    await this.request({ type: 'play' });
+    await this.request(resume ? { type: 'play', resume: true } : { type: 'play' });
   }
 
   stop(): void {

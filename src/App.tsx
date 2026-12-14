@@ -49,7 +49,7 @@ export function App() {
       } else if (e.code === 'Space') {
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur?.(); // don't also re-click a focused button
-        transport.toggle();
+        transport.toggle(e.shiftKey);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) {
         removeModule(sel);
       } else if (mod && e.key.toLowerCase() === 'd' && sel) {

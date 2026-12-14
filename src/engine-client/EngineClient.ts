@@ -26,7 +26,7 @@ export interface EngineClient {
   info(): EngineInfo | null;
 
   setPatch(p: EnginePatch): void;
-  play(): Promise<void>;
+  play(resume?: boolean): Promise<void>;
   stop(): void;
   setOutputLevel(v: number): void;
   setLookahead(s: number): void;

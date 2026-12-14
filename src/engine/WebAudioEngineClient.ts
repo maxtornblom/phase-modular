@@ -94,7 +94,7 @@ export class WebAudioEngineClient implements EngineClient {
     this.ensure().applyPatch(p);
   }
 
-  async play(): Promise<void> {
+  async play(_resume = false): Promise<void> { // the Web Audio engine always starts from the top
     await this.ensure().play();
   }
 

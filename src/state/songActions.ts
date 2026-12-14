@@ -22,6 +22,14 @@ export function setSongEnabled(on: boolean) {
   setSong((s) => ({ ...s, enabled: on }));
 }
 
+/** Arrange: set (or with null clear) the loop region, in bars from the song start. One undo step. */
+export function setLoop(loop: { start: number; len: number } | null) {
+  store.updatePatch((p) => {
+    const { loop: _old, ...rest } = p.song;
+    return { ...p, song: loop ? { ...rest, loop } : rest };
+  });
+}
+
 export function addSongPart(afterIndex?: number) {
   setSong((s) => {
     const part = createSongPart(`Part ${s.parts.length + 1}`, getSettings().partBars);

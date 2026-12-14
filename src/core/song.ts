@@ -90,6 +90,11 @@ export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
       }
     }
     const song: Song = { enabled: r.enabled === true, parts };
+    if (typeof r.loop === 'object' && r.loop !== null) {
+      const start = Math.round(Number((r.loop as Record<string, unknown>).start));
+      const len = Math.round(Number((r.loop as Record<string, unknown>).len));
+      if (Number.isFinite(start) && Number.isFinite(len) && start >= 0 && len >= 1) song.loop = { start, len };
+    }
     if (typeof r.lanes === 'object' && r.lanes !== null) {
       const lanes: Record<string, Clip[]> = {};
       for (const [id, raw] of Object.entries(r.lanes as Record<string, unknown>)) {

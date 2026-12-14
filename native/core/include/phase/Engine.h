@@ -60,7 +60,7 @@ public:
 
     void prepare(double sampleRate, int maxBlock);                 // non-RT
     void setSnapshot(const PatchSnapshot&);                        // message thread; compiles + publishes atomically
-    void play();                                                   // message thread → SPSC control queue
+    void play(bool resume = false);                                // message thread → SPSC control queue; resume = continue from where stop() left off
     void stop();
     void setOutputLevel(float);
     void process(float* const* out, int numCh, int numFrames, NoteBlock& notes) noexcept; // audio thread

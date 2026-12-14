@@ -4,7 +4,7 @@ import { SPECS } from '../../core/moduleSpecs';
 import { SONG_ACTIVITY_ID, songTotalBars, songTracks } from '../../core/song';
 import type { Clip } from '../../core/types';
 import { usePatch } from '../../state/store';
-import { addVariationToClips, autoArrangeSong, clearSong, commitLanes, setClipsGlide, setClipsVariant, setSongEnabled } from '../../state/songActions';
+import { addVariationToClips, autoArrangeSong, clearSong, commitLanes, setClipsGlide, setClipsVariant, setLoop, setSongEnabled } from '../../state/songActions';
 import type { VariationAmount } from '../../state/actions';
 import { isVariantModule } from '../../engine-client/scenes';
 import { onActivity } from '../activity';
@@ -59,6 +59,33 @@ export function Composer({ onClose }: { onClose: () => void }) {
   const hoverBar = useRef(0);
   const clipboard = useRef<{ track: string; clip: Clip }[]>([]);
   const lastBar = useRef(0);
+  const [loopDraft, setLoopDraft] = useState<{ start: number; len: number } | null>(null);
+  const loop = loopDraft ?? song.loop;
+
+  /** Drag on the ruler to set the loop region; a click inside the region clears it. */
+  const onRulerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    lastBar.current = barAt(e, el);
+    const a = barAt(e, el);
+    let moved = false;
+    const range = (ev: { clientX: number }) => {
+      const b = barAt(ev, el);
+      return { start: Math.min(a, b), len: Math.abs(b - a) + 1 };
+    };
+    const move = (ev: PointerEvent) => {
+      if (barAt(ev, el) !== a) moved = true;
+      if (moved) setLoopDraft(range(ev));
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setLoopDraft(null);
+      if (moved) setLoop(range(ev));
+      else if (song.loop && a >= song.loop.start && a < song.loop.start + song.loop.len) setLoop(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
 
   // Playhead: last bar reported by the engine; cleared if no event arrives for ~2 bars.
   const [bar, setBar] = useState<number | null>(null);
@@ -328,7 +355,8 @@ export function Composer({ onClose }: { onClose: () => void }) {
             {!on && total > 0 && <div className="cp-note">Loop mode: every module plays</div>}
             <div className={`ar${on ? '' : ' off'}`}>
               <div className="ar-corner" />
-              <div className="ar-ruler" style={{ width }} onPointerDown={(e) => (lastBar.current = barAt(e, e.currentTarget))}>
+              <div className="ar-ruler" style={{ width }} onPointerDown={onRulerDown} title="Drag to set a loop region; click inside it to clear">
+                {loop && <div className="ar-loop" style={{ left: loop.start * px, width: loop.len * px }} />}
                 {rulerMarks.map((b) => (
                   <span key={b} style={{ left: b * px }}>
                     {b + 1}
@@ -414,9 +442,14 @@ export function Composer({ onClose }: { onClose: () => void }) {
                   </div>,
                 ];
               })}
+              {loop && total > 0 && (
+                <div style={{ position: 'absolute', left: 112, top: 0, bottom: 0, width, pointerEvents: 'none' }}>
+                  <div className="ar-loop-band" style={{ left: loop.start * px, width: loop.len * px }} />
+                </div>
+              )}
               {bar != null && on && total > 0 && (
                 <div className="ar-playhead-wrap" style={{ position: 'absolute', left: 112, top: 0, bottom: 0, width }}>
-                  <div className="ar-playhead" style={{ left: (bar % total) * px }} />
+                  <div className="ar-playhead" style={{ left: ((song.loop ? song.loop.start + (bar % Math.max(1, song.loop.len)) : bar % total)) * px }} />
                 </div>
               )}
             </div>
