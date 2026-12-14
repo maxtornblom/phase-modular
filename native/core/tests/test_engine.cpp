@@ -435,3 +435,22 @@ TEST_CASE("Engine: song scenes swap track params on the bar line, in a ramp, and
         CHECK(again.left == r.left);
     }
 }
+
+TEST_CASE("Engine: play(resume) continues from where stop() left off; plain play() restarts at step 0")
+{
+    PatchSnapshot s = basicPatch(pattern(16, { { kKick, { 0, 8 } } }));
+    int64_t stopped = -1, resumed = -1, restarted = -1;
+    renderLive(s, 9.0, 1, 256, [&](Engine& e, int64_t pos) {
+        if (pos == 256 * 700) { e.stop(); }
+        if (pos == 256 * 702) stopped = e.transport().step;
+        if (pos == 256 * 800) e.play(true);
+        if (pos == 256 * 900) resumed = e.transport().step;
+        if (pos == 256 * 950) e.stop();
+        if (pos == 256 * 1000) e.play();
+        if (pos == 256 * 1100) restarted = e.transport().step;
+    });
+    CHECK(stopped > 20);
+    CHECK(resumed >= stopped);
+    CHECK(resumed < stopped + 16);
+    CHECK(restarted < 16);
+}

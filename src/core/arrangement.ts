@@ -131,5 +131,29 @@ export function lanesToSong(lanes: Lanes, trackIds: string[], prev: Song, validV
       parts.push(part);
     }
   }
-  return { enabled: prev.enabled, parts, lanes: Object.fromEntries(trackIds.map((id) => [id, normalizeClips(lanes[id] ?? [])])) };
+  return { enabled: prev.enabled, parts, ...(prev.loop ? { loop: prev.loop } : {}), lanes: Object.fromEntries(trackIds.map((id) => [id, normalizeClips(lanes[id] ?? [])])) };
+}
+
+/**
+ * The song as the engine plays it: with a loop region only that stretch, cut out of the sections
+ * (a section cut on the left starts partway into its glides). Without a loop, or when the loop lies
+ * outside the song, the song is unchanged.
+ */
+export function loopSong(song: Song): Song {
+  const loop = song.loop;
+  if (!loop) return song;
+  const end = loop.start + loop.len;
+  const parts: SongPart[] = [];
+  let at = 0;
+  for (const part of song.parts) {
+    const a = Math.max(at, loop.start);
+    const b = Math.min(at + part.bars, end);
+    if (b > a) {
+      const next: SongPart = { ...part, bars: b - a };
+      if (part.glides && a > at) next.glides = Object.fromEntries(Object.entries(part.glides).map(([id, g]) => [id, { ...g, offset: g.offset + (a - at) }]));
+      parts.push(next);
+    }
+    at += part.bars;
+  }
+  return parts.length ? { ...song, parts } : song;
 }

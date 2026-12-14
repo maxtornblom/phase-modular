@@ -285,6 +285,7 @@ struct Engine::Impl final : ModuleHost
     CompiledGraph* currentRoot = nullptr; // owner of `current`'s whole scene set
     int curScene = 0;
     int64_t lastStep = -1; // last global 16th step handed to stepAt()
+    int64_t resumeStep = 0; // step a resumed play() continues from (where the last stop left off)
     Transport transport;
     int64_t lastBar = -1;
     int64_t songOrigin = 0;
@@ -865,7 +866,7 @@ struct Engine::Impl final : ModuleHost
         if (m.seq) m.seq->seed(mixSeed(engineSeed, m.handle));
     }
 
-    void doPlay(double now) noexcept
+    void doPlay(double now, bool resume = false) noexcept
     {
         if (transport.playing) return;
         if (!current)
@@ -876,25 +877,29 @@ struct Engine::Impl final : ModuleHost
             return;
         }
         pendingPlay = false;
-        songOrigin = 0;
+        const int64_t from = resume ? resumeStep : 0;
+        if (!resume) songOrigin = 0;
         lastBar = -1;
-        lastStep = -1;
-        if (const int sc = currentRoot->sceneAtStep(0, 0); sc != curScene) switchScene(sc, now);
+        lastStep = from - 1;
+        if (const int sc = currentRoot->sceneAtStep(from, songOrigin); sc != curScene) switchScene(sc, now);
         for (int ti : current->tracks)
             {
                 TrackState& st = *current->modules[(size_t) ti].track;
-                st.gateTarget = current->gateTarget(st.handle, 0, 0);
+                st.gateTarget = current->gateTarget(st.handle, from / 16, songOrigin);
                 st.gate.cancelAndHoldAtTime(now);
                 st.gate.setTargetAtTime(st.gateTarget, now, 0.01);
-                if (PadState* pad = current->modules[(size_t) ti].pad.get()) pad->onStart();
+                if (!resume)
+                    if (PadState* pad = current->modules[(size_t) ti].pad.get()) pad->onStart();
             }
         modStart(*current, now + kPlayLead); // LfoModule.onStart: phase 0 on the downbeat
         transport.start(now + kPlayLead);
+        transport.globalStep = from;
     }
 
     void doStop(double now) noexcept
     {
         pendingPlay = false;
+        resumeStep = std::max<int64_t>(lastStep, 0);
         transport.stop();
         if (current)
             for (int ti : current->tracks)
@@ -918,7 +923,7 @@ struct Engine::Impl final : ModuleHost
         {
             switch (c.type)
             {
-                case Control::play: doPlay(now); break;
+                case Control::play: doPlay(now, c.value != 0); break;
                 case Control::stop: doStop(now); break;
                 case Control::level: monitorTarget = c.value * c.value; break; // MasterBus.setMonitor: v*v
                 case Control::seed:
@@ -1209,7 +1214,7 @@ void Engine::setSnapshot(const PatchSnapshot& s)
     delete impl->pending.exchange(g, std::memory_order_acq_rel); // never seen by the audio thread
 }
 
-void Engine::play() { impl->controls.push(Control { Control::play, 0, 0 }); }
+void Engine::play(bool resume) { impl->controls.push(Control { Control::play, resume ? 1.0 : 0.0, 0 }); }
 void Engine::stop() { impl->controls.push(Control { Control::stop, 0, 0 }); }
 void Engine::setOutputLevel(float v)
 {
