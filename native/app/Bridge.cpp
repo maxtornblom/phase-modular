@@ -101,6 +101,41 @@ void Bridge::handleIncoming (const var& payload)
     dispatch (env);
 }
 
+juce::var Bridge::audioInfo()
+{
+    auto& dm = engineHost.deviceManager();
+    auto* o = new juce::DynamicObject();
+    juce::Array<juce::var> types;
+    for (auto* t : dm.getAvailableDeviceTypes())
+    {
+        t->scanForDevices();
+        juce::Array<juce::var> names;
+        for (const auto& n : t->getDeviceNames (false))
+            names.add (n);
+        auto* e = new juce::DynamicObject();
+        e->setProperty ("driver", t->getTypeName());
+        e->setProperty ("devices", names);
+        types.add (juce::var (e));
+    }
+    o->setProperty ("types", types);
+    o->setProperty ("driver", dm.getCurrentAudioDeviceType());
+    if (auto* d = dm.getCurrentAudioDevice())
+    {
+        juce::Array<juce::var> rates, sizes;
+        for (double r : d->getAvailableSampleRates())
+            rates.add (r);
+        for (int b : d->getAvailableBufferSizes())
+            sizes.add (b);
+        o->setProperty ("device", d->getName());
+        o->setProperty ("sampleRate", d->getCurrentSampleRate());
+        o->setProperty ("bufferSize", d->getCurrentBufferSizeSamples());
+        o->setProperty ("sampleRates", rates);
+        o->setProperty ("bufferSizes", sizes);
+        o->setProperty ("latencyMs", 1000.0 * (d->getOutputLatencyInSamples() + d->getCurrentBufferSizeSamples()) / juce::jmax (1.0, d->getCurrentSampleRate()));
+    }
+    return juce::var (o);
+}
+
 void Bridge::dispatch (const codec::Envelope& env)
 {
     const auto& c = env.cmd;
@@ -142,7 +177,7 @@ void Bridge::dispatch (const codec::Envelope& env)
     {
         engine.drainActivity ([] (const ActivityOut&) {}); // stale events scheduled before the last stop
         dropActivityAfter = std::numeric_limits<double>::infinity();
-        engine.play();
+        engine.play ((bool) c.getProperty ("resume", false));
         return reply (id);
     }
     if (t == cmd::stop)
@@ -291,6 +326,35 @@ void Bridge::dispatch (const codec::Envelope& env)
                                ok ? reply (id, result) : replyError (id, err);
                        });
         return;
+    }
+    if (t == cmd::audioGet)
+        return reply (id, audioInfo());
+    if (t == cmd::audioSet)
+    {
+        auto& dm = engineHost.deviceManager();
+        juce::String error;
+        const auto driver = c.getProperty ("driver", "").toString();
+        if (driver.isNotEmpty() && driver != dm.getCurrentAudioDeviceType())
+            dm.setCurrentAudioDeviceType (driver, true);
+        auto setup = dm.getAudioDeviceSetup();
+        const auto device = c.getProperty ("device", "").toString();
+        if (device.isNotEmpty())
+            setup.outputDeviceName = device;
+        setup.inputDeviceName = {};
+        setup.useDefaultInputChannels = false;
+        setup.inputChannels.clear();
+        if (const double sr = (double) c.getProperty ("sampleRate", 0.0); sr > 0)
+            setup.sampleRate = sr;
+        if (const int bs = (int) c.getProperty ("bufferSize", 0); bs > 0)
+            setup.bufferSize = bs;
+        error = dm.setAudioDeviceSetup (setup, true);
+        if (hasSnapshot)
+            engine.setSnapshot (snapshot); // sample-rate dependent state (reverb impulses...) is rebuilt for the new rate
+        auto info = audioInfo();
+        if (error.isNotEmpty())
+            if (auto* o = info.getDynamicObject())
+                o->setProperty ("error", error);
+        return reply (id, info);
     }
     if (t == cmd::hostAudioSettings)
     {
