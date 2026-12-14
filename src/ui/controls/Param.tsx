@@ -1,4 +1,5 @@
 import type { ParamDef, ParamValue } from '../../core/types';
+import { paramHelp } from '../../core/help';
 import { Knob } from './Knob';
 
 interface Props {
@@ -12,7 +13,7 @@ interface Props {
 export function Param({ def, value, color, onChange }: Props) {
   if (def.kind === 'select') {
     return (
-      <label className="param-select">
+      <label className="param-select" title={paramHelp(def.id) ? `${def.label}: ${paramHelp(def.id)}` : def.label}>
         <select value={String(value)} onChange={(e) => onChange(e.target.value)} onPointerDown={(e) => e.stopPropagation()}>
           {def.options!.map((o) => (
             <option key={o.value} value={o.value}>
@@ -26,7 +27,7 @@ export function Param({ def, value, color, onChange }: Props) {
   }
   if (def.kind === 'toggle') {
     return (
-      <label className="param-toggle">
+      <label className="param-toggle" title={paramHelp(def.id) ? `${def.label}: ${paramHelp(def.id)}` : def.label}>
         <button
           className={`toggle${value ? ' on' : ''}`}
           style={value ? { background: color } : undefined}

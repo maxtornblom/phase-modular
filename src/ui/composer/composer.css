@@ -219,3 +219,20 @@
   pointer-events: none;
   z-index: 2;
 }
+.cp-cell.var {
+  background: color-mix(in srgb, var(--c) 55%, var(--panel));
+  font-style: italic;
+}
+.cp-cell .glide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--text) 25%, transparent) 4px 5px);
+  border-right: 2px solid var(--text);
+  pointer-events: none;
+}
+.cp-tools select {
+  font-size: 11px;
+  padding: 3px 4px;
+}

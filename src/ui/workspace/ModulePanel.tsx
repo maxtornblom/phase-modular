@@ -1,7 +1,10 @@
+import { portHelp } from '../../core/help';
 import { memo, useEffect, useRef } from 'react';
 import { PORT_GAP, PORT_TOP, SPECS } from '../../core/moduleSpecs';
 import type { ModuleState, PortDef } from '../../core/types';
-import { duplicateModule, newPattern, randomizeModule, removeModule, select, setParam, toggleLock } from '../../state/actions';
+import { addVariant, clearRack, randomizeKnobs, unplugModule, duplicateModule, newPattern, randomizeModule, removeModule, select, setParam, toggleLock } from '../../state/actions';
+import { isVariantModule } from '../../engine-client/scenes';
+import { openMenu } from '../ContextMenu';
 import { flash, onActivity } from '../activity';
 import { Param } from '../controls/Param';
 import { DrumGrid } from '../widgets/DrumGrid';
@@ -37,7 +40,7 @@ function Jacks({ m, patched, onPortDown }: Pick<Props, 'm' | 'patched' | 'onPort
               data-module={m.id}
               data-type={p.type}
               onPointerDown={(e) => onPortDown(e, m, p)}
-              title={`${p.label} (${p.type} ${dir === 'in' ? 'input' : 'output'})`}
+              title={`${p.label} (${p.type} ${dir === 'in' ? 'input' : 'output'})${portHelp(p.id) ? `\n${portHelp(p.id)}` : ''}`}
             >
               <span className="hole" />
               <span className="jack-label">{p.label}</span>
@@ -62,7 +65,16 @@ function Widget({ m, color }: { m: ModuleState; color: string }) {
 export const ModulePanel = memo(function ModulePanel({ m, selected, warn, patched, onDragStart, onPortDown }: Props) {
   const spec = SPECS[m.type];
   const led = useRef<HTMLSpanElement>(null);
-  useEffect(() => onActivity(m.id, () => flash(led.current, spec.color)), [m.id, spec.color]);
+  const box = useRef<HTMLDivElement>(null);
+  // signal lights: the LED and every patched output plug blink when the module fires
+  useEffect(
+    () =>
+      onActivity(m.id, () => {
+        flash(led.current, spec.color);
+        box.current?.querySelectorAll<HTMLElement>('.jack-out.patched .hole').forEach((h) => h.animate([{ boxShadow: `0 0 7px 3px ${spec.color}` }, { boxShadow: '0 0 0 0 transparent' }], { duration: 200, easing: 'ease-out' }));
+      }),
+    [m.id, spec.color],
+  );
   const isOut = m.type === 'output';
   const btn = (title: string, icon: Parameters<typeof Icon>[0]['name'], fn: () => void, extra = '') => (
     <button className={`mod-btn ${extra}`} title={title} onPointerDown={(e) => e.stopPropagation()} onClick={fn}>
@@ -73,7 +85,25 @@ export const ModulePanel = memo(function ModulePanel({ m, selected, warn, patche
     <div
       className={`module cat-${spec.category}${selected ? ' selected' : ''}${m.locked ? ' locked' : ''}`}
       style={{ left: m.x, top: m.y, width: spec.width, ['--accent' as string]: spec.color }}
+      ref={box}
       onPointerDown={() => select(m.id)}
+      onContextMenu={(e) => {
+        select(m.id);
+        if (isOut) return openMenu(e, [{ heading: spec.label }, { label: 'Clear the rack', onClick: clearRack, danger: true }]);
+        openMenu(e, [
+          { heading: spec.label },
+          { label: 'Randomize', onClick: () => randomizeModule(m.id), disabled: m.locked || spec.params.length === 0 },
+          { label: 'Randomize knobs only', onClick: () => randomizeKnobs(m.id), disabled: m.locked || spec.params.length === 0 },
+          { label: 'New pattern', onClick: () => newPattern(m.id), disabled: m.locked || !spec.patterned },
+          ...(isVariantModule(m) ? [{ label: 'Add variation', onClick: () => addVariant(m.id) }] : []),
+          'sep',
+          { label: 'Lock (Random leaves it alone)', checked: m.locked, onClick: () => toggleLock(m.id) },
+          { label: 'Duplicate', hint: 'Ctrl+D', onClick: () => duplicateModule(m.id) },
+          { label: 'Pull out all cables', onClick: () => unplugModule(m.id) },
+          'sep',
+          { label: 'Delete', hint: 'Del', danger: true, onClick: () => removeModule(m.id) },
+        ]);
+      }}
       data-module-id={m.id}
     >
       <header onPointerDown={(e) => onDragStart(e, m)}>

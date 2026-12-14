@@ -6,7 +6,8 @@ import { MasterBus } from './engine/MasterBus';
 import { createModule, parsePatch, serializePatch } from './core/patch';
 import { Rng } from './core/rng';
 import { createSongPart, SONG_ACTIVITY_ID } from './core/song';
-import type { Cable, ModuleState, ModuleType, Patch } from './core/types';
+import type { Cable, Clip, ModuleState, ModuleType, Patch } from './core/types';
+import { lanesToSong } from './core/arrangement';
 import { loadExportBytes, parseWavHeader } from './engine-client/exportSave';
 import { loadFactoryPreset, loadPatch, randomizeAll, setMaster, setParam, toggleLock } from './state/actions';
 import { engine as audio } from './state/engine';
@@ -197,6 +198,35 @@ async function songMuteCheck(): Promise<Result> {
   }
 }
 
+async function variationCheck(): Promise<Result> {
+  const base = testPatch(['clock', 'drums']);
+  const drums = base.modules.find((m) => m.type === 'drums')!;
+  if (drums.pattern?.kind === 'drums') {
+    drums.pattern.lanes.kick.w[0] = 1;
+    drums.pattern.lanes.kick.v[0] = 1;
+  }
+  drums.variants = [{ id: 'quiet', name: 'Quiet', params: { ...drums.params, level: 0 } }];
+  const sr = sampleRate();
+  const bar = Math.round(16 * (60 / base.bpm / 4) * sr);
+  const render = async (clips: Clip[], bars: number) => {
+    const song = lanesToSong({ [drums.id]: clips }, [drums.id], { enabled: true, parts: [] });
+    loadPatch({ ...base, modules: base.modules.map((m) => (m.id === drums.id ? drums : m)), song });
+    await sleep(500);
+    const wav = await loadExportBytes(await audio.exportAudio({ kind: 'song' }));
+    const pcm = new Int16Array(wav, 44);
+    const guard = Math.round(0.015 * sr);
+    return Array.from({ length: bars }, (_, i) => rms16(pcm, i * bar + (i ? Math.round(0.5 * sr) : 0), (i + 1) * bar - guard));
+  };
+  try {
+    const cut = await render([{ start: 0, len: 1 }, { start: 1, len: 1, variant: 'quiet' }], 2);
+    const glide = await render([{ start: 0, len: 1 }, { start: 1, len: 2, variant: 'quiet', glide: 2 }], 3);
+    const ok = cut[0] > 0.01 && cut[1] < cut[0] * 0.02 && glide[0] > 0.01 && glide[1] < glide[0] * 0.9 && glide[1] > glide[2] && glide[2] < glide[0] * 0.5;
+    return { name: 'Variation clips change the sound on the bar line and glide', ok, detail: `cut ${cut.map((x) => x.toFixed(3)).join(' / ')}, glide ${glide.map((x) => x.toFixed(3)).join(' / ')}` };
+  } finally {
+    store.updatePatch((q) => ({ ...q, song: { ...q.song, enabled: false } }));
+  }
+}
+
 async function mutedSyncCheck(): Promise<Result> {
   const base = testPatch(['clock', 'drums']);
   const drumsId = base.modules.find((m) => m.type === 'drums')!.id;
@@ -356,6 +386,7 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   store.updatePatch((q) => ({ ...q, cables: [...q.cables, outCable] }));
   const clkCable = store.get().patch.cables.find((c) => c.to.port === 'clk')!;
   store.updatePatch((q) => ({ ...q, cables: q.cables.filter((c) => c.id !== clkCable.id) }));
+  await sleep(250); // let activity already in flight from before the cable removal drain
   const ev2: string[] = [];
   const stopTap2 = audio.onActivityEmitted((e) => ev2.push(e.id));
   await sleep(800);
@@ -440,6 +471,7 @@ export async function runSelfTest(): Promise<{ results: Result[]; wav?: ArrayBuf
   for (const [name, fn] of [
     ['Song mutes are bar-accurate', songMuteCheck],
     ['Muted modules keep sync', mutedSyncCheck],
+    ['Variation clips change the sound on the bar line and glide', variationCheck],
     ['Composer and Settings UI', composerSettingsUi],
   ] as const) {
     try {

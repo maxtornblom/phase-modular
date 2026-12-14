@@ -4,14 +4,12 @@ import { SPECS } from '../core/moduleSpecs';
 import { parsePatch, serializePatch } from '../core/patch';
 import { NOTE_NAMES, SCALES, degreeLabel } from '../core/theory';
 import type { ModuleType } from '../core/types';
-import { loadPatch, newPatch, randomizeAll, randomKnobs, rollPart, PART_TYPES, type PartMode, redo, regenerateHarmony, undo, variation, setGlobal, toggleHarmonyLock } from '../state/actions';
+import { clearRack, loadPatch, newPatch, randomizeAll, randomKnobs, rollPart, PART_TYPES, type PartMode, redo, regenerateHarmony, undo, variation, setGlobal, toggleHarmonyLock } from '../state/actions';
 import { engine } from '../state/engine';
-import { saveExport } from '../engine-client/exportSave';
 import { openTextFile, saveFile } from '../state/files';
-import { getSettings } from '../state/settings';
 import { store, useCanRedo, useCanUndo, usePatch } from '../state/store';
-import { songTotalBars } from '../core/song';
-import { toggleTheme } from './theme';
+import { setTheme, useTheme } from './theme';
+import { openMenu } from './ContextMenu';
 import { onFrame } from './activity';
 import { Icon } from './Icon';
 
@@ -36,7 +34,18 @@ function PartButtons({ mode }: { mode: PartMode }) {
       {PART_TYPES.map((t) => {
         const present = modules.some((m) => m.type === t);
         return (
-          <button key={t} className={`part-btn cat-${SPECS[t].category}${present ? ' present' : ''}`} onClick={() => rollPart(t, mode)} title={`${SPECS[t].label}: ${MODES.find((x) => x.id === mode)!.tip.toLowerCase()}`}>
+          <button
+            key={t}
+            className={`part-btn cat-${SPECS[t].category}${present ? ' present' : ''}`}
+            onClick={() => rollPart(t, mode)}
+            onContextMenu={(e) =>
+              openMenu(e, [
+                { heading: SPECS[t].label },
+                { label: 'Replace this part', onClick: () => rollPart(t, 'replace') },
+                { label: 'Add another one', onClick: () => rollPart(t, 'add') },
+                { label: 'Only this part', onClick: () => rollPart(t, 'solo') },
+              ])
+            } title={`${SPECS[t].label}: ${MODES.find((x) => x.id === mode)!.tip.toLowerCase()}`}>
             <i className="dot" />
             {PART_LABEL[t]}
           </button>
@@ -55,6 +64,26 @@ function ModeSwitch({ mode, onChange }: { mode: PartMode; onChange: (m: PartMode
           {x.id[0].toUpperCase() + x.id.slice(1)}
         </button>
       ))}
+    </span>
+  );
+}
+
+/** bar.beat.step of the playhead, read straight from the engine every frame. */
+function PositionDisplay() {
+  const el = useRef<HTMLSpanElement>(null);
+  useEffect(
+    () =>
+      onFrame(() => {
+        const t = engine.transport();
+        const step = t.playing ? Math.max(0, t.step) : 0;
+        const text = `${Math.floor(step / 16) + 1}. ${Math.floor((step % 16) / 4) + 1}. ${(step % 4) + 1}`;
+        if (el.current && el.current.textContent !== text) el.current.textContent = text;
+      }),
+    [],
+  );
+  return (
+    <span className="position" title="Bar. beat. step">
+      <span ref={el}>1. 1. 1</span>
     </span>
   );
 }
@@ -97,7 +126,7 @@ function DragNumber({ value, min, max, onChange, label, fmt = (v) => String(v) }
   );
 }
 
-export function TopBar({ transport, composerOpen, onToggleComposer, onOpenSettings }: { transport: ReturnType<typeof useTransport>; composerOpen: boolean; onToggleComposer: () => void; onOpenSettings: () => void }) {
+export function TopBar({ transport, composerOpen, onToggleComposer, onOpenSettings, onOpenWelcome, onOpenExport }: { transport: ReturnType<typeof useTransport>; composerOpen: boolean; onToggleComposer: () => void; onOpenSettings: () => void; onOpenWelcome: () => void; onOpenExport: () => void }) {
   const bpm = usePatch((p) => p.bpm);
   const swing = usePatch((p) => p.swing);
   const groove = usePatch((p) => p.groove);
@@ -108,9 +137,6 @@ export function TopBar({ transport, composerOpen, onToggleComposer, onOpenSettin
   const song = usePatch((p) => p.song);
   const canUndo = useCanUndo();
   const canRedo = useCanRedo();
-  const songBars = songTotalBars(song);
-  const [exporting, setExporting] = useState<number | null>(null);
-  const [bars, setBars] = useState<number | 'song'>(getSettings().exportBars);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -133,42 +159,31 @@ export function TopBar({ transport, composerOpen, onToggleComposer, onOpenSettin
       setMsg(`Load failed: ${(e as Error).message}`);
     }
   };
-  const exportWav = async () => {
-    if (exporting !== null) {
-      engine.cancelExport();
-      return;
-    }
-    setExporting(0);
-    try {
-      const mode = bars === 'song' && songBars === 0 ? 16 : bars;
-      const result = await engine.exportAudio(mode === 'song' ? { kind: 'song' } : { kind: 'bars', bars: mode }, (f) => setExporting(f));
-      const path = await saveExport(result, `phase-${genre}-${bpm}bpm-${mode === 'song' ? 'arrangement' : `${mode}bars`}.wav`);
-      if (path) setMsg('Recording saved');
-    } catch (e) {
-      setMsg((e as Error).message);
-    } finally {
-      setExporting(null);
-    }
-  };
+
 
   const [mode, setMode] = useState<PartMode>('replace');
+  const theme = useTheme();
   const genreLabel = GENRES.find((g) => g.id === genre)?.label ?? genre;
 
   return (
     <div className="topbar">
       <div className="tb-row tb-main">
-        <div className="brand">
-          <svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true" className="brand-icon">
-            <path d="M 4,32 C 9,32 13,20 18,20 C 23,20 27,32 32,32 C 37,32 41,44 46,44 C 51,44 55,32 60,32" fill="none" stroke="#ff9f43" strokeWidth="4" strokeLinecap="round" className="brand-wave-o" />
-            <path d="M 4,20 C 9,20 13,32 18,32 C 23,32 27,44 32,44 C 37,44 41,32 46,32 C 51,32 55,20 60,20" fill="none" stroke="#4cc9f0" strokeWidth="4" strokeLinecap="round" className="brand-wave-c" />
-          </svg>
-          PHASE<span>modular</span>
-        </div>
-        <DragNumber label="BPM" value={bpm} min={80} max={180} onChange={(v) => setGlobal({ bpm: v })} />
-        <button className={`play${transport.playing ? ' on' : ''}`} onClick={transport.toggle} title="Play / Stop (Space)">
-          <Icon name={transport.playing ? 'stop' : 'play'} size={16} />
-          {transport.playing ? 'STOP' : 'PLAY'}
+        <button className="brand logo-box" onClick={onOpenWelcome} title="Welcome screen: new project, random track, recent racks and demos">
+          PHASE
         </button>
+        <DragNumber label="BPM" value={bpm} min={80} max={180} onChange={(v) => setGlobal({ bpm: v })} />
+        <div className="transport">
+          <button className={`play${transport.playing ? ' on' : ''}`} onClick={transport.toggle} title="Play / Stop (Space)" aria-label={transport.playing ? 'Stop' : 'Play'}>
+            <Icon name={transport.playing ? 'stop' : 'play'} size={16} />
+          </button>
+          <button className="stop-btn" onClick={() => transport.playing && transport.toggle()} disabled={!transport.playing} title="Stop" aria-label="Stop">
+            <Icon name="stop" size={14} />
+          </button>
+          <button className="rec-btn" onClick={onOpenExport} title="Export the mix, stems or MIDI" aria-label="Record">
+            <Icon name="record" size={16} />
+          </button>
+          <PositionDisplay />
+        </div>
         <div className="group">
           <DragNumber label="SWING" value={Math.round(swing * 100)} min={0} max={100} onChange={(v) => setGlobal({ swing: v / 100 })} fmt={(v) => `${v}%`} />
           <DragNumber label="GROOVE" value={Math.round(groove * 100)} min={0} max={100} onChange={(v) => setGlobal({ groove: v / 100 })} fmt={(v) => `${v}%`} />
@@ -219,23 +234,17 @@ export function TopBar({ transport, composerOpen, onToggleComposer, onOpenSettin
           <button onClick={load} title="Load patch (Ctrl+O)">
             <Icon name="open" /> <span className="lbl">LOAD</span>
           </button>
-          <span className="export">
-            <select value={bars === 'song' && songBars === 0 ? 16 : bars} onChange={(e) => setBars(e.target.value === 'song' ? 'song' : Number(e.target.value))} title="Bars to record" disabled={exporting !== null}>
-              {[4, 8, 16, 32, 64].map((b) => (
-                <option key={b} value={b}>
-                  {b} bars
-                </option>
-              ))}
-              {songBars > 0 && <option value="song">Arrange ({songBars})</option>}
-            </select>
-            <button onClick={exportWav} className={exporting !== null ? 'rec' : ''} title="Record bars from the next downbeat to a WAV file">
-              <Icon name="wave" />
-              {exporting !== null ? `REC ${Math.round(exporting * 100)}%` : 'RECORD'}
+          <button onClick={onOpenExport} title="Export: the mix, stems or MIDI">
+            <Icon name="download" /> <span className="lbl">EXPORT</span>
+          </button>
+          <span className="theme-switch" role="group" aria-label="Theme">
+            <button className={`theme-btn${theme === 'light' ? ' on' : ''}`} onClick={() => setTheme('light')} title="Light theme" aria-pressed={theme === 'light'}>
+              <Icon name="sun" size={15} />
+            </button>
+            <button className={`theme-btn${theme === 'dark' ? ' on' : ''}`} onClick={() => setTheme('dark')} title="Dark theme" aria-pressed={theme === 'dark'}>
+              <Icon name="moon" size={15} />
             </button>
           </span>
-          <button className="theme-btn" onClick={toggleTheme} title="Light / dark theme" aria-label="Toggle theme">
-            ◐
-          </button>
           <button className="gear-btn" onClick={onOpenSettings} title="Settings" aria-label="Settings">
             <Icon name="settings" size={15} />
           </button>
@@ -266,6 +275,9 @@ export function TopBar({ transport, composerOpen, onToggleComposer, onOpenSettin
         </button>
         <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)">
           Redo
+        </button>
+        <button onClick={clearRack} title="Clear the rack (Undo brings it back)">
+          Clear
         </button>
         <div className="spacer" />
         <button className={`song-btn${composerOpen ? ' on' : ''}`} onClick={onToggleComposer} aria-pressed={composerOpen} title="Arrange: build a track from parts with per-part mutes">

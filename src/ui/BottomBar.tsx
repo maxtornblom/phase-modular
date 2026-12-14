@@ -5,9 +5,13 @@ import { bridge } from '../state/files';
 import { usePatch } from '../state/store';
 import { onFrame } from './activity';
 import { Knob } from './controls/Knob';
+import { useTheme } from './theme';
 
 function Visualizer() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const theme = useTheme();
+  const ink = useRef('');
+  ink.current = theme === 'dark' ? 'rgba(240,240,240,0.85)' : 'rgba(28,30,34,0.8)';
   useEffect(() => {
     return onFrame(() => {
       const c = canvas.current;
@@ -33,7 +37,7 @@ function Visualizer() {
         g.fillRect(i * bw + 1, h - bh, bw - 2, bh);
       }
       // oscilloscope (ints -127..127)
-      g.strokeStyle = 'rgba(240,240,240,0.85)';
+      g.strokeStyle = ink.current;
       g.lineWidth = 1.2 * dpr;
       g.beginPath();
       const n = time.length;

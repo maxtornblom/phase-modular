@@ -3,7 +3,9 @@ import { SPECS, portOffset } from '../../core/moduleSpecs';
 import { estimateHeight } from '../../core/patch';
 import type { ModuleState, ModuleType, Patch, PortDef } from '../../core/types';
 import { addModule, connect, disconnect, moveModule, select, setView } from '../../state/actions';
+import { setSettings, useSettings } from '../../state/settings';
 import { store, useStore } from '../../state/store';
+import { Icon } from '../Icon';
 import { Cables, SIGNAL_COLORS, type PendingCable } from './Cables';
 import { ModulePanel } from './ModulePanel';
 
@@ -23,7 +25,7 @@ function warning(m: ModuleState, patched: string): string | null {
 }
 
 /** Fit all modules into the visible area. */
-export function fitView(el: HTMLElement, patch: Patch) {
+export function fitView(el: HTMLElement, patch: Patch, maxZoom = 1.1) {
   const ms = patch.modules;
   if (!ms.length) return;
   const x0 = Math.min(...ms.map((m) => m.x)) - 60;
@@ -31,7 +33,7 @@ export function fitView(el: HTMLElement, patch: Patch) {
   const x1 = Math.max(...ms.map((m) => m.x + SPECS[m.type].width)) + 60;
   const y1 = Math.max(...ms.map((m) => m.y + estimateHeight(m.type))) + 40;
   const r = el.getBoundingClientRect();
-  const zoom = Math.max(ZMIN, Math.min(1.1, Math.min(r.width / (x1 - x0), r.height / (y1 - y0))));
+  const zoom = Math.max(ZMIN, Math.min(maxZoom, Math.min(r.width / (x1 - x0), r.height / (y1 - y0))));
   setView({ zoom, x: (r.width - (x1 - x0) * zoom) / 2 - x0 * zoom, y: (r.height - (y1 - y0) * zoom) / 2 - y0 * zoom });
 }
 
@@ -43,6 +45,40 @@ export function Workspace() {
   const fitTick = useStore((s) => s.fitTick);
   const root = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState<PendingCable | null>(null);
+  const [tool, setTool] = useState<'select' | 'hand'>('select');
+  const [altHeld, setAltHeld] = useState(false);
+  const [cableAlpha, setCableAlpha] = useState(0.9);
+  const cableStyle = useSettings((s) => s.cableStyle);
+  const zoomBack = useRef<{ x: number; y: number; zoom: number } | null>(null);
+  const abortDrag = useRef<(() => void) | null>(null);
+  const hand = tool === 'hand' || altHeld;
+
+  // V / H tools, hold Alt for the hand, F fits, Esc drops a held cable (rack shortcuts; ignored while typing)
+  useEffect(() => {
+    const typing = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') setAltHeld(true);
+      if (typing(e) || e.ctrlKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'v') setTool('select');
+      else if (k === 'h') setTool('hand');
+      else if (k === 'f' && root.current) fitSelection(root.current);
+      else if (e.key === 'Escape' && abortDrag.current) abortDrag.current();
+    };
+    const up = (e: KeyboardEvent) => e.key === 'Alt' && setAltHeld(false);
+    const blur = () => setAltHeld(false);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
 
   const toWorld = useCallback((cx: number, cy: number) => {
     const r = root.current!.getBoundingClientRect();
@@ -76,19 +112,27 @@ export function Workspace() {
     return () => el.removeEventListener('wheel', wheel);
   }, []);
 
-  const drag = (onMove: (e: PointerEvent) => void, onUp?: (e: PointerEvent) => void) => {
-    const up = (e: PointerEvent) => {
+  const drag = (onMove: (e: PointerEvent) => void, onUp?: (e: PointerEvent) => void, onAbort?: () => void) => {
+    const stop = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', up);
+      abortDrag.current = null;
+    };
+    const up = (e: PointerEvent) => {
+      stop();
       onUp?.(e);
     };
+    abortDrag.current = onAbort
+      ? () => {
+          stop();
+          onAbort();
+        }
+      : null;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', up);
   };
 
-  const onBackgroundDown = (e: React.PointerEvent) => {
-    if (e.target !== root.current && !(e.target as HTMLElement).classList.contains('world')) return;
-    select(null);
+  const pan = (e: React.PointerEvent) => {
     const v = store.get().patch.view;
     const sx = e.clientX;
     const sy = e.clientY;
@@ -97,6 +141,45 @@ export function Workspace() {
       (ev) => setView({ ...v, x: v.x + ev.clientX - sx, y: v.y + ev.clientY - sy }),
       () => root.current?.classList.remove('panning'),
     );
+  };
+
+  // hand tool / Alt / middle mouse: drag anywhere (also over modules) to move the rack
+  const onCaptureDown = (e: React.PointerEvent) => {
+    if (!(hand || e.button === 1)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pan(e);
+  };
+
+  /** F: zoom to the selected module, or to the whole rack when nothing is selected. */
+  const fitSelection = (el: HTMLElement) => {
+    const p = store.get().patch;
+    const sel = store.get().selected;
+    const m = sel ? p.modules.find((x) => x.id === sel) : undefined;
+    fitView(el, m ? { ...p, modules: [m] } : p);
+  };
+
+  // double-click a module (not a control) zooms to it; double-click again returns
+  const onDoubleClick = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('.knob, [data-port], button, select, input, .drum-grid, .step-strip')) return;
+    const mod = t.closest<HTMLElement>('[data-module-id]');
+    if (zoomBack.current) {
+      setView(zoomBack.current);
+      zoomBack.current = null;
+      return;
+    }
+    if (!mod || !root.current) return;
+    const m = store.get().patch.modules.find((x) => x.id === mod.dataset.moduleId);
+    if (!m) return;
+    zoomBack.current = store.get().patch.view;
+    fitView(root.current, { ...store.get().patch, modules: [m] }, 1.6);
+  };
+
+  const onBackgroundDown = (e: React.PointerEvent) => {
+    if (e.target !== root.current && !(e.target as HTMLElement).classList.contains('world')) return;
+    select(null);
+    pan(e);
   };
 
   const onDragStart = useCallback((e: React.PointerEvent, m: ModuleState) => {
@@ -145,6 +228,11 @@ export function Workspace() {
             connect(anchor, { module: target.dataset.module!, port: target.dataset.port!, dir: target.dataset.dir as 'in' | 'out' });
           }
         },
+        () => {
+          setPending(null);
+          delete el.dataset.drag;
+          delete el.dataset.dragFrom;
+        },
       );
     },
     [toWorld],
@@ -180,12 +268,14 @@ export function Workspace() {
 
   return (
     <div
-      className="workspace"
+      className={`workspace${hand ? ' hand' : ''}`}
       ref={root}
+      onPointerDownCapture={onCaptureDown}
       onPointerDown={onBackgroundDown}
+      onDoubleClick={onDoubleClick}
       onDragOver={(e) => e.dataTransfer.types.includes(DND_TYPE) && e.preventDefault()}
       onDrop={onDrop}
-      style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${GRID * view.zoom}px ${GRID * view.zoom}px` }}
+      style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${GRID * view.zoom}px ${GRID * view.zoom}px`, ['--cable-alpha' as string]: cableAlpha }}
     >
       <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
         {modules.map((m) => {
@@ -213,17 +303,40 @@ export function Workspace() {
           </span>
         ))}
       </div>
-      <div className="zoom-ctrl">
-        <button onClick={() => zoomBy(1 / 1.2)} title="Zoom out">
+      <div className="rack-toolbar" onPointerDown={(e) => e.stopPropagation()}>
+        <button className={tool === 'select' && !altHeld ? 'on' : ''} onClick={() => setTool('select')} title="Select and move (V)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+            <path d="M5 3l14 8-6 2-3 6z" />
+          </svg>
+        </button>
+        <button className={hand ? 'on' : ''} onClick={() => setTool('hand')} title="Hand: drag the rack around (H, or hold Alt / middle mouse)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+            <path d="M8 13V5a1.5 1.5 0 013 0v6 M11 10V4a1.5 1.5 0 013 0v6 M14 10V5a1.5 1.5 0 013 0v7 M17 12V8a1.5 1.5 0 013 0v6a7 7 0 01-7 7h-1a7 7 0 01-6-3.5L4 14a1.5 1.5 0 012.5-1.6L8 14" />
+          </svg>
+        </button>
+        <span className="tb-sep" />
+        <button onClick={() => zoomBy(1 / 1.2)} title="Zoom out (Ctrl+scroll)">
           −
         </button>
-        <span>{Math.round(view.zoom * 100)}%</span>
-        <button onClick={() => zoomBy(1.2)} title="Zoom in">
+        <span className="tb-zoom">{Math.round(view.zoom * 100)}%</span>
+        <button onClick={() => zoomBy(1.2)} title="Zoom in (Ctrl+scroll)">
           +
         </button>
-        <button onClick={() => root.current && fitView(root.current, store.get().patch)} title="Fit all modules">
-          FIT
+        <button onClick={() => root.current && fitSelection(root.current)} title="Fit the selected module, or the whole rack (F)">
+          <Icon name="fit" size={15} />
         </button>
+        <span className="tb-sep" />
+        <button
+          className={cableStyle === 'straight' ? 'on' : ''}
+          onClick={() => setSettings({ cableStyle: cableStyle === 'straight' ? 'curved' : 'straight' })}
+          title={cableStyle === 'straight' ? 'Cables: straight. Click for hanging cables' : 'Cables: hanging. Click for straight cables'}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+            {cableStyle === 'straight' ? <path d="M4 7l16 10" /> : <path d="M4 6c2 12 14 12 16 0" />}
+          </svg>
+        </button>
+        <input className="tb-alpha" type="range" min={0.1} max={1} step={0.05} value={cableAlpha} onChange={(e) => setCableAlpha(Number(e.target.value))} title="Cable opacity: turn down to see the modules behind the cables" aria-label="Cable opacity" />
+        <span className="tb-zoom">{Math.round(cableAlpha * 100)}%</span>
       </div>
     </div>
   );
