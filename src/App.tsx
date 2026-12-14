@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { parsePatch, serializePatch } from './core/patch';
-import { duplicateModule, loadPatch, randomizeAll, removeModule } from './state/actions';
+import { duplicateModule, loadPatch, randomKnobs, randomizeAll, redo, removeModule, undo, variation } from './state/actions';
 import { openTextFile, saveFile } from './state/files';
 import { store } from './state/store';
 import { BottomBar } from './ui/BottomBar';
@@ -43,8 +43,19 @@ export function App() {
         e.preventDefault();
         const text = await openTextFile('json', 'PHASE patch');
         if (text) loadPatch(parsePatch(text));
+      } else if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
       } else if (!mod && e.key.toLowerCase() === 'r') {
         randomizeAll();
+      } else if (!mod && e.key.toLowerCase() === 'n') {
+        variation();
+      } else if (!mod && e.key.toLowerCase() === 'k') {
+        randomKnobs();
       }
     };
     window.addEventListener('keydown', onKey);

@@ -1,6 +1,6 @@
 // All patch mutations. Pure functions of the current state; the engine follows via subscription.
 import { generateProgression } from '../core/generate/melodic';
-import { randomizeModule as randomizeOne, regeneratePattern } from '../core/generate/params';
+import { randomParams, randomizeModule as randomizeOne, regeneratePattern } from '../core/generate/params';
 import { addPartSetup, buildSetup, factoryPreset } from '../core/generate/setup';
 import { getGenre } from '../core/genres';
 import { SPECS, portDef } from '../core/moduleSpecs';
@@ -9,7 +9,7 @@ import { Rng } from '../core/rng';
 import { pruneSong, remapSongIds } from '../core/song';
 import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, ViewState } from '../core/types';
 import { getSettings } from './settings';
-import { store } from './store';
+import { store, type UpdateOpts } from './store';
 
 /** Params whose change requires a new pattern (structure changes). */
 const STRUCTURAL: Partial<Record<ModuleType, string[]>> = {
@@ -19,8 +19,8 @@ const STRUCTURAL: Partial<Record<ModuleType, string[]>> = {
   sequencer: ['length', 'mode', 'range'],
 };
 
-const mapModule = (id: string, fn: (m: ModuleState) => ModuleState) =>
-  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id ? fn(m) : m)) }));
+const mapModule = (id: string, fn: (m: ModuleState) => ModuleState, opts?: UpdateOpts) =>
+  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id ? fn(m) : m)) }), opts);
 
 export function setGlobal(part: Partial<Pick<Patch, 'bpm' | 'swing' | 'groove' | 'key' | 'scale' | 'genre'>>) {
   store.updatePatch((p) => ({ ...p, ...part }));
@@ -31,7 +31,7 @@ export function setMaster(part: Partial<MasterState>) {
 }
 
 export function setView(view: ViewState) {
-  store.updatePatch((p) => ({ ...p, view }));
+  store.updatePatch((p) => ({ ...p, view }), { history: false });
 }
 
 export function select(id: string | null) {
@@ -82,7 +82,7 @@ export function duplicateModule(id: string) {
 }
 
 export function moveModule(id: string, x: number, y: number) {
-  mapModule(id, (m) => ({ ...m, x: Math.round(x), y: Math.round(y) }));
+  mapModule(id, (m) => ({ ...m, x: Math.round(x), y: Math.round(y) }), { coalesce: `move:${id}` });
 }
 
 export function setParam(id: string, key: string, value: ParamValue) {
@@ -90,7 +90,96 @@ export function setParam(id: string, key: string, value: ParamValue) {
     const next = { ...m, params: { ...m.params, [key]: value } };
     if (STRUCTURAL[m.type]?.includes(key)) next.pattern = regeneratePattern(next, new Rng());
     return next;
+  }, { coalesce: `param:${id}:${key}` });
+}
+
+const isStructural = (m: ModuleState, key: string) => STRUCTURAL[m.type]?.includes(key) ?? false;
+
+/** Re-roll a random share of the (non-structural, numeric) knobs; cables, pattern and discrete choices stay. */
+function nudgeKnobs(m: ModuleState, genreId: string, share: number, rng: Rng): ModuleState {
+  const fresh = randomParams(m, getGenre(genreId), rng);
+  const params = { ...m.params };
+  for (const [k, v] of Object.entries(fresh)) {
+    if (typeof v === 'number' && typeof params[k] === 'number' && !isStructural(m, k) && rng.next() < share) params[k] = v;
+  }
+  return { ...m, params };
+}
+
+/** VARIATION: same patch, new rhythm and a few knobs. Locked modules are untouched. */
+export function variation() {
+  store.updatePatch((p) => {
+    const rng = new Rng();
+    const modules = p.modules.map((m) => {
+      if (m.locked) return m;
+      let next = nudgeKnobs(m, p.genre, 0.25, rng);
+      if (m.pattern && rng.next() < 0.7) next = { ...next, pattern: regeneratePattern(next, rng) };
+      return next;
+    });
+    return { ...p, modules };
   });
+}
+
+/** RANDOM KNOBS: every unlocked module gets new knob values; cables and patterns stay. */
+export function randomKnobs() {
+  store.updatePatch((p) => {
+    const rng = new Rng();
+    return { ...p, modules: p.modules.map((m) => (m.locked ? m : nudgeKnobs(m, p.genre, 1, rng))) };
+  });
+}
+
+export type PartMode = 'replace' | 'add' | 'solo';
+export const PART_TYPES: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'sequencer'];
+const SOURCE_SET = new Set<ModuleType>(PART_TYPES);
+
+/** Drop every source except `keep` and the effects that no longer receive anything. */
+function soloPatch(p: Patch, keep: ModuleType): Patch {
+  const alive = new Set(p.modules.filter((m) => !SOURCE_SET.has(m.type) || m.type === keep).map((m) => m.id));
+  const fed = new Set(p.modules.filter((m) => m.type === keep || m.type === 'clock' || m.type === 'lfo' || m.type === 'output').map((m) => m.id));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const c of p.cables) {
+      if (fed.has(c.from.module) && !fed.has(c.to.module)) {
+        fed.add(c.to.module);
+        changed = true;
+      }
+    }
+  }
+  const keepIds = new Set([...alive].filter((id) => fed.has(id)));
+  return {
+    ...p,
+    modules: p.modules.filter((m) => keepIds.has(m.id)),
+    cables: p.cables.filter((c) => keepIds.has(c.from.module) && keepIds.has(c.to.module)),
+    song: pruneSong(p.song, keepIds),
+  };
+}
+
+/** Part buttons: REPLACE re-rolls the part, ADD layers a second one, SOLO keeps only this part. Locked modules are never re-rolled. */
+export function rollPart(type: ModuleType, mode: PartMode) {
+  store.updatePatch((p) => {
+    const rng = new Rng();
+    let base = mode === 'solo' ? soloPatch(p, type) : p;
+    const existing = base.modules.filter((m) => m.type === type);
+    if (existing.length === 0) return addPartSetup(base, type, rng);
+    if (mode === 'add') {
+      const src = existing[existing.length - 1];
+      const copy = randomizeOne({ ...src, id: newId(type), x: src.x + 40, y: src.y + 120, locked: false }, getGenre(base.genre), rng);
+      const extra = base.cables
+        .filter((c) => c.from.module === src.id || c.to.module === src.id)
+        .filter((c) => c.to.port !== 'note' && c.to.port !== 'trig')
+        .map((c) => ({ ...c, id: newId('c'), from: c.from.module === src.id ? { ...c.from, module: copy.id } : c.from, to: c.to.module === src.id ? { ...c.to, module: copy.id } : c.to }));
+      return { ...base, modules: [...base.modules, copy], cables: [...base.cables, ...extra] };
+    }
+    return { ...base, modules: base.modules.map((m) => (m.type === type ? randomizeOne(m, getGenre(base.genre), rng) : m)) };
+  });
+  requestFit();
+}
+
+export function undo() {
+  store.undo();
+}
+
+export function redo() {
+  store.redo();
 }
 
 export function toggleLock(id: string) {
@@ -171,7 +260,7 @@ export function addPart(type: ModuleType) {
 export function loadFactoryPreset(genre: string) {
   const seeds: Record<string, number> = { minimal: 11, detroit: 23, melodic: 37, industrial: 41, acid: 53, deephouse: 67, proghouse: 71, trance: 83, ambient: 97, synthpop: 101, electro: 113, motorik: 127, italo: 131, minimalwave: 139, dnb: 151, ukg: 157, ebm: 163, bigbeat: 167, krautrock: 173 };
   const base = createEmptyPatch();
-  store.set({ patch: { ...factoryPreset(base, genre, seeds[genre] ?? 1), view: store.get().patch.view }, selected: null });
+  store.replacePatch({ ...factoryPreset(base, genre, seeds[genre] ?? 1), view: store.get().patch.view }, { selected: null });
   requestFit();
 }
 
@@ -208,10 +297,10 @@ export function toggleHarmonyLock() {
 }
 
 export function loadPatch(p: Patch) {
-  store.set({ patch: p, selected: null });
+  store.replacePatch(p, { selected: null });
   requestFit();
 }
 
 export function newPatch() {
-  store.set({ patch: { ...createEmptyPatch(), genre: getSettings().startupGenre, view: store.get().patch.view }, selected: null });
+  store.replacePatch({ ...createEmptyPatch(), genre: getSettings().startupGenre, view: store.get().patch.view }, { selected: null });
 }
