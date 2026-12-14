@@ -75,7 +75,7 @@ export const ModulePanel = memo(function ModulePanel({ m, selected, warn, patche
       }),
     [m.id, spec.color],
   );
-  const isOut = m.type === 'output';
+  const isOut = m.type === 'output' || m.type === 'masterin' || m.type === 'masterout';
   const btn = (title: string, icon: Parameters<typeof Icon>[0]['name'], fn: () => void, extra = '') => (
     <button className={`mod-btn ${extra}`} title={title} onPointerDown={(e) => e.stopPropagation()} onClick={fn}>
       <Icon name={icon} />
@@ -89,7 +89,7 @@ export const ModulePanel = memo(function ModulePanel({ m, selected, warn, patche
       onPointerDown={() => select(m.id)}
       onContextMenu={(e) => {
         select(m.id);
-        if (isOut) return openMenu(e, [{ heading: spec.label }, { label: 'Clear the rack', onClick: clearRack, danger: true }]);
+        if (isOut) return openMenu(e, [{ heading: spec.label }, ...(m.type === 'output' ? [{ label: 'Clear the rack', onClick: clearRack, danger: true }] : [])]);
         openMenu(e, [
           { heading: spec.label },
           { label: 'Randomize', onClick: () => randomizeModule(m.id), disabled: m.locked || spec.params.length === 0 },
@@ -128,7 +128,7 @@ export const ModulePanel = memo(function ModulePanel({ m, selected, warn, patche
             ))}
           </div>
         )}
-        {isOut && <div className="out-note">MASTER</div>}
+        {m.type === 'output' && <div className="out-note">MASTER</div>}
       </div>
     </div>
   );

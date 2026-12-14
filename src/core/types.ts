@@ -27,6 +27,8 @@ export interface ParamDef {
 
 export type ModuleType =
   | 'output'
+  | 'masterin'
+  | 'masterout'
   | 'clock'
   | 'drums'
   | 'bass'
@@ -96,6 +98,8 @@ export interface ModuleState {
   params: Record<string, ParamValue>;
   pattern?: Pattern;
   locked: boolean;
+  /** 'master': lives in the master chain rack (MASTER IN -> effects -> MASTER OUT), not the track rack */
+  rack?: 'master';
   /** Alternative states (drums, bass, lead, pad) that Arrange clips can play instead of the module's own */
   variants?: Variant[];
 }

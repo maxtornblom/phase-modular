@@ -10,6 +10,8 @@ import { PadModule } from './modules/pad';
 export function createEngineModule(type: ModuleType, id: string, env: EngineEnv): EngineModule {
   switch (type) {
     case 'output':
+    case 'masterout': // resolved to an Output before it gets here (resolveMasterChain)
+    case 'masterin':
       return new OutputModule(id, env);
     case 'clock':
       return new ClockModule(id, env);

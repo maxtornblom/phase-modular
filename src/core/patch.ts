@@ -65,6 +65,7 @@ export function parsePatch(json: string): Patch {
       params: { ...defaultParams(type), ...(isObj(m.params) ? (m.params as ModuleState['params']) : {}) },
       pattern: isObj(m.pattern) ? (m.pattern as unknown as ModuleState['pattern']) : undefined,
       locked: !!m.locked,
+      ...(m.rack === 'master' ? { rack: 'master' as const } : {}),
       ...parseVariants(m.variants),
     });
   }

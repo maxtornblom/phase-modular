@@ -8,6 +8,7 @@ import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
 import { Rng } from '../core/rng';
 import { pruneSong, remapSongIds } from '../core/song';
 import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Variant, ViewState } from '../core/types';
+import { getRackView, setRackView, type RackView } from '../ui/rackView';
 import { getSettings } from './settings';
 import { store, type UpdateOpts } from './store';
 
@@ -38,14 +39,19 @@ export function select(id: string | null) {
   store.set({ selected: id });
 }
 
+/** True for the modules of the master chain rack (MASTER IN, MASTER OUT and the effects between). */
+export const inMasterRack = (m: ModuleState) => m.rack === 'master';
+
 export function addModule(type: ModuleType, x: number, y: number): string {
+  const master = getRackView() === 'master';
   const m = createModule(type, Math.round(x), Math.round(y));
+  if (master) m.rack = 'master';
   const pattern = regeneratePattern(m, new Rng());
   if (pattern) m.pattern = pattern;
   store.updatePatch((p) => {
     const cables = [...p.cables];
     // convenience: clock new generators from an existing clock
-    const clock = p.modules.find((x) => x.type === 'clock');
+    const clock = master ? undefined : p.modules.find((x) => x.type === 'clock');
     if (clock && SPECS[type].ports.some((pt) => pt.id === 'clk' && pt.dir === 'in')) {
       cables.push({ id: newId('c'), from: { module: clock.id, port: 'out' }, to: { module: m.id, port: 'clk' } });
     }
@@ -58,7 +64,7 @@ export function addModule(type: ModuleType, x: number, y: number): string {
 export function removeModule(id: string) {
   store.updatePatch((p) => {
     const m = p.modules.find((x) => x.id === id);
-    if (!m || m.type === 'output') return p;
+    if (!m || m.type === 'output' || m.type === 'masterin' || m.type === 'masterout') return p;
     return {
       ...p,
       modules: p.modules.filter((x) => x.id !== id),
@@ -71,7 +77,7 @@ export function removeModule(id: string) {
 
 export function duplicateModule(id: string) {
   const src = store.get().patch.modules.find((m) => m.id === id);
-  if (!src || src.type === 'output') return;
+  if (!src || src.type === 'output' || src.type === 'masterin' || src.type === 'masterout') return;
   const copy: ModuleState = { ...src, id: newId(src.type), x: src.x + 40, y: src.y + 40, locked: false, params: { ...src.params } };
   store.updatePatch((p) => ({
     ...p,
@@ -148,7 +154,7 @@ const SOURCE_SET = new Set<ModuleType>(PART_TYPES);
 /** Drop every source except `keep` and the effects that no longer receive anything. */
 function soloPatch(p: Patch, keep: ModuleType): Patch {
   const alive = new Set(p.modules.filter((m) => !SOURCE_SET.has(m.type) || m.type === keep).map((m) => m.id));
-  const fed = new Set(p.modules.filter((m) => m.type === keep || m.type === 'clock' || m.type === 'lfo' || m.type === 'output').map((m) => m.id));
+  const fed = new Set(p.modules.filter((m) => m.type === keep || m.type === 'clock' || m.type === 'lfo' || m.type === 'output' || m.rack === 'master').map((m) => m.id));
   for (let changed = true; changed; ) {
     changed = false;
     for (const c of p.cables) {
@@ -217,9 +223,9 @@ export function unplugModule(id: string) {
 /** CLEAR: an empty rack (the output stays). One undo step. */
 export function clearRack() {
   store.updatePatch((p) => {
-    const keep = p.modules.filter((m) => m.type === 'output');
+    const keep = p.modules.filter((m) => m.type === 'output' || m.rack === 'master');
     const ids = new Set(keep.map((m) => m.id));
-    return { ...p, modules: keep, cables: [], song: pruneSong(p.song, ids), mixer: undefined };
+    return { ...p, modules: keep, cables: p.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module)), song: pruneSong(p.song, ids), mixer: undefined };
   });
   store.set({ selected: null });
 }
@@ -297,6 +303,35 @@ export function connect(a: PortRef & { dir: 'in' | 'out' }, b: PortRef & { dir: 
 
 export function disconnect(cableId: string) {
   store.updatePatch((p) => ({ ...p, cables: p.cables.filter((c) => c.id !== cableId) }));
+}
+
+/** Switch the rack panel between the track rack and the master chain. */
+export function showRack(v: RackView) {
+  setRackView(v);
+  requestFit();
+}
+
+/** Open the master chain, creating MASTER IN -> MASTER OUT on first use (one undo step). */
+export function openMasterChain() {
+  if (!store.get().patch.modules.some((m) => m.type === 'masterin')) {
+    const a = { ...createModule('masterin', 120, 220), rack: 'master' as const };
+    const b = { ...createModule('masterout', 720, 220), rack: 'master' as const };
+    store.updatePatch((p) => ({
+      ...p,
+      modules: [...p.modules, a, b],
+      cables: [...p.cables, { id: newId('c'), from: { module: a.id, port: 'out' }, to: { module: b.id, port: 'in' } }],
+    }));
+  }
+  showRack('master');
+}
+
+/** Remove the master chain: its modules and cables go, the mix goes straight to the output again (one undo step). */
+export function closeMasterChain() {
+  store.updatePatch((p) => {
+    const gone = new Set(p.modules.filter((m) => m.rack === 'master').map((m) => m.id));
+    return { ...p, modules: p.modules.filter((m) => !gone.has(m.id)), cables: p.cables.filter((c) => !gone.has(c.from.module) && !gone.has(c.to.module)) };
+  });
+  showRack('main');
 }
 
 export function requestFit() {

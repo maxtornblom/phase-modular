@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SPECS, portOffset } from '../../core/moduleSpecs';
+import { EFFECT_TYPES, SPECS, portOffset } from '../../core/moduleSpecs';
 import { estimateHeight } from '../../core/patch';
 import type { ModuleState, ModuleType, Patch, PortDef } from '../../core/types';
-import { addModule, connect, disconnect, moveModule, select, setView } from '../../state/actions';
+import { addModule, closeMasterChain, connect, disconnect, moveModule, openMasterChain, select, setView, showRack } from '../../state/actions';
 import { setSettings, useSettings } from '../../state/settings';
 import { store, useStore } from '../../state/store';
 import { Icon } from '../Icon';
+import { getRackView, useRackView } from '../rackView';
 import { Cables, SIGNAL_COLORS, type PendingCable } from './Cables';
 import { ModulePanel } from './ModulePanel';
 
@@ -26,7 +27,8 @@ function warning(m: ModuleState, patched: string): string | null {
 
 /** Fit all modules into the visible area. */
 export function fitView(el: HTMLElement, patch: Patch, maxZoom = 1.1) {
-  const ms = patch.modules;
+  const master = getRackView() === 'master';
+  const ms = patch.modules.filter((m) => (m.rack === 'master') === master);
   if (!ms.length) return;
   const x0 = Math.min(...ms.map((m) => m.x)) - 60;
   const y0 = Math.min(...ms.map((m) => m.y)) - 40;
@@ -38,8 +40,15 @@ export function fitView(el: HTMLElement, patch: Patch, maxZoom = 1.1) {
 }
 
 export function Workspace() {
-  const modules = useStore((s) => s.patch.modules);
-  const cables = useStore((s) => s.patch.cables);
+  const rackView = useRackView();
+  const allModules = useStore((s) => s.patch.modules);
+  const allCables = useStore((s) => s.patch.cables);
+  const hasChain = useMemo(() => allModules.some((m) => m.type === 'masterin'), [allModules]);
+  const modules = useMemo(() => allModules.filter((m) => (m.rack === 'master') === (rackView === 'master')), [allModules, rackView]);
+  const cables = useMemo(() => {
+    const ids = new Set(modules.map((m) => m.id));
+    return allCables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module));
+  }, [allCables, modules]);
   const view = useStore((s) => s.patch.view);
   const selected = useStore((s) => s.selected);
   const fitTick = useStore((s) => s.fitTick);
@@ -242,6 +251,7 @@ export function Workspace() {
     const type = e.dataTransfer.getData(DND_TYPE) as ModuleType;
     if (!type || !(type in SPECS)) return;
     e.preventDefault();
+    if (rackView === 'master' && !EFFECT_TYPES.includes(type)) return;
     const w = toWorld(e.clientX, e.clientY);
     addModule(type, w.x - SPECS[type].width / 2, w.y - 14);
   };
@@ -286,7 +296,7 @@ export function Workspace() {
         })}
         <Cables cables={cables} modules={moduleMap} pending={pending} />
       </div>
-      {modules.length <= 1 && (
+      {rackView === 'main' && modules.length <= 1 && (
         <div className="empty-hint">
           <div className="big">Empty rack</div>
           <div>Drag modules in from the left and patch them with cables,</div>
@@ -304,6 +314,18 @@ export function Workspace() {
         ))}
       </div>
       <div className="rack-toolbar" onPointerDown={(e) => e.stopPropagation()}>
+        <button className={rackView === 'main' ? 'on' : ''} onClick={() => showRack('main')} title="The track rack">
+          Rack
+        </button>
+        <button className={rackView === 'master' ? 'on' : ''} onClick={openMasterChain} title="The master chain: MASTER IN, any effects, MASTER OUT">
+          Master
+        </button>
+        {rackView === 'master' && hasChain && (
+          <button onClick={closeMasterChain} title="Remove the master chain (the mix goes straight to the Output again)">
+            Remove
+          </button>
+        )}
+        <span className="tb-sep" />
         <button className={tool === 'select' && !altHeld ? 'on' : ''} onClick={() => setTool('select')} title="Select and move (V)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
             <path d="M5 3l14 8-6 2-3 6z" />
