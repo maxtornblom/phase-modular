@@ -41,7 +41,7 @@ export function toEnginePatch(p: Patch): EnginePatch {
     scale: p.scale,
     harmony: { progression: p.harmony.progression, barsPerChord: p.harmony.barsPerChord },
     master: p.master,
-    song: p.song,
+    song: { enabled: p.song.enabled, parts: p.song.parts },
     cables: p.cables,
     modules: p.modules.map((m) => ({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),
   };

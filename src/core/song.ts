@@ -1,6 +1,7 @@
 // Song arrangement: ordered parts, each a number of bars with some modules muted.
 import { newId } from './patch';
-import type { ModuleState, ModuleType, Patch, Song, SongPart } from './types';
+import { normalizeClips } from './arrangement';
+import type { Clip, ModuleState, ModuleType, Patch, Song, SongPart } from './types';
 
 export const SONG_TRACK_TYPES: ModuleType[] = ['drums', 'bass', 'lead', 'pad'];
 /** Activity id the engine emits once per bar in song mode; value = song bar (0..total-1). */
@@ -63,14 +64,25 @@ export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
         });
       }
     }
-    return { enabled: r.enabled === true, parts };
+    const song: Song = { enabled: r.enabled === true, parts };
+    if (typeof r.lanes === 'object' && r.lanes !== null) {
+      const lanes: Record<string, Clip[]> = {};
+      for (const [id, raw] of Object.entries(r.lanes as Record<string, unknown>)) {
+        if (!moduleIds.has(id) || !Array.isArray(raw)) continue;
+        lanes[id] = normalizeClips(raw.filter((c): c is Clip => typeof c === 'object' && c !== null && Number.isFinite((c as Clip).start) && Number.isFinite((c as Clip).len)));
+      }
+      song.lanes = lanes;
+    }
+    return song;
   } catch {
     return defaultSong();
   }
 }
 
 export function pruneSong(song: Song, moduleIds: Set<string>): Song {
-  return { ...song, parts: song.parts.map((p) => ({ ...p, muted: p.muted.filter((id) => moduleIds.has(id)) })) };
+  const next: Song = { ...song, parts: song.parts.map((p) => ({ ...p, muted: p.muted.filter((id) => moduleIds.has(id)) })) };
+  if (song.lanes) next.lanes = Object.fromEntries(Object.entries(song.lanes).filter(([id]) => moduleIds.has(id)));
+  return next;
 }
 
 /** After a randomize: muted ids that vanished map to a new module of the same type, else are dropped. */
@@ -88,8 +100,9 @@ export function remapSongIds(song: Song, before: ModuleState[], after: ModuleSta
       map.set(m.id, sub.id);
     }
   }
+  const { lanes: _lanes, ...rest } = song; // lanes are re-derived from the remapped sections
   return {
-    ...song,
+    ...rest,
     parts: song.parts.map((p) => {
       const muted: string[] = [];
       for (const id of p.muted) {

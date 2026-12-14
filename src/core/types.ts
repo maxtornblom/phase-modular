@@ -131,10 +131,19 @@ export interface SongPart {
   muted: string[];
 }
 
+/** A stretch of bars where one track plays (Arrange lane clip). */
+export interface Clip {
+  start: number;
+  len: number;
+}
+
 export interface Song {
   /** true: play the arrangement; false: loop the rack with every module playing */
   enabled: boolean;
+  /** Sections the engine plays: derived from `lanes` whenever lanes are edited. */
   parts: SongPart[];
+  /** Arrange lanes (track id -> clips). Absent on old files: derived from the sections' mutes. */
+  lanes?: Record<string, Clip[]>;
 }
 
 export interface Patch {
