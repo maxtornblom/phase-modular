@@ -39,8 +39,8 @@ if(PHASE_BUILD_APP OR PHASE_BUILD_PLUGINS)
     add_compile_definitions(
         JUCE_WEB_BROWSER=1
         JUCE_USE_CURL=0
-        JUCE_JACK=1
-        JUCE_ALSA=1
+        $<$<PLATFORM_ID:Linux>:JUCE_JACK=1>
+        $<$<PLATFORM_ID:Linux>:JUCE_ALSA=1>
         JUCE_PLUGINHOST_VST3=1
         JUCE_REPORT_APP_USAGE=0
         JUCE_STRICT_REFCOUNTEDPOINTER=1)
