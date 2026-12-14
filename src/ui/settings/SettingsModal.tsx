@@ -1,6 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { GENRES } from '../../core/genres';
 import { LOOKAHEAD_SECONDS, type AppSettings, type LookaheadMode } from '../../core/settings';
+import type { AudioDevices } from '../../engine-client/protocol';
+import { engine } from '../../state/engine';
 import { resetSettings, setSettings, useSettings } from '../../state/settings';
 import './settings.css';
 
@@ -18,6 +20,51 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className={`toggle${on ? ' on' : ''}`} onClick={() => onChange(!on)} />;
+}
+
+/** Output device, sample rate and buffer size of the native engine. The Web Audio fallback leaves this to the browser. */
+function AudioDevice() {
+  const [info, setInfo] = useState<AudioDevices | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (engine.kind !== 'native') return;
+    engine.request({ type: 'audio.get' }).then(setInfo, () => setFailed(true));
+  }, []);
+  if (engine.kind !== 'native') return <Row label="Output device" hint="The browser picks the output device, sample rate and buffer size." children={<span className="val">System default</span>} />;
+  if (failed) return <Row label="Output device" hint="Could not read the audio devices." children={null} />;
+  if (!info) return <Row label="Output device" children={<span className="val">Reading devices…</span>} />;
+  const change = async (c: { driver?: string; device?: string; sampleRate?: number; bufferSize?: number }) => {
+    setBusy(true);
+    try {
+      setInfo(await engine.request({ type: 'audio.set', ...c }));
+    } catch {
+      setFailed(true);
+    }
+    setBusy(false);
+  };
+  const devices = info.types.find((t) => t.driver === info.driver)?.devices ?? [];
+  const sel = (value: string | number | undefined, opts: (string | number)[], fmt: (v: never) => string, set: (v: string) => void) => (
+    <select value={value ?? ''} disabled={busy} onChange={(e) => set(e.target.value)}>
+      {value === undefined && <option value="">None</option>}
+      {opts.map((o) => (
+        <option key={o} value={o}>
+          {fmt(o as never)}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <>
+      {info.types.length > 1 && <Row label="Audio driver">{sel(info.driver, info.types.map((t) => t.driver), String, (v) => change({ driver: v }))}</Row>}
+      <Row label="Output device">{sel(info.device, devices, String, (v) => change({ device: v }))}</Row>
+      <Row label="Sample rate">{sel(info.sampleRate, info.sampleRates ?? [], (v: number) => `${v} Hz`, (v) => change({ sampleRate: Number(v) }))}</Row>
+      <Row label="Buffer size" hint={info.latencyMs ? `About ${info.latencyMs.toFixed(1)} ms output latency. Raise it if the sound crackles.` : 'Raise it if the sound crackles.'}>
+        {sel(info.bufferSize, info.bufferSizes ?? [], (v: number) => `${v} samples`, (v) => change({ bufferSize: Number(v) }))}
+      </Row>
+      {info.error && <div className="hint" role="alert">{info.error}</div>}
+    </>
+  );
 }
 
 const MIN_K = Math.log(0.25);
@@ -61,6 +108,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </header>
         <div className="settings-body">
           <h3>Audio</h3>
+          <AudioDevice />
           <Row label="Output level" hint="Monitor level. Not included in exports; the patch MASTER VOLUME is.">
             <input type="range" min={0} max={1} step={0.01} value={s.outputLevel} onChange={(e) => setSettings({ outputLevel: Number(e.target.value) })} />
             <span className="val">{Math.round(s.outputLevel * 100)}%</span>

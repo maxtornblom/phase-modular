@@ -69,6 +69,7 @@ private:
     void dispatch (const codec::Envelope&);
 
     void reply (int64_t id, const juce::var& result = {});
+    juce::var audioInfo();
     void replyError (int64_t id, const juce::String& error);
     void enqueue (const juce::var& event);     // non-droppable
     void emitDroppable (const juce::var& event, bool isFrame);

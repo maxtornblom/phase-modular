@@ -29,6 +29,8 @@ constexpr const char* hostSaveFile = "host.saveFile";
 constexpr const char* hostReadExport = "host.readExport"; // {path} of a finished export -> base64 bytes (self-test)
 constexpr const char* hostOpenFile = "host.openFile";
 constexpr const char* hostAudioSettings = "host.audioSettings";
+constexpr const char* audioGet = "audio.get"; // output device, rate and buffer: current choice and what is available
+constexpr const char* audioSet = "audio.set"; // {driver?, device?, sampleRate?, bufferSize?} -> the new audio.get
 constexpr const char* hostSelftestResult = "host.selftestResult";
 } // namespace cmd
 
