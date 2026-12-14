@@ -58,6 +58,8 @@ jobs:
         with: { node-version: 20, cache: npm }
       - run: npm ci --ignore-scripts
       - run: npm run build:ui
+      - name: WebView2 SDK (JUCE links it statically)
+        run: nuget install Microsoft.Web.WebView2 -OutputDirectory "$env:USERPROFILE\AppData\Local\PackageManagement\NuGet\Packages"
       - run: cmake -S native -B native/build/release -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build native/build/release --config Release --target PhaseNative
       - run: node scripts/native.mjs package
