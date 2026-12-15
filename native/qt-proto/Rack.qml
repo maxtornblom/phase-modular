@@ -202,6 +202,21 @@ Item {
         userMoved = true
     }
 
+    Item { // dotted grid, panned and zoomed with the world (24 unit spacing like the web canvas)
+        id: grid
+        readonly property real tile: 24 * root.zoom
+        clip: true; anchors.fill: parent
+        Image {
+            x: (root.panX % grid.tile) - grid.tile; y: (root.panY % grid.tile) - grid.tile
+            width: root.width + 2 * grid.tile; height: root.height + 2 * grid.tile
+            fillMode: Image.Tile
+            horizontalAlignment: Image.AlignLeft; verticalAlignment: Image.AlignTop
+            sourceSize: Qt.size(grid.tile, grid.tile)
+            cache: false
+            source: "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><circle cx='12' cy='12' r='1' fill='" + Theme.gridDot + "'/></svg>")
+        }
+    }
+
     Item {
         id: world
         x: root.panX
@@ -236,6 +251,7 @@ Item {
                 required property var modelData
                 required property int index
                 lane: index
+                kind: a ? a.type : ""
                 readonly property var a: root.jack(modelData.from.module, modelData.from.port)
                 readonly property var b: root.jack(modelData.to.module, modelData.to.port)
                 visible: a !== null && b !== null
@@ -307,23 +323,44 @@ Item {
         e.accepted = true
     }
 
-    Row { // small zoom bar
+    Rectangle { // the floating toolbar at the bottom: master chain, zoom, fit, note, cable opacity
         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 12 }
-        spacing: 6
-        Repeater {
-            model: [
-                { t: "−", f: () => root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom / 1.2) },
-                { t: Math.round(root.zoom * 100) + "%", f: null },
-                { t: "+", f: () => root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom * 1.2) },
-                { t: "Fit", f: () => { root.userMoved = false; root.fit() } },
-                { t: "Note", f: () => root.addNote() }
-            ]
-            Rectangle {
-                required property var modelData
-                width: Math.max(34, label.implicitWidth + 16); height: 30; radius: 8
-                color: modelData.f ? Theme.surface2 : "transparent"
-                Text { id: label; anchors.centerIn: parent; text: modelData.t; color: Theme.text2; font.pixelSize: 14 }
-                MouseArea { anchors.fill: parent; enabled: modelData.f !== null; onClicked: modelData.f() }
+        height: 42; width: tb.width + 12; radius: 12
+        color: Theme.panel; border.width: 1; border.color: Theme.line
+        Row {
+            id: tb
+            x: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+            component TbBtn: Rectangle {
+                id: tbb
+                property string text: ""
+                property string icon: ""
+                property bool on: false
+                signal clicked
+                width: Math.max(30, tl.implicitWidth + 16); height: 30; radius: 8
+                color: on ? Theme.accent : tm.containsMouse ? Theme.surface : "transparent"
+                Text { id: tl; visible: tbb.icon === ""; anchors.centerIn: parent; text: tbb.text; color: tbb.on ? "white" : Theme.text; font.pixelSize: 13 }
+                Icon { visible: tbb.icon !== ""; anchors.centerIn: parent; name: tbb.icon; size: 16; color: tbb.on ? "white" : Theme.text }
+                MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; onClicked: tbb.clicked() }
+            }
+            TbBtn { text: "Master"; on: root.rackView === "master"; onClicked: root.engine.act(root.rackView === "master" ? "showRack" : "openMasterChain", root.rackView === "master" ? ["main"] : []) }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
+            TbBtn { icon: "cursor"; on: true }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
+            TbBtn { text: "−"; onClicked: root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom / 1.2) }
+            Text { anchors.verticalCenter: parent.verticalCenter; width: 44; horizontalAlignment: Text.AlignHCenter; text: Math.round(root.zoom * 100) + "%"; color: Theme.dim; font.pixelSize: 11 }
+            TbBtn { text: "+"; onClicked: root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom * 1.2) }
+            TbBtn { icon: "fit"; onClicked: { root.userMoved = false; root.fit() } }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
+            TbBtn { icon: "file"; onClicked: root.addNote() }
+            Item { // cable opacity
+                anchors.verticalCenter: parent.verticalCenter; width: 134; height: 30
+                Text { x: 2; anchors.verticalCenter: parent.verticalCenter; text: "~"; color: Theme.dim; font.pixelSize: 16 }
+                Rectangle { x: 22; anchors.verticalCenter: parent.verticalCenter; width: 70; height: 3; radius: 2; color: Theme.pressed
+                    Rectangle { width: parent.width * ((Prefs.cableAlpha - 0.2) / 0.8); height: parent.height; radius: 2; color: Theme.text }
+                    Rectangle { x: parent.width * ((Prefs.cableAlpha - 0.2) / 0.8) - 6; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: Theme.text }
+                    MouseArea { anchors.fill: parent; anchors.margins: -8; function set(m) { Prefs.cableAlpha = 0.2 + 0.8 * Math.max(0, Math.min(1, m.x / width)) } onPressed: (m) => set(m); onPositionChanged: (m) => { if (pressed) set(m) } }
+                }
+                Text { x: 100; anchors.verticalCenter: parent.verticalCenter; text: Math.round(Prefs.cableAlpha * 100) + "%"; color: Theme.dim; font.pixelSize: 11 }
             }
         }
     }

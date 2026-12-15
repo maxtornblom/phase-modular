@@ -32,9 +32,14 @@ Rectangle {
     color: Theme.panel
     readonly property bool selected: root.rack && root.rack.selectedId === info.id
     border.width: selected ? 2 : 1
-    border.color: selected ? Qt.rgba(1, 0.35, 0.12, 0.75) : (info.locked ? Qt.darker(info.color, 1.8) : Theme.pressed)
+    border.color: selected ? Qt.rgba(1, 0.35, 0.12, 0.75) : (info.locked ? Qt.darker(info.color, 1.8) : Theme.border)
 
     readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55" })
+
+    Text { // maker's mark at the bottom, like the web modules
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 4 }
+        text: "PHASE"; color: Theme.faint; font.pixelSize: 8; font.weight: Font.Bold; font.letterSpacing: 2.2
+    }
 
     Rectangle { // accent bar along the top edge
         x: 10; y: -1; width: parent.width - 20; height: 3

@@ -15,6 +15,8 @@ Rectangle {
     onVisibleChanged: if (visible) { refreshPresets(); refreshSnippets() }
     Component.onCompleted: { refreshPresets(); refreshSnippets() }
     signal addSnippet(string name)
+    property string query: ""
+    function hit(label) { return query === "" || label.toLowerCase().indexOf(query.toLowerCase()) >= 0 }
     property bool masterView: false   // the master chain only takes effects
     signal add(string type)                                   // a click: add in the middle of the rack
     signal dropped(string type, real width, real sx, real sy)  // a drag released at this window position
@@ -33,8 +35,22 @@ Rectangle {
             x: 10; y: 10; width: root.width - 20
             spacing: 2
 
+            Rectangle { // search
+                width: col.width; height: 32; radius: 8; color: Theme.surface; border.width: 1; border.color: searchIn.activeFocus ? Theme.border : Theme.line
+                Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 14; color: Theme.dim }
+                TextInput {
+                    id: searchIn
+                    x: 32; width: parent.width - 42; anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.text; font.pixelSize: 13; clip: true
+                    onTextEdited: root.query = text
+                    Keys.onEscapePressed: { text = ""; root.query = ""; focus = false }
+                    Text { visible: !parent.text && !parent.activeFocus; text: "Search"; color: Theme.dim; font.pixelSize: 13 }
+                }
+            }
+            Item { width: 1; height: 8 }
+
             Repeater {
-                model: [{ h: "Generators", list: root.masterView ? [] : root.generators }, { h: "Effects", list: root.effects }]
+                model: [{ h: "Generators", list: root.masterView ? [] : root.generators.filter(g => root.hit(g.label)) }, { h: "Effects", list: root.effects.filter(g => root.hit(g.label)) }]
                 Column {
                     required property var modelData
                     width: col.width
@@ -49,6 +65,7 @@ Rectangle {
                             color: m.containsMouse ? Theme.selected : "transparent"
                             Rectangle { x: 6; y: 7; width: 4; height: 16; radius: 2; color: modelData.color }
                             Text { x: 20; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text2; font.pixelSize: 13 }
+                            Text { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.short || ""; color: Theme.faint; font.pixelSize: 9; font.letterSpacing: 0.8 }
                             MouseArea {
                                 id: m
                                 anchors.fill: parent
@@ -108,7 +125,7 @@ Rectangle {
                 visible: !root.masterView
                 Text { text: "GENRE PRESETS"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4 }
                 Repeater {
-                    model: root.engine && root.engine.hasLogic ? root.engine.eval("phase.genres()") : []
+                    model: root.engine && root.engine.hasLogic ? root.engine.eval("phase.genres()").filter(g => root.hit(g.label)) : []
                     Rectangle {
                         required property var modelData
                         width: col.width; height: 28; radius: 6
