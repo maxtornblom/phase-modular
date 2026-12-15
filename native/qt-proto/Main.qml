@@ -122,41 +122,56 @@ Window {
             onToggleSidebar: window.sidebarOpen = !window.sidebarOpen
         }
 
+        Item { width: 8; height: 1 }
         SplitView {
             id: split
-            width: parent.width - (engine.hasLogic ? 48 : 0); height: parent.height
+            width: parent.width - (engine.hasLogic ? 48 : 0) - 16; height: parent.height - 8
             orientation: Qt.Vertical
-            handle: Rectangle { implicitHeight: 5; color: SplitHandle.pressed ? "#ff5a1f" : SplitHandle.hovered ? Theme.border : Theme.surface2 }
+            handle: Rectangle { implicitHeight: 8; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 60; height: 3; radius: 2; color: SplitHandle.pressed ? Theme.accent : SplitHandle.hovered ? Theme.border : "transparent" } }
 
-            RacksPanel {
-                id: racksPanel
+            PanelFrame {
                 visible: window.shown.indexOf("racks") >= 0
+                bare: true
                 SplitView.fillHeight: window.firstShown === "racks"
                 SplitView.preferredHeight: 360
                 SplitView.minimumHeight: 150
-                engine: engine; sidebarOpen: window.sidebarOpen
-                onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+                RacksPanel {
+                    id: racksPanel
+                    anchors.fill: parent
+                    engine: engine; sidebarOpen: window.sidebarOpen
+                    onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+                }
             }
-            MixerPanel {
-                id: mixerPanel
+            PanelFrame {
                 visible: window.shown.indexOf("mixer") >= 0
+                title: "MIXER"
+                onCloseRequested: window.showPanel("mixer", true)
                 SplitView.fillHeight: window.firstShown === "mixer"
                 SplitView.preferredHeight: 380
                 SplitView.minimumHeight: 260
-                engine: engine
-                onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
-                onGoToSource: (id) => window.goToSource(id)
-                onChainRequested: { engine.act("openMasterChain", []); window.showPanel("racks", true) }
+                MixerPanel {
+                    id: mixerPanel
+                    anchors.fill: parent
+                    engine: engine
+                    onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+                    onGoToSource: (id) => window.goToSource(id)
+                    onChainRequested: { engine.act("openMasterChain", []); window.showPanel("racks", true) }
+                }
             }
-            ArrangePanel {
-                id: arrangePanel
+            PanelFrame {
                 visible: window.shown.indexOf("arrange") >= 0
+                title: "ARRANGE"
+                onCloseRequested: window.showPanel("arrange", true)
                 SplitView.fillHeight: window.firstShown === "arrange"
                 SplitView.preferredHeight: 300
                 SplitView.minimumHeight: 160
-                engine: engine
-                onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
-                onGoToSource: (id) => window.goToSource(id)
+                ArrangePanel {
+                    id: arrangePanel
+                    anchors.fill: parent
+                    engine: engine
+                    onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+                    onGoToSource: (id) => window.goToSource(id)
+                }
             }
         }
     }

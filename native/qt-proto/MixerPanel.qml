@@ -13,7 +13,7 @@ Rectangle {
     readonly property var master: engine ? engine.master : ({})
 
     Flickable {
-        anchors { fill: parent; margins: 10 }
+        anchors { fill: parent; margins: 10; rightMargin: 170 }
         contentWidth: row.width
         contentHeight: height
         clip: true
@@ -46,47 +46,48 @@ Rectangle {
                 }
             }
 
-            Rectangle { // the master strip
-                id: ms
-                width: 150; height: row.height; radius: 8; color: Theme.panel
-                property real volume: root.master.volume !== undefined ? Number(root.master.volume) : 0.8
-                property real kick: 0
-                property real hold: 0
-                property real holdAt: 0
-                function dbText(g) { return g <= 0.0001 ? "-inf" : (20 * Math.log(g) / Math.LN10).toFixed(1) }
-                FrameAnimation {
-                    running: root.visible
-                    onTriggered: {
-                        const p = root.engine.peak, now = Date.now()
-                        ms.kick = Math.max(ms.kick * 0.92, p)
-                        if (p >= ms.hold || now - ms.holdAt > 1500) { ms.hold = p; ms.holdAt = now }
-                    }
-                }
+        }
+    }
+    Rectangle { // the master strip, pinned to the right
+        id: ms
+    anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 10; bottom: parent.bottom; bottomMargin: 10 }
+        width: 150; radius: 8; color: "transparent"
+        property real volume: root.master.volume !== undefined ? Number(root.master.volume) : 0.8
+        property real kick: 0
+        property real hold: 0
+        property real holdAt: 0
+        function dbText(g) { return g <= 0.0001 ? "-inf" : (20 * Math.log(g) / Math.LN10).toFixed(1) }
+        FrameAnimation {
+            running: root.visible
+            onTriggered: {
+                const p = root.engine.peak, now = Date.now()
+                ms.kick = Math.max(ms.kick * 0.92, p)
+                if (p >= ms.hold || now - ms.holdAt > 1500) { ms.hold = p; ms.holdAt = now }
+            }
+        }
+        Column {
+            anchors { fill: parent; margins: 12 }
+            spacing: 8
+            Text { text: "Master"; width: parent.width; horizontalAlignment: Text.AlignHCenter; color: Theme.text; font.pixelSize: 17; font.weight: Font.Bold; height: 36; verticalAlignment: Text.AlignVCenter }
+            Row {
+                width: parent.width; height: parent.height - 36 - 42 - 16; spacing: 8
+                Item { width: 4; height: 1 }
                 Column {
-                    anchors { fill: parent; margins: 12 }
-                    spacing: 8
-                    Text { text: "Master"; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold; height: 36; verticalAlignment: Text.AlignVCenter }
-                    Row {
-                        width: parent.width; height: parent.height - 36 - 42 - 16; spacing: 8
-                        Item { width: 4; height: 1 }
-                        Column {
-                            width: 70; height: parent.height; spacing: 6
-                            Rectangle { width: parent.width; height: 26; radius: 5; color: Theme.surface2; Text { anchors.centerIn: parent; text: ms.dbText(ms.volume); color: Theme.text; font.pixelSize: 12 } }
-                            Rectangle { width: parent.width; height: 22; radius: 5; color: Theme.surface; border.width: 1; border.color: ms.hold >= 0.99 ? "#ff4d4d" : "transparent"
-                                Text { anchors.centerIn: parent; text: ms.dbText(ms.hold); color: ms.hold >= 0.99 ? "#ff4d4d" : Theme.dim; font.pixelSize: 11 } }
-                            Fader {
-                                width: parent.width; height: parent.height - 60
-                                value: ms.volume; meterLevel: ms.kick
-                                onMoved: (g) => root.engine.act("setMaster", [{ volume: g }])
-                            }
-                        }
-                    }
-                    Rectangle {
-                        width: parent.width; height: 34; radius: 8; color: Theme.surface2
-                        Text { anchors.centerIn: parent; text: "Chain"; color: Theme.text; font.pixelSize: 13 }
-                        MouseArea { anchors.fill: parent; onClicked: root.chainRequested() }
+                    width: 70; height: parent.height; spacing: 6
+                    Rectangle { width: parent.width; height: 26; radius: 5; color: Theme.surface2; Text { anchors.centerIn: parent; text: ms.dbText(ms.volume); color: Theme.text; font.pixelSize: 12 } }
+                    Rectangle { width: parent.width; height: 22; radius: 5; color: Theme.surface; border.width: 1; border.color: ms.hold >= 0.99 ? "#ff4d4d" : "transparent"
+                        Text { anchors.centerIn: parent; text: ms.dbText(ms.hold); color: ms.hold >= 0.99 ? "#ff4d4d" : Theme.dim; font.pixelSize: 11 } }
+                    Fader {
+                        width: parent.width; height: parent.height - 60
+                        value: ms.volume; meterLevel: ms.kick
+                        onMoved: (g) => root.engine.act("setMaster", [{ volume: g }])
                     }
                 }
+            }
+            Rectangle {
+                width: parent.width; height: 34; radius: 8; color: Theme.surface2
+                Text { anchors.centerIn: parent; text: "Chain"; color: Theme.text; font.pixelSize: 13 }
+                MouseArea { anchors.fill: parent; onClicked: root.chainRequested() }
             }
         }
     }
