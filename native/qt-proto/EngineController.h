@@ -6,6 +6,8 @@
 
 #include <phase/Engine.h>
 
+#include <atomic>
+#include <thread>
 #include <QElapsedTimer>
 #include <QJSEngine>
 #include <QSettings>
@@ -38,6 +40,8 @@ class EngineController : public QObject
     Q_PROPERTY(QString lastRun READ lastRun NOTIFY changed)
     Q_PROPERTY(QVariantList racks READ racks NOTIFY racksChanged)
     Q_PROPERTY(QString rackView READ rackView NOTIFY racksChanged)
+    Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY exportChanged)
+    Q_PROPERTY(bool exportBusy READ exportBusy NOTIFY exportChanged)
     Q_PROPERTY(QVariantMap globals READ globals NOTIFY globalsChanged)
     Q_PROPERTY(QVariantMap harmony READ harmony NOTIFY harmonyChanged)
     Q_PROPERTY(QVariantMap arrange READ arrange NOTIFY arrangeChanged)
@@ -52,6 +56,7 @@ class EngineController : public QObject
 
 public:
     explicit EngineController(QObject* parent = nullptr);
+    ~EngineController() override;
     bool load(const QString& path);
 
     QVariantList racks() const { return racks_; }
@@ -112,6 +117,14 @@ public:
     Q_INVOKABLE QString openFile(const QUrl& file);
     Q_INVOKABLE void newPatch() { act("newPatch", {}); }
 
+    /** Export (EngineExport.cpp): `bars` < 0 renders the whole song. Rendering runs on a thread; progress is in exportStatus. */
+    Q_INVOKABLE void exportMix(const QUrl& file, int bars);
+    Q_INVOKABLE void exportStems(const QUrl& dir, int bars);
+    Q_INVOKABLE QString exportMidi(const QUrl& file, int bars);
+    Q_INVOKABLE void cancelExport() { exportCancel_ = true; }
+    QString exportStatus() const { return exportStatus_; }
+    bool exportBusy() const { return exportBusy_; }
+
     Q_INVOKABLE void play();
     Q_INVOKABLE void stop();
 
@@ -133,6 +146,8 @@ signals:
     void racksChanged();
     /** The chord progression or bars per chord changed. */
     void harmonyChanged();
+    /** The export progress text or busy flag changed. */
+    void exportChanged();
     /** BPM, swing, groove, key, scale or genre changed. */
     void globalsChanged();
     /** The Mixer strips changed (a part added or removed, on/off, solo, variations). */
@@ -191,6 +206,11 @@ private:
     QVariantMap positions_;
     QVariantList racks_;
     QVariantMap harmony_;
+    QString exportStatus_;
+    bool exportBusy_ = false;
+    std::atomic<bool> exportCancel_{false};
+    std::thread exportThread_;
+    void runExport(std::vector<std::pair<QString, phase::PatchSnapshot>> jobs, int bars);
     QVariantMap globals_;
     QHash<QString, double> meters_;
     QVariantMap arrange_;
