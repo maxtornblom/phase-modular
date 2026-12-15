@@ -47,7 +47,7 @@ void EngineController::installStorage()
 
 void EngineController::scheduleAutosave()
 {
-    if (!logic_) return;
+    if (!logic_ || settings_.value("autosave", true).toBool() == false) return;
     if (!autosaveTimer_.isActive()) autosaveTimer_.start(); // 1.5 s after the last change (restarted on each one)
     else autosaveTimer_.start();
 }
@@ -107,6 +107,7 @@ bool EngineController::loadLogic(const QString& bundlePath)
         return false;
     }
     logic_ = true;
+    refreshSettings();
     emit logicLoaded();
     return refreshFromLogic();
 }
@@ -341,3 +342,78 @@ void EngineController::pump()
 }
 
 #include "EngineController.moc"
+
+void EngineController::refreshSettings()
+{
+    settings_ = js_.evaluate("phase.settings.get()").toVariant().toMap();
+    engine_.setOutputLevel((float) settings_.value("outputLevel", 1.0).toDouble());
+    emit settingsChanged();
+}
+
+void EngineController::setSetting(const QString& key, const QVariant& value)
+{
+    if (!logic_) return;
+    QJSValue patch = js_.newObject();
+    patch.setProperty(key, js_.toScriptValue(value));
+    js_.evaluate("phase.settings.set").call({ patch });
+    refreshSettings();
+}
+
+void EngineController::resetSettings()
+{
+    if (!logic_) return;
+    js_.evaluate("phase.settings.reset()");
+    refreshSettings();
+}
+
+QVariantMap EngineController::audioInfo()
+{
+    QVariantMap o;
+    if (!audio_) return o;
+    auto& dm = audio_->manager();
+    QVariantList types;
+    for (auto* t : dm.getAvailableDeviceTypes())
+    {
+        t->scanForDevices();
+        QVariantList names;
+        for (const auto& n : t->getDeviceNames(false)) names << QString::fromStdString(n.toStdString());
+        types.append(QVariantMap { { "driver", QString::fromStdString(t->getTypeName().toStdString()) }, { "devices", names } });
+    }
+    o["types"] = types;
+    o["driver"] = QString::fromStdString(dm.getCurrentAudioDeviceType().toStdString());
+    if (auto* d = dm.getCurrentAudioDevice())
+    {
+        QVariantList rates, sizes;
+        for (double r : d->getAvailableSampleRates()) rates << r;
+        for (int b : d->getAvailableBufferSizes()) sizes << b;
+        o["device"] = QString::fromStdString(d->getName().toStdString());
+        o["sampleRate"] = d->getCurrentSampleRate();
+        o["bufferSize"] = d->getCurrentBufferSizeSamples();
+        o["sampleRates"] = rates;
+        o["bufferSizes"] = sizes;
+        o["latencyMs"] = 1000.0 * (d->getOutputLatencyInSamples() + d->getCurrentBufferSizeSamples()) / std::max(1.0, d->getCurrentSampleRate());
+    }
+    return o;
+}
+
+QVariantMap EngineController::setAudio(const QVariantMap& c)
+{
+    if (!audio_) return {};
+    auto& dm = audio_->manager();
+    const juce::String driver = c.value("driver").toString().toStdString();
+    if (driver.isNotEmpty() && driver != dm.getCurrentAudioDeviceType()) dm.setCurrentAudioDeviceType(driver, true);
+    auto setup = dm.getAudioDeviceSetup();
+    const juce::String device = c.value("device").toString().toStdString();
+    if (device.isNotEmpty()) setup.outputDeviceName = device;
+    setup.inputDeviceName = {};
+    setup.useDefaultInputChannels = false;
+    setup.inputChannels.clear();
+    if (const double sr = c.value("sampleRate").toDouble(); sr > 0) setup.sampleRate = sr;
+    if (const int bs = c.value("bufferSize").toInt(); bs > 0) setup.bufferSize = bs;
+    const juce::String error = dm.setAudioDeviceSetup(setup, true);
+    if (logic_) refreshFromLogic(); // sample-rate dependent state (reverb impulses) is rebuilt for the new rate
+    QVariantMap info = audioInfo();
+    if (error.isNotEmpty()) info["error"] = QString::fromStdString(error.toStdString());
+    emit changed();
+    return info;
+}

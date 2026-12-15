@@ -68,7 +68,8 @@ Window {
 
     ContextMenu { id: menu }
     ExportDialog { id: exportDialog; engine: engine }
-    Component.onCompleted: { if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open) }   // --dialog=export shows it at start (screenshots)
+    SettingsDialog { id: settingsDialog; engine: engine; menu: menu }
+    Component.onCompleted: { if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open) }   // --dialog=export shows it at start (screenshots)
 
     Row { // global musical settings: tempo, feel, key, scale, chords
         id: globalsRow
@@ -246,6 +247,7 @@ Window {
         Btn { text: "Open"; visible: engine.hasLogic; onClicked: openDialog.open() }
         Btn { text: "Save"; visible: engine.hasLogic; onClicked: saveDialog.open() }
         Btn { text: "Export"; visible: engine.hasLogic; onClicked: exportDialog.open() }
+        Btn { text: "Settings"; visible: engine.hasLogic; onClicked: settingsDialog.open() }
         Item { width: 8; height: 1 }
         Text {
             anchors.verticalCenter: parent.verticalCenter
