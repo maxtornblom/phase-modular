@@ -14,6 +14,7 @@ Item {
     property string unit: ""
     property color color: "#dddddd"
     signal moved(real v)
+    signal pressedDown
 
     objectName: "knob"
     width: 54
@@ -77,7 +78,7 @@ Item {
         id: area
         anchors.fill: parent
         property real lastY
-        onPressed: (m) => { lastY = mapToItem(null, m.x, m.y).y; root.active = true }
+        onPressed: (m) => { lastY = mapToItem(null, m.x, m.y).y; root.active = true; root.pressedDown() }
         onReleased: root.active = false
         onCanceled: root.active = false
         onPositionChanged: (m) => {

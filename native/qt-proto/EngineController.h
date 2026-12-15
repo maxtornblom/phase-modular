@@ -8,14 +8,18 @@
 
 #include <QElapsedTimer>
 #include <QJSEngine>
+#include <QSettings>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
+#include <QTextStream>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 
 #include "PatchLoader.h"
 
 #include <deque>
+#include <QHash>
 #include <memory>
 #include <vector>
 
@@ -34,8 +38,9 @@ class EngineController : public QObject
     Q_PROPERTY(QString lastRun READ lastRun NOTIFY changed)
     Q_PROPERTY(QVariantList racks READ racks NOTIFY racksChanged)
     Q_PROPERTY(QString rackView READ rackView NOTIFY racksChanged)
+    Q_PROPERTY(QVariantMap harmony READ harmony NOTIFY harmonyChanged)
     Q_PROPERTY(bool hasChain READ hasChain NOTIFY racksChanged)
-    Q_PROPERTY(bool hasLogic READ hasLogic NOTIFY changed)
+    Q_PROPERTY(bool hasLogic READ hasLogic NOTIFY logicLoaded)
     Q_PROPERTY(QString logicPath READ logicPath WRITE setLogicPath)
     Q_PROPERTY(QVariantList layout READ layout NOTIFY structureChanged)
     Q_PROPERTY(QVariantList cables READ cables NOTIFY structureChanged)
@@ -46,6 +51,9 @@ public:
 
     QVariantList racks() const { return racks_; }
     QString rackView() const { return rackView_; }
+    QVariantMap harmony() const { return harmony_; }
+    /** Live meter of a module (compressor: gain reduction in dB, LFO: -1..1); 0 for modules without one. */
+    Q_INVOKABLE double meter(const QString& id) const { return meters_.value(id, 0.0); }
     bool hasChain() const { return hasChain_; }
     bool hasLogic() const { return logic_; }
     QString logicPath() const { return logicPath_; }
@@ -83,6 +91,15 @@ public:
     Q_INVOKABLE void act(const QString& fn, const QVariantList& args);
     Q_INVOKABLE void setParam(const QString& id, const QString& key, const QVariant& value);
 
+    Q_INVOKABLE void log(const QString& s) { QTextStream(stdout) << s << "\n"; } // debugging from QML
+
+    /** Loads the autosaved patch, if there is one. Returns false when there is none (or it is unreadable). */
+    Q_INVOKABLE bool restoreAutosave();
+    /** Writes the patch as a .phase.json file / reads one into the rack. Both return an error text, empty on success. */
+    Q_INVOKABLE QString saveFile(const QUrl& file);
+    Q_INVOKABLE QString openFile(const QUrl& file);
+    Q_INVOKABLE void newPatch() { act("newPatch", {}); }
+
     Q_INVOKABLE void play();
     Q_INVOKABLE void stop();
 
@@ -98,8 +115,12 @@ signals:
     void changed();
     /** The modules or cables changed: the QML rack models are rebuilt (not on knob turns or on every tick). */
     void structureChanged();
+    /** The TypeScript logic bundle finished loading (what the genre chips and module list are built from). */
+    void logicLoaded();
     /** The rack tabs, the rack on screen or the master chain's existence changed. */
     void racksChanged();
+    /** The chord progression or bars per chord changed. */
+    void harmonyChanged();
     /** A module did something (a step played, a beat ticked) at the moment it sounds. */
     void activity(const QString& id, double value);
     /** A knob value changed (a drag, undo, a new random rack that kept the same modules...). */
@@ -114,7 +135,12 @@ private:
     bool show(const LoadedPatch& p);
     bool refreshFromLogic();
 
+    void installStorage();
+    void scheduleAutosave();
+    void autosaveNow();
+
     QJSEngine js_;
+    QTimer autosaveTimer_;
     QString lastRun_;
     bool logic_ = false;
     void deliverActivity();
@@ -144,6 +170,8 @@ private:
     QVariantMap patterns_;
     QVariantMap positions_;
     QVariantList racks_;
+    QVariantMap harmony_;
+    QHash<QString, double> meters_;
     QString rackView_ = "main";
     bool hasChain_ = false; // module id -> {x, y}
     QByteArray structure_; // layout + cables as last shown; the QML models are only rebuilt when this changes

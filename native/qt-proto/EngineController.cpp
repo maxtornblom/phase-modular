@@ -19,9 +19,73 @@ EngineController::EngineController(QObject* parent) : QObject(parent)
     timer_.setInterval(16);
     connect(&timer_, &QTimer::timeout, this, &EngineController::pump);
     clock_.start();
+    autosaveTimer_.setSingleShot(true);
+    autosaveTimer_.setInterval(1500);
+    connect(&autosaveTimer_, &QTimer::timeout, this, &EngineController::autosaveNow);
 }
 
 bool EngineController::load(const QString& path) { return show(loadPatchFile(path)); }
+
+namespace
+{
+/** localStorage for the logic bundle (settings, the preset library): backed by the app's QSettings. */
+class StorageShim : public QObject
+{
+    Q_OBJECT
+public:
+    explicit StorageShim(QObject* parent) : QObject(parent) {}
+    Q_INVOKABLE QVariant getItem(const QString& key) const { QSettings s; return s.contains("ls/" + key) ? s.value("ls/" + key) : QVariant::fromValue(nullptr); }
+    Q_INVOKABLE void setItem(const QString& key, const QString& v) { QSettings s; s.setValue("ls/" + key, v); }
+    Q_INVOKABLE void removeItem(const QString& key) { QSettings s; s.remove("ls/" + key); }
+};
+} // namespace
+
+void EngineController::installStorage()
+{
+    js_.globalObject().setProperty("localStorage", js_.newQObject(new StorageShim(this)));
+}
+
+void EngineController::scheduleAutosave()
+{
+    if (!logic_) return;
+    if (!autosaveTimer_.isActive()) autosaveTimer_.start(); // 1.5 s after the last change (restarted on each one)
+    else autosaveTimer_.start();
+}
+
+void EngineController::autosaveNow()
+{
+    const QJSValue r = js_.evaluate("phase.serialize()");
+    if (r.isError() || !r.isString()) return;
+    QSettings().setValue("autosave", r.toString());
+}
+
+bool EngineController::restoreAutosave()
+{
+    const QString text = QSettings().value("autosave").toString();
+    if (!logic_ || text.isEmpty()) return false;
+    const QJSValue r = js_.evaluate("phase.loadJson").call({ text });
+    if (r.isError()) return false;
+    return refreshFromLogic();
+}
+
+QString EngineController::saveFile(const QUrl& file)
+{
+    const QJSValue r = js_.evaluate("phase.serialize()");
+    if (r.isError()) return r.toString();
+    QFile f(file.toLocalFile());
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return "cannot write " + file.toLocalFile();
+    f.write(r.toString().toUtf8());
+    return {};
+}
+
+QString EngineController::openFile(const QUrl& file)
+{
+    QFile f(file.toLocalFile());
+    if (!f.open(QIODevice::ReadOnly)) return "cannot read " + file.toLocalFile();
+    const QJSValue r = js_.evaluate("phase.loadJson").call({ QString::fromUtf8(f.readAll()) });
+    if (r.isError()) return r.toString();
+    return refreshFromLogic() ? QString() : status_;
+}
 
 bool EngineController::loadLogic(const QString& bundlePath)
 {
@@ -32,6 +96,7 @@ bool EngineController::loadLogic(const QString& bundlePath)
         emit changed();
         return false;
     }
+    installStorage();
     js_.installExtensions(QJSEngine::ConsoleExtension);              // console.log
     js_.globalObject().setProperty("globalThis", js_.globalObject()); // not defined by Qt's engine
     const QJSValue r = js_.evaluate(QString::fromUtf8(f.readAll()), bundlePath);
@@ -42,6 +107,7 @@ bool EngineController::loadLogic(const QString& bundlePath)
         return false;
     }
     logic_ = true;
+    emit logicLoaded();
     return refreshFromLogic();
 }
 
@@ -87,7 +153,9 @@ bool EngineController::refreshFromLogic()
         emit changed();
         return false;
     }
-    return show(loadPatchJson(json.toString().toUtf8()));
+    const bool ok = show(loadPatchJson(json.toString().toUtf8()));
+    if (ok) scheduleAutosave();
+    return ok;
 }
 
 bool EngineController::show(const LoadedPatch& p)
@@ -140,6 +208,11 @@ bool EngineController::show(const LoadedPatch& p)
         for (auto m = patterns_.cbegin(); m != patterns_.cend(); ++m)
             if (beforePatterns.value(m.key()) != m.value()) emit patternChanged(m.key(), m.value().toMap());
     status_ = QString("%1 modules, %2 cables, %3 BPM").arg(p.snapshot.modules.size()).arg(p.snapshot.cables.size()).arg(p.snapshot.bpm);
+    if (p.harmony != harmony_)
+    {
+        harmony_ = p.harmony;
+        emit harmonyChanged();
+    }
     if (p.racks != racks_ || p.rackView != rackView_ || p.hasChain != hasChain_)
     {
         racks_ = p.racks;
@@ -190,6 +263,10 @@ void EngineController::stop()
 
 void EngineController::deliverActivity()
 {
+    // live meters (LFO output, compressor reduction)
+    std::vector<std::pair<std::string, float>> mm;
+    engine_.moduleMeters(mm);
+    for (const auto& [id, v] : mm) meters_[QString::fromStdString(id)] = v;
     engine_.drainActivity([&](const phase::ActivityOut& a) { pending_.push_back(a); });
     const double now = engine_.transport().now;
     while (!pending_.empty() && pending_.front().time <= now)
@@ -231,3 +308,5 @@ void EngineController::pump()
     engine_.collectGarbage();
     emit changed();
 }
+
+#include "EngineController.moc"

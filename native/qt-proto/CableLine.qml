@@ -10,6 +10,7 @@ Shape {
     property real y2
     property color lineColor: "#f08a1c"
     property bool dashed: false
+    property bool highlight: false
 
     readonly property real dist: Math.hypot(x2 - x1, y2 - y1)
     readonly property real sag: Math.min(140, dist * 0.22) + 18
@@ -30,8 +31,8 @@ Shape {
         }
     }
     ShapePath {
-        strokeColor: root.lineColor
-        strokeWidth: 3
+        strokeColor: root.highlight ? Qt.lighter(root.lineColor, 1.35) : root.lineColor
+        strokeWidth: root.highlight ? 4.5 : 3
         strokeStyle: root.dashed ? ShapePath.DashLine : ShapePath.SolidLine
         dashPattern: [3, 2.5]
         fillColor: "transparent"
