@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // One module: a flat panel with an accent bar, a title and its jacks. Knobs and widgets come in later steps.
 Rectangle {
@@ -192,6 +193,7 @@ Rectangle {
                     minimum: cell.modelData.min; maximum: cell.modelData.max; def: cell.modelData.def
                     exp: cell.modelData.curve === "exp"; isInt: cell.modelData.int; unit: cell.modelData.unit
                     color: root.info.color
+                    help: Help.param(cell.modelData.id)
                     onMoved: (v) => root.engine.setParam(root.info.id, cell.modelData.id, v)
                     onPressedDown: root.rack.selectedId = root.info.id
                 }
@@ -258,6 +260,10 @@ Rectangle {
                 anchors.centerIn: parent
                 width: 26; height: 26
                 cursorShape: Qt.CrossCursor
+                hoverEnabled: true
+                ToolTip.visible: containsMouse && !pressed && root.rack.pending === null
+                ToolTip.delay: 500
+                ToolTip.text: modelData.label + " (" + modelData.type + (modelData.dir === "in" ? " input)" : " output)") + (Help.port(modelData.id) !== "" ? "\n" + Help.port(modelData.id) : "")
                 function world(m) { return mapToItem(root.parent, m.x, m.y) }
                 onPressed: (m) => root.rack.startCable(root.info.id, modelData, world(m))
                 onPositionChanged: (m) => { if (pressed) root.rack.moveCable(world(m)) }

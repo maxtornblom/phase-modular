@@ -1,6 +1,7 @@
 // Entry point of the logic bundle that runs inside the Qt app's JavaScript engine (no DOM, no React): the patch
 // store with undo/redo, every action, and the conversion to the engine's JSON. Bundled by scripts/bundle-logic.mjs.
 import { GENRES } from '../core/genres';
+import { PARAM_HELP, PORT_HELP } from '../core/help';
 import { estimateHeight } from '../core/patch';
 import { listPresets, loadPreset } from '../state/library';
 import type { Patch } from '../core/types';
@@ -159,6 +160,7 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   arrangement: { placeClip, splitAt, clipEnd },
   toEnginePatch,
   snapshotJson,
+  help: { params: PARAM_HELP, ports: PORT_HELP },
   welcome: { list: welcomeList, load: welcomeLoad, atStartup: welcomeAtStartup, setAtStartup: setWelcomeAtStartup },
   settings: { get: getSettings, set: setSettings, reset: resetSettings },
   exportInfo,
