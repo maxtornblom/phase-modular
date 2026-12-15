@@ -341,6 +341,8 @@ int main(int argc, char* argv[])
                         QTextStream(stdout) << "wheel over module at (" << off.x() << "," << off.y() << "): zoom " << zb << " -> " << rack->property("zoom").toDouble() << "\n";
                     }
                 QTextStream(stdout) << "wheel on empty rack: zoom " << z0 << " -> " << rack->property("zoom").toDouble() << " (must grow)\n";
+                QMetaObject::invokeMethod(rack, "fit");   // the wheel zoomed in: fit the rack again so the later clicks land on the modules
+                QTest::qWait(60);
             }
             // drag on empty background pans the rack
             const QPoint empty = rack->mapToScene(QPointF(24, rack->height() - 70)).toPoint(); // open rack space, bottom left
@@ -439,8 +441,14 @@ int main(int argc, char* argv[])
                 };
                 auto* target = pick(w->contentItem());
                 if (!target) { QTextStream(stdout) << "no drums module in this rack, skipping the delete test\n"; goto done; }
-                const QPoint body = target->mapToScene(QPointF(60, 15)).toPoint(); // the module header: a sure hit
-                QTest::mouseClick(w, Qt::LeftButton, {}, body);
+                // click the header where nothing else covers it (random racks sometimes overlap modules)
+                const QString wantId = target->property("info").toMap()["id"].toString();
+                for (double fx : { 0.5, 0.25, 0.75, 0.9, 0.1 })
+                {
+                    QTest::mouseClick(w, Qt::LeftButton, {}, target->mapToScene(QPointF(target->width() * fx, 15)).toPoint());
+                    if (rack->property("selectedId").toString() == wantId) break;
+                }
+                QTextStream(stdout) << "selected after click: " << (rack->property("selectedId").toString() == wantId ? "the module" : "ANOTHER module") << "\n";
                 QTest::keyClick(w, Qt::Key_Delete);
                 QTest::qWait(100);
                 const int n1 = ctrl->layout().size();

@@ -87,21 +87,31 @@ Rectangle {
 
     readonly property bool fixed: info.type === "output" || info.type === "masterin" || info.type === "masterout"
     HoverHandler { id: boxHover }
-    Row { // header actions, like the web app's: lock, duplicate, delete (shown on hover or when selected)
-        visible: !root.fixed && (boxHover.hovered || root.selected || info.locked === true)
-        x: 24; y: 4; spacing: 1
-        Repeater {
-            model: [{ i: "lock", t: "Lock: Random leaves it alone", a: "toggleLock" }, { i: "copy", t: "Duplicate (Ctrl+D)", a: "duplicateModule" }, { i: "x", t: "Delete (Del)", a: "removeModule" }]
-            Rectangle {
-                required property var modelData
-                readonly property bool on: modelData.a === "toggleLock" && root.info.locked === true
-                width: 22; height: 22; radius: 4
-                color: hb.containsMouse ? Theme.surface : "transparent"
-                Icon { anchors.centerIn: parent; name: modelData.i === "lock" && !parent.on ? "unlock" : modelData.i; size: 13; color: parent.on ? Theme.accent : hb.containsMouse ? Theme.text : Theme.dim }
-                MouseArea {
-                    id: hb; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                    ToolTip.visible: containsMouse; ToolTip.delay: 600; ToolTip.text: modelData.t
-                    onClicked: { if (modelData.a === "removeModule" && root.rack.selectedId === root.info.id) root.rack.selectedId = ""; root.engine.act(modelData.a, [root.info.id]) }
+    Rectangle { // lock, duplicate and delete: a small bar above the module's top right corner (shown on hover or when selected), clear of the title and the drag area
+        id: actionBar
+        visible: !root.fixed && (boxHover.hovered || barHover.hovered || root.selected || info.locked === true)
+        z: 30
+        width: actions.width + 8; height: 26; radius: 6
+        readonly property bool below: root.rack && root.rack.panY + root.y * root.rack.zoom < 34   // too close to the top edge of the rack: show the bar under the module instead
+        x: root.width - width; y: below ? root.height - 1 : -height + 1
+        color: Theme.panel; border.width: 1; border.color: Theme.border
+        HoverHandler { id: barHover }
+        Row {
+            id: actions
+            x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 1
+            Repeater {
+                model: [{ i: "lock", t: "Lock: Random leaves it alone", a: "toggleLock" }, { i: "copy", t: "Duplicate (Ctrl+D)", a: "duplicateModule" }, { i: "x", t: "Delete (Del)", a: "removeModule" }]
+                Rectangle {
+                    required property var modelData
+                    readonly property bool on: modelData.a === "toggleLock" && root.info.locked === true
+                    width: 22; height: 22; radius: 4
+                    color: hb.containsMouse ? Theme.surface : "transparent"
+                    Icon { anchors.centerIn: parent; name: modelData.i === "lock" && !parent.on ? "unlock" : modelData.i; size: 13; color: parent.on ? Theme.accent : hb.containsMouse ? Theme.text : Theme.dim }
+                    MouseArea {
+                        id: hb; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        ToolTip.visible: containsMouse; ToolTip.delay: 600; ToolTip.text: modelData.t
+                        onClicked: { if (modelData.a === "removeModule" && root.rack.selectedId === root.info.id) root.rack.selectedId = ""; root.engine.act(modelData.a, [root.info.id]) }
+                    }
                 }
             }
         }
