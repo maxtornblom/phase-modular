@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PHASE
+Comment=Modular techno machine: generate, patch, mix and arrange a track
+Exec=phase_qt_proto
+Icon=phase
+Categories=AudioVideo;Audio;Midi;Music;
+Terminal=false

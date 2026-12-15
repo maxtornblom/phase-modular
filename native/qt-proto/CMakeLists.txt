@@ -31,3 +31,13 @@ qt_add_qml_module(phase_qt_proto
         Choice.qml Knob.qml DrumGrid.qml StepStrip.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
     SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp)
 target_link_libraries(phase_qt_proto PRIVATE Qt6::Quick Qt6::Test phase_core juce::juce_audio_devices juce::juce_recommended_config_flags)
+
+# ---- packaging: `cmake --install` puts the program, the logic bundle (run scripts/bundle-logic.mjs first), the desktop entry and the icon in place
+set(PHASE_LOGIC ${CMAKE_CURRENT_SOURCE_DIR}/data/logic.js)
+add_custom_command(TARGET phase_qt_proto POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PHASE_LOGIC} $<TARGET_FILE_DIR:phase_qt_proto>/logic.js
+    COMMENT "logic bundle next to the program")
+install(TARGETS phase_qt_proto RUNTIME DESTINATION bin COMPONENT phase)
+install(FILES ${PHASE_LOGIC} DESTINATION share/phase COMPONENT phase)
+install(FILES packaging/phase.desktop DESTINATION share/applications COMPONENT phase)
+install(FILES packaging/phase.svg DESTINATION share/icons/hicolor/scalable/apps COMPONENT phase)

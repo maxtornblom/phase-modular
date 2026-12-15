@@ -93,6 +93,8 @@ public:
     QString lastRun() const { return lastRun_; }
 
     /** Loads the TypeScript logic bundle (scripts/bundle-logic.mjs) into the JavaScript engine and shows its patch. */
+    /** The logic bundle that ships with the app (next to the program, or in ../share/phase), "" when none is found. */
+    Q_INVOKABLE QString defaultLogic() const;
     Q_INVOKABLE bool loadLogic(const QString& bundlePath);
     /** Runs JavaScript in the logic engine (an action such as "phase.actions.randomizeAll('acid')"), then shows the
      *  patch it produced. Returns an error text, empty on success. */
