@@ -6,6 +6,7 @@
 
 #include <juce_audio_devices/juce_audio_devices.h>
 
+#include <array>
 #include <atomic>
 #include <string>
 #include <vector>
@@ -25,6 +26,8 @@ public:
     int xruns() const;
     std::string deviceName() const;
     juce::AudioDeviceManager& manager() { return devices_; }
+    /** The newest n mono samples of what the device plays (oldest first), for the level display. Any thread. */
+    void copyRecent(float* dst, int n) const noexcept;
 
 private:
     void audioDeviceAboutToStart(juce::AudioIODevice*) override;
@@ -38,4 +41,7 @@ private:
     std::atomic<bool> running_ { false };
     std::atomic<double> sampleRate_ { 48000 };
     std::atomic<int> block_ { 0 };
+    static constexpr int kRing = 8192;
+    std::array<std::atomic<float>, kRing> ring_ {};
+    std::atomic<uint32_t> ringWrite_ { 0 };
 };

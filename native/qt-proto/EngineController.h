@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <thread>
+#include "../app/MasterAnalyser.h"
 #include <QElapsedTimer>
 #include <QJSEngine>
 #include <QSettings>
@@ -79,6 +80,8 @@ public:
     QVariantMap mixer() const { return mixer_; }
     QVariantMap master() const { return master_; }
     double peak() const { return peak_; }
+    /** Scope (128 values, -127..127) and spectrum (64 bands, 0..255) of what is playing, as the web app's level display. False when nothing runs. */
+    bool masterTelemetry(std::array<int, 128>& scope, std::array<int, 64>& spectrum);
     double reduction() const { return engine_.masterReduction(); }
     int voices() const { return engine_.activeVoices(); }
     double sampleRate() const { return audio_ ? audio_->sampleRate() : 0; }
@@ -244,6 +247,7 @@ private:
     std::thread exportThread_;
     void runExport(std::vector<std::pair<QString, phase::PatchSnapshot>> jobs, int bars, int bits);
     QVariantMap globals_;
+    phase::MasterAnalyser analyser_;
     QVariantList rackNotes_;
     QHash<QString, double> meters_;
     QVariantMap arrange_;
