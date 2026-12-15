@@ -86,7 +86,8 @@ Rectangle {
                             MouseArea {
                                 id: m
                                 anchors.fill: parent
-                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                hoverEnabled: true
+                                preventStealing: true   // the list scrolls now, so it must not take the drag from the item; cursorShape: Qt.PointingHandCursor
                                 property point press
                                 property bool moved: false
                                 onPressed: (e) => { press = mapToItem(null, e.x, e.y); moved = false }

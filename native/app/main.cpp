@@ -478,6 +478,20 @@ int main(int argc, char* argv[])
                     QTest::mouseRelease(w, Qt::LeftButton, {}, to);
                     QTest::qWait(100);
                     QTextStream(stdout) << "drag lowpass from the list onto the rack: modules " << n0 << " -> " << ctrl->layout().size() << "\n";
+                    // a generator from higher up the list, dragged mostly downwards (a scrollable list must not steal the drag)
+                    if (auto* gen = findItem(w->contentItem(), "sbitem-noise"))
+                    {
+                        const int g0 = ctrl->layout().size();
+                        const QPoint gf = gen->mapToScene(QPointF(40, 15)).toPoint();
+                        const QPoint gt(rack->mapToScene(QPointF(rack->width() * 0.6, rack->height() * 0.9)).toPoint());
+                        QTest::mousePress(w, Qt::LeftButton, {}, gf);
+                        for (int i = 1; i <= 12; ++i) QTest::mouseMove(w, gf + (gt - gf) * i / 12);
+                        QTest::mouseRelease(w, Qt::LeftButton, {}, gt);
+                        QTest::qWait(100);
+                        QTextStream(stdout) << "drag noise from the list downwards onto the rack: modules " << g0 << " -> " << ctrl->layout().size() << "\n";
+                        if (ctrl->layout().size() <= g0) { app.exit(6); return; }
+                    }
+
                 }
             }
             // click on a cable removes it, a right-click opens its menu (a cable whose middle no module covers)
