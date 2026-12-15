@@ -34,27 +34,14 @@ Rectangle {
         }
     }
 
-    Rectangle { // level display: the master peak over time, mirrored around the middle
+    Rectangle { // level display: spectrum bands under an oscilloscope line (the web app's visualizer)
         id: scope
         anchors { left: master.right; leftMargin: 16; right: status.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
         height: 64; radius: 6; color: Theme.bg; border.width: 1; border.color: Theme.line
-        clip: true
-        property var history: new Array(120).fill(0)
-        Timer {
-            interval: 40; running: root.visible; repeat: true
-            onTriggered: { const h = scope.history.slice(1); h.push(Math.min(1, root.engine.peak)); scope.history = h }
-        }
-        Rectangle { x: 0; y: parent.height / 2; width: parent.width; height: 1; color: Theme.dim; opacity: 0.6 }
-        Row {
-            anchors.verticalCenter: parent.verticalCenter; x: 4; spacing: 0
-            Repeater {
-                model: scope.history
-                Item {
-                    required property real modelData
-                    width: Math.max(1, (scope.width - 8) / 120); height: scope.height
-                    Rectangle { anchors.centerIn: parent; width: Math.max(1, parent.width - 1); height: Math.max(1, modelData * (scope.height - 8)); color: Theme.text2; opacity: 0.85 }
-                }
-            }
+        Visualizer {
+            anchors.fill: parent; anchors.margins: 1
+            engine: root.engine
+            ink: Theme.light ? Qt.rgba(28 / 255, 30 / 255, 34 / 255, 0.8) : Qt.rgba(240 / 255, 240 / 255, 240 / 255, 0.85)
         }
     }
 

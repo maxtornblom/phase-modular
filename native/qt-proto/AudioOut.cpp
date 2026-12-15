@@ -51,9 +51,20 @@ void AudioOut::audioDeviceIOCallbackWithContext(const float* const*, int, float*
     float* l[2] = { left_.data(), right_.data() };
     phase::NoteBlock nb { notes_.data(), (int) notes_.size(), 0 };
     engine_.process(l, 2, n, nb);
+    auto w = ringWrite_.load(std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i) ring_[(w++) & (kRing - 1)].store(0.5f * (left_[(size_t) i] + right_[(size_t) i]), std::memory_order_relaxed);
+    ringWrite_.store(w, std::memory_order_release);
     for (int ch = 0; ch < numOut; ++ch)
     {
         if (out[ch] == nullptr) continue;
         std::memcpy(out[ch], ch == 0 ? left_.data() : right_.data(), sizeof(float) * (size_t) n);
     }
+}
+
+void AudioOut::copyRecent(float* dst, int n) const noexcept
+{
+    n = std::clamp(n, 0, kRing);
+    const auto end = ringWrite_.load(std::memory_order_acquire);
+    const auto start = end - (uint32_t) n;
+    for (int i = 0; i < n; ++i) dst[i] = ring_[(start + (uint32_t) i) & (kRing - 1)].load(std::memory_order_relaxed);
 }
