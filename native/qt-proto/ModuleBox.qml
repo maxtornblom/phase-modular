@@ -211,12 +211,16 @@ Rectangle {
                     readonly property var opts: cell.modelData.options
                     readonly property int cur: { for (let i = 0; i < opts.length; ++i) if (opts[i].value === root.vals[cell.modelData.id]) return i; return 0 }
                     Rectangle {
-                        x: 3; y: 8; width: 48; height: 22; radius: 4; color: Theme.surface2; border.width: 1; border.color: Theme.pressed
-                        Text { anchors.centerIn: parent; width: 44; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: parent.parent.opts.length ? parent.parent.opts[parent.parent.cur].label : ""; color: Theme.text; font.pixelSize: 10 }
+                        x: 3; y: 8; width: 48; height: 22; radius: 4; color: selMouse.containsMouse ? Theme.hover : Theme.surface2; border.width: 1; border.color: selMouse.containsMouse ? Theme.border : Theme.pressed
+                        Text { x: 6; anchors.verticalCenter: parent.verticalCenter; width: 30; elide: Text.ElideRight; text: parent.parent.opts.length ? parent.parent.opts[parent.parent.cur].label : ""; color: Theme.text; font.pixelSize: 10 }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter; text: "▾"; color: Theme.dim; font.pixelSize: 10 }   // the drop-down arrow
                     }
                     Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: Theme.faint; font.pixelSize: 9; font.letterSpacing: 0.5 }
                     MouseArea { // click opens the list of options
+                        id: selMouse
                         anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: (m) => {
                             root.rack.selectedId = root.info.id
                             const g = mapToItem(null, 3, 30)
