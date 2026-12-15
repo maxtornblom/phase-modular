@@ -1,6 +1,7 @@
 // Entry point of the logic bundle that runs inside the Qt app's JavaScript engine (no DOM, no React): the patch
 // store with undo/redo, every action, and the conversion to the engine's JSON. Bundled by scripts/bundle-logic.mjs.
 import { GENRES } from '../core/genres';
+import { patchToMidi } from '../core/midi';
 import { NOTE_NAMES, SCALES, degreeLabel } from '../core/theory';
 import { EFFECT_TYPES, SOURCE_TYPES, SPECS } from '../core/moduleSpecs';
 import { clipEnd, lanesOf, placeClip, splitAt } from '../core/arrangement';
@@ -71,12 +72,26 @@ function arrangeView(p: ReturnType<typeof store.get>['patch']) {
 }
 
 /** JSON of the current patch for the native side: engine fields, layout, values, patterns and the rack tabs. */
-const snapshotJson = () => {
-  const p = store.get().patch;
+const snapshotJson = (soloId?: string) => {
+  let p = store.get().patch;
+  if (soloId) p = { ...p, mixer: { off: [], solo: [soloId] } }; // export of one part: only it plays
   const off = p.mixer?.off ?? [];
   const solo = p.mixer?.solo ?? [];
   const racks = [{ id: 'main', name: 'Rack 1' }, ...(p.racks ?? [])].map((r) => ({ ...r, off: off.indexOf(`rack:${r.id}`) >= 0, solo: solo.indexOf(`rack:${r.id}`) >= 0 }));
   return JSON.stringify({ ...patchView(p), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
+};
+
+/** What the Export dialog needs: bars of the song, the parts (stems), and a name for the files. */
+const exportInfo = () => {
+  const p = store.get().patch;
+  const tracks = songTracks(p);
+  return { songBars: songTotalBars(p.song), tracks: tracks.map((t) => ({ id: t.id, label: SPECS[t.type].label })), genre: p.genre, bpm: p.bpm };
+};
+const midiBytes = (bars: number) => {
+  const bytes = patchToMidi(store.get().patch, bars);
+  const out: number[] = [];
+  for (let i = 0; i < bytes.length; i++) out.push(bytes[i]);
+  return out;
 };
 
 /** The patch as the .json file / autosave text, and loading such text again (one undo step). */
@@ -95,6 +110,8 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   arrangement: { placeClip, splitAt, clipEnd },
   toEnginePatch,
   snapshotJson,
+  exportInfo,
+  midiBytes,
   serialize,
   loadJson,
   noteNames: NOTE_NAMES,

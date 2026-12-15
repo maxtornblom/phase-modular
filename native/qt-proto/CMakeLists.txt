@@ -21,12 +21,12 @@ add_compile_definitions(JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_JACK=1 JUCE_ALSA
 set(PHASE_CORE_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(../core ${CMAKE_BINARY_DIR}/core)
 
-qt_add_executable(phase_qt_proto main.cpp)
+qt_add_executable(phase_qt_proto main.cpp EngineExport.cpp)
 qt_add_qml_module(phase_qt_proto
     URI PhaseProto
     VERSION 1.0
     QML_FILES Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
-        DragNumber.qml
+        DragNumber.qml ExportDialog.qml
         Choice.qml Knob.qml DrumGrid.qml StepStrip.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
-    SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp)
+    SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp)
 target_link_libraries(phase_qt_proto PRIVATE Qt6::Quick Qt6::Test phase_core juce::juce_audio_devices juce::juce_recommended_config_flags)

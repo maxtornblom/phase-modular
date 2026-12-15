@@ -22,6 +22,7 @@
 #include <QTextStream>
 #include <memory>
 #include <QDir>
+#include <QFileInfo>
 #include <QElapsedTimer>
 #include <sys/resource.h>
 #include <QTimer>
@@ -130,7 +131,32 @@ int main(int argc, char* argv[])
                 const bool restored = c.restoreAutosave();
                 QTextStream(stdout) << "autosave restore: " << restored << ", modules " << c.layout().size() << "\n";
             }
-            app.exit(c.step() > 0 && c.events() > 0 ? 0 : 1);
+            const int code = c.step() > 0 && c.events() > 0 ? 0 : 1;
+            if (!c.hasLogic()) return app.exit(code);
+            // export: a 2-bar mix, the stems and a MIDI file, written to a temp folder
+            QDir dir(QDir::temp().filePath("phase-qt-export"));
+            dir.removeRecursively();
+            dir.mkpath(".");
+            c.act("randomizeAll", { "acid" });
+            c.exportMix(QUrl::fromLocalFile(dir.filePath("mix.wav")), 2);
+            auto* poll = new QTimer(&app);
+            auto stage = std::make_shared<int>(0);
+            QObject::connect(poll, &QTimer::timeout, &app, [&c, &app, poll, dir, code, stage]() mutable {
+                if (c.exportBusy()) return;
+                if (*stage == 0)
+                {
+                    QTextStream(stdout) << "export mix: " << c.exportStatus() << ", " << QFileInfo(dir.filePath("mix.wav")).size() << " bytes\n";
+                    *stage = 1;
+                    c.exportStems(QUrl::fromLocalFile(dir.path()), 1);
+                    return;
+                }
+                const QStringList wavs = dir.entryList({"phase-*.wav"});
+                const QString err = c.exportMidi(QUrl::fromLocalFile(dir.filePath("song.mid")), 2);
+                QTextStream(stdout) << "export stems: " << c.exportStatus() << ", " << wavs.size() << " files; midi " << QFileInfo(dir.filePath("song.mid")).size() << " bytes " << err << "\n";
+                const bool ok = QFileInfo(dir.filePath("mix.wav")).size() > 1000 && !wavs.isEmpty() && QFileInfo(dir.filePath("song.mid")).size() > 20;
+                app.exit(ok ? code : 3);
+            });
+            poll->start(100);
         });
         return app.exec();
     }
