@@ -111,6 +111,34 @@ LoadedPatch loadPatchJson(const QByteArray& json)
         ModuleSnapshot ms;
         if (readModule(mv.toObject(), ms)) s.modules.push_back(std::move(ms));
     }
+    const auto song = p["song"].toObject();
+    s.song.enabled = song["enabled"].toBool(false);
+    for (const auto& pv : song["parts"].toArray())
+    {
+        const auto part = pv.toObject();
+        SongPartSnapshot sp;
+        sp.id = part["id"].toString().toStdString();
+        sp.name = part["name"].toString().toStdString();
+        sp.bars = std::clamp(part["bars"].toInt(8), 1, 128);
+        for (const auto& m : part["muted"].toArray()) sp.muted.push_back(m.toString().toStdString());
+        sp.scene = std::max(0, part["scene"].toInt(0));
+        for (const auto& rv : part["ramp"].toArray())
+        {
+            const auto r = rv.toObject();
+            sp.ramp.push_back({ std::max(0, r["step"].toInt(0)), std::max(0, r["scene"].toInt(0)) });
+        }
+        s.song.parts.push_back(std::move(sp));
+    }
+    for (const auto& sv : p["scenes"].toArray())
+    {
+        SceneSnapshot ss;
+        for (const auto& mv : sv.toObject()["modules"].toArray())
+        {
+            ModuleSnapshot ms;
+            if (readModule(mv.toObject(), ms)) ss.modules.push_back(std::move(ms));
+        }
+        s.scenes.push_back(std::move(ss));
+    }
     for (const auto& cv : p["cables"].toArray())
     {
         const auto c = cv.toObject();

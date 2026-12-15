@@ -20,9 +20,18 @@ const MAX_SCENES = 400;
 /** One glide step per beat (4 sixteenths). */
 const STEP = 4;
 
-type State = { kind: 'base' } | { kind: 'variant'; id: string } | { kind: 'blend'; from: string | null; to: string | null; t: number };
+type State = ({ kind: 'base' } | { kind: 'variant'; id: string } | { kind: 'blend'; from: string | null; to: string | null; t: number }) & { gain?: number };
 
-const keyOfState = (s: State): string => (s.kind === 'base' ? '' : s.kind === 'variant' ? `v:${s.id}` : `b:${s.from ?? ''}>${s.to ?? ''}@${s.t.toFixed(4)}`);
+const keyOfState = (s: State): string => (s.kind === 'base' ? '' : s.kind === 'variant' ? `v:${s.id}` : `b:${s.from ?? ''}>${s.to ?? ''}@${s.t.toFixed(4)}`) + (s.gain !== undefined ? `*${s.gain.toFixed(3)}` : '');
+
+/** Level of each track kind when its `level` knob was never touched (the engine's defaults). */
+const DEFAULT_LEVEL: Record<string, number> = { drums: 0.85, bass: 0.8, lead: 0.55, pad: 0.45 };
+
+/** Gain of a fade at `t` (0..1 of the way through): in rises 0 -> 1, out falls 1 -> 0. */
+export function fadeGain(dir: 'in' | 'out', curve: 'linear' | 'slow' | 'fast', t: number): number {
+  const u = Math.min(1, Math.max(0, dir === 'in' ? t : 1 - t));
+  return curve === 'slow' ? u * u : curve === 'fast' ? 1 - (1 - u) * (1 - u) : u;
+}
 
 function resolve(from: string | null, to: string | null, t: number): State {
   if (t <= 0) return from ? { kind: 'variant', id: from } : { kind: 'base' };
@@ -45,8 +54,8 @@ export function blendVariants(a: Variant, b: Variant, t: number): { params: Reco
 }
 
 function stateModule(m: ModuleState, s: State): EngineModuleState {
-  if (s.kind === 'base') return { id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) };
-  const { params, pattern } = s.kind === 'variant' ? variantOf(m, s.id) : blendVariants(variantOf(m, s.from), variantOf(m, s.to), s.t);
+  const { params: raw, pattern } = s.kind === 'base' ? baseOf(m) : s.kind === 'variant' ? variantOf(m, s.id) : blendVariants(variantOf(m, s.from), variantOf(m, s.to), s.t);
+  const params = s.gain === undefined ? raw : { ...raw, level: Number(raw.level ?? DEFAULT_LEVEL[m.type] ?? 0.8) * s.gain };
   return { id: m.id, type: m.type, params, ...(pattern ? { pattern } : {}) };
 }
 
@@ -58,12 +67,12 @@ export interface BuiltScenes {
 /** Scenes (index 1..) and per-part scene info for a patch; empty when nothing uses variants. */
 export function buildScenes(p: Patch): BuiltScenes {
   const out: BuiltScenes = { scenes: [], parts: new Map() };
-  if (!p.song.enabled || !p.song.parts.some((x) => x.variants || x.glides)) return out;
+  if (!p.song.enabled || !p.song.parts.some((x) => x.variants || x.glides || x.fades)) return out;
   const mods = new Map(p.modules.filter(isVariantModule).map((m) => [m.id, m]));
   const index = new Map<string, number>();
 
   const sceneFor = (states: Map<string, State>): number => {
-    const live = [...states].filter(([id, s]) => mods.has(id) && s.kind !== 'base').sort(([a], [b]) => (a < b ? -1 : 1));
+    const live = [...states].filter(([id, s]) => mods.has(id) && (s.kind !== 'base' || s.gain !== undefined)).sort(([a], [b]) => (a < b ? -1 : 1));
     if (!live.length) return 0;
     const key = live.map(([id, s]) => `${id}=${keyOfState(s)}`).join(';');
     const known = index.get(key);
@@ -83,10 +92,15 @@ export function buildScenes(p: Patch): BuiltScenes {
         const i = blendIndex ?? 0;
         states.set(id, resolve(g.from, to, (g.offset * STEP + i + 1) / (g.total * STEP)));
       }
+      for (const [id, fd] of Object.entries(part.fades ?? {})) {
+        const gain = fadeGain(fd.dir, fd.curve, (fd.offset * STEP + (blendIndex ?? 0) + 1) / (fd.total * STEP));
+        const was: State = states.get(id) ?? { kind: 'base' };
+        states.set(id, gain >= 0.999 ? was : { ...was, gain: Math.round(gain * 1000) / 1000 });
+      }
       return states;
     };
     const info: EnginePartScenes = { scene: sceneFor(at(0)) };
-    if (part.glides && Object.keys(part.glides).length) {
+    if ((part.glides && Object.keys(part.glides).length) || (part.fades && Object.keys(part.fades).length)) {
       info.ramp = [];
       for (let i = 0; i < part.bars * STEP; i++) info.ramp.push({ step: i * STEP, scene: sceneFor(at(i)) });
     }
@@ -96,6 +110,6 @@ export function buildScenes(p: Patch): BuiltScenes {
 }
 
 export const partWithScenes = (part: SongPart, info: EnginePartScenes | undefined): SongPart & Partial<EnginePartScenes> => {
-  const { variants: _v, glides: _g, ...rest } = part;
+  const { variants: _v, glides: _g, fades: _f, ...rest } = part;
   return info ? { ...rest, ...info } : rest;
 };

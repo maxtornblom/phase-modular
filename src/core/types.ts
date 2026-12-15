@@ -147,7 +147,12 @@ export interface SongPart {
   variants?: Record<string, string>;
   /** track id -> a glide this section lies in: from variant (null = the rack's own state), `offset` bars into a glide of `total` bars */
   glides?: Record<string, { from: string | null; offset: number; total: number }>;
+  /** track id -> a fade of the track's level this section lies in: in or out, `offset` bars into a fade of `total` bars */
+  fades?: Record<string, { dir: 'in' | 'out'; offset: number; total: number; curve: FadeCurve }>;
 }
+
+/** Shape of a fade: straight, slow start (quiet for longer) or fast start (loud quickly). */
+export type FadeCurve = 'linear' | 'slow' | 'fast';
 
 /** A stretch of bars where one track plays (Arrange lane clip). */
 export interface Clip {
@@ -157,6 +162,10 @@ export interface Clip {
   variant?: string;
   /** Bars from the clip start over which the knobs glide from the previous clip's state into this one */
   glide?: number;
+  /** Whole bars over which the clip's level fades in from silence at its start / out to silence at its end */
+  fadeIn?: number;
+  fadeOut?: number;
+  fadeCurve?: FadeCurve;
 }
 
 export interface Song {
