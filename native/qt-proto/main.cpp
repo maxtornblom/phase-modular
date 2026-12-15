@@ -160,7 +160,7 @@ int main(int argc, char* argv[])
             QTest::qWait(100);
             QTextStream(stdout) << "wheel on knob: value " << v1 << " -> " << knob->property("value").toDouble() << ", zoom " << zoom0 << " -> " << rack->property("zoom").toDouble() << " (must not change)\n";
             // drag on empty background pans the rack
-            const QPoint empty(40, 700);
+            const QPoint empty = rack->mapToScene(QPointF(24, rack->height() - 70)).toPoint(); // open rack space, bottom left
             QTest::mousePress(w, Qt::LeftButton, {}, empty);
             for (int i = 1; i <= 10; ++i) QTest::mouseMove(w, empty + QPoint(i * 5, 0));
             QTest::mouseRelease(w, Qt::LeftButton, {}, empty + QPoint(50, 0));
@@ -289,22 +289,37 @@ int main(int argc, char* argv[])
                     QTextStream(stdout) << "drag lowpass from the list onto the rack: modules " << n0 << " -> " << ctrl->layout().size() << "\n";
                 }
             }
-            // click on a cable removes it, a right-click opens its menu
+            // click on a cable removes it, a right-click opens its menu (a cable whose middle no module covers)
             {
+                std::vector<QQuickItem*> mods;
+                std::function<void(QQuickItem*)> collect = [&](QQuickItem* r) { if (r->objectName() == "module") mods.push_back(r); for (QQuickItem* c : r->childItems()) collect(c); };
+                collect(w->contentItem());
                 const QVariantList cables = ctrl->cables();
-                QVariant mid;
-                QMetaObject::invokeMethod(rack, "cableMidView", Q_RETURN_ARG(QVariant, mid), Q_ARG(QVariant, cables.value(0)));
-                const QPoint at = rack->mapToScene(mid.toPointF()).toPoint();
-                const int n0 = ctrl->cables().size();
-                QTest::mouseClick(w, Qt::RightButton, {}, at);
-                QTest::qWait(100);
-                auto* menu = findItem(w->contentItem(), "contextmenu");
-                const bool open = menu->isVisible();
-                QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(5, 5)); // click away closes the menu
-                QTest::qWait(50);
-                QTest::mouseClick(w, Qt::LeftButton, {}, at);
-                QTest::qWait(100);
-                QTextStream(stdout) << "cable click: right-click menu " << open << ", left-click removed it: " << n0 << " -> " << ctrl->cables().size() << "\n";
+                QPoint at(-1, -1);
+                for (const QVariant& cv : cables)
+                {
+                    QVariant mid;
+                    QMetaObject::invokeMethod(rack, "cableMidView", Q_RETURN_ARG(QVariant, mid), Q_ARG(QVariant, cv));
+                    const QPointF scene = rack->mapToScene(mid.toPointF());
+                    const QPointF local = mid.toPointF();
+                    bool covered = local.y() < 50 || !rack->contains(local);
+                    for (auto* m : mods) if (m->contains(m->mapFromScene(scene))) covered = true;
+                    if (!covered) { at = scene.toPoint(); break; }
+                }
+                if (at.x() < 0) QTextStream(stdout) << "cable click: no cable with an uncovered middle in this random rack, skipped\n";
+                else
+                {
+                    const int n0 = ctrl->cables().size();
+                    QTest::mouseClick(w, Qt::RightButton, {}, at);
+                    QTest::qWait(100);
+                    auto* menu = findItem(w->contentItem(), "contextmenu");
+                    const bool open = menu->isVisible();
+                    QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(5, 5)); // click away closes the menu
+                    QTest::qWait(50);
+                    QTest::mouseClick(w, Qt::LeftButton, {}, at);
+                    QTest::qWait(100);
+                    QTextStream(stdout) << "cable click: right-click menu " << open << ", left-click removed it: " << n0 << " -> " << ctrl->cables().size() << "\n";
+                }
             }
             app.exit(0);
         });
