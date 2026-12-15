@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Controls
 
 // A rotary knob like the web app's: a 270 degree arc, drag vertically (Shift = fine), wheel, double-click = default.
 Item {
@@ -12,6 +13,7 @@ Item {
     property bool exp: false
     property bool isInt: false
     property string unit: ""
+    property string help: ""
     property color color: Theme.text2
     signal moved(real v)
     signal pressedDown
@@ -77,6 +79,10 @@ Item {
     MouseArea {
         id: area
         anchors.fill: parent
+        hoverEnabled: true
+        ToolTip.visible: containsMouse && !pressed && root.help !== ""
+        ToolTip.delay: 700
+        ToolTip.text: root.label + ": " + root.fmt(root.value) + "\n" + root.help + "\nDrag or scroll to change, double-click to reset"
         property real lastY
         onPressed: (m) => { lastY = mapToItem(null, m.x, m.y).y; root.active = true; root.pressedDown() }
         onReleased: root.active = false

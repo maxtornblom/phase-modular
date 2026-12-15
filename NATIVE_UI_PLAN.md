@@ -98,10 +98,14 @@ Total: about 7-9 weeks full time for one person; less with the logic kept in Typ
   dB fader + meter, variations, on/off, solo, add part, Master with held peak, Chain), Arrange (sections, lanes, clips:
   select/move/Alt-copy/trim/draw/cut/delete/duplicate/copy-paste/arrows, variations and glides, loop region on the ruler,
   playhead, auto-arrange, zoom).
-- **Tests:** `--drag-test`, `--mixer-test`, `--arrange-test` (simulated mouse/keys, headless), `--check`, `--fps`, `--shot`.
-- **Left (phase 4/5):** top bar controls (BPM, swing, groove, key, scale, chords, genre manager), welcome screen, export
-  dialog + MIDI, settings dialog (audio device, themes incl. light mode), hover help, undo-aware dialogs, selftest port,
-  packaging, retiring the web UI.
+- **Phase 4 done:** top bar (BPM, swing, groove drag fields, key, scale, chords with lock), Export dialog (mix WAV,
+  part stems, MIDI; offline render on a thread with progress and cancel), Settings dialog (audio driver, device, sample rate,
+  buffer, output level, export length, generation and file options), Welcome screen (new, random, open, recent racks and
+  demos with thumbnails, show at startup), light/dark theme (`Theme.qml` singleton, remembered), hover help on knobs and jacks.
+- **Tests:** `scripts/qt-tests.sh` runs them all headless: `--check` (engine, logic, save/open, autosave, export), `--drag-test`,
+  `--mixer-test`, `--arrange-test` (simulated mouse/keys); plus `--shot`, `--fps`, `--dialog=export|settings|welcome`, `--theme=light`.
+- **Left (phase 5):** packaging (Linux install/AppImage; Windows/macOS later), side bar presets and style manager, knob
+  sensitivity/cable style settings, retiring the web UI, the remaining web-app TODO items.
 
 ## Run the prototype
 

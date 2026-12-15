@@ -75,5 +75,7 @@ const PORTS: Record<string, string> = {
   trig: 'Trigger in: notes from a sequencer play the drum sounds',
 };
 
+export const PARAM_HELP = PARAMS;
+export const PORT_HELP = PORTS;
 export const paramHelp = (id: string): string | undefined => PARAMS[id];
 export const portHelp = (id: string): string | undefined => PORTS[id];

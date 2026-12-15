@@ -192,8 +192,10 @@ int main(int argc, char* argv[])
             QTest::qWait(150);
             const bool off = ctrl->mixer()["tracks"].toList().value(0).toMap()["off"].toBool();
             QTextStream(stdout) << "number button switches the strip off: off = " << off << "\n";
-            QTest::mouseClick(w, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
-            QTest::qWait(100);
+            on = findItem(w->contentItem(), "mx-on"); // the strips were rebuilt by the change
+            if (on) QTest::mouseClick(w, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
+            QTest::qWait(150);
+            QTextStream(stdout) << "clicked again: off = " << ctrl->mixer()["tracks"].toList().value(0).toMap()["off"].toBool() << "\n";
             app.exit(0);
         });
     if (args.contains("--arrange-test"))
