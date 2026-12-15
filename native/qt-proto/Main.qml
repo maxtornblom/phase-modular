@@ -31,7 +31,7 @@ Window {
             if (logicPath !== "" && (window.arg("--fresh") !== "" || Qt.application.arguments.indexOf("--fresh") >= 0 || !restoreAutosave())) run("phase.actions.randomizeAll('acid')")
             if (window.arg("--run=") !== "") run(window.arg("--run="))   // e.g. --run=phase.song.autoArrangeSong()
         }
-        logicPath: window.arg("--logic=")
+        logicPath: window.arg("--logic=") !== "" ? window.arg("--logic=") : window.patchArg() === "" ? defaultLogic() : ""
         patchPath: window.arg("--logic=") === "" ? window.patchArg() : ""
     }
 

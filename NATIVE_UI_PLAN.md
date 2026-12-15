@@ -104,7 +104,8 @@ Total: about 7-9 weeks full time for one person; less with the logic kept in Typ
   demos with thumbnails, show at startup), light/dark theme (`Theme.qml` singleton, remembered), hover help on knobs and jacks.
 - **Tests:** `scripts/qt-tests.sh` runs them all headless: `--check` (engine, logic, save/open, autosave, export), `--drag-test`,
   `--mixer-test`, `--arrange-test` (simulated mouse/keys); plus `--shot`, `--fps`, `--dialog=export|settings|welcome`, `--theme=light`.
-- **Left (phase 5):** packaging (Linux install/AppImage; Windows/macOS later), side bar presets and style manager, knob
+- **Phase 5 so far:** side bar genre presets and "My presets", knob sensitivity / cable style / meter settings, Linux packaging (`scripts/package-linux.sh`: install tree + tar.gz, AppImage when linuxdeploy is present; the app finds its logic bundle by itself).
+- **Left:** retiring the web UI (after you have used the Qt app for a while), Windows/macOS builds, the remaining web-app TODO items (per-part meters/pan, sidechain duck, 24-bit export, rack comments, tidy cables).
   sensitivity/cable style settings, retiring the web UI, the remaining web-app TODO items.
 
 ## Run the prototype

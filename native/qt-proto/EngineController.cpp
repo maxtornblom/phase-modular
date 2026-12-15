@@ -2,6 +2,8 @@
 
 #include "PatchLoader.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -416,4 +418,12 @@ QVariantMap EngineController::setAudio(const QVariantMap& c)
     if (error.isNotEmpty()) info["error"] = QString::fromStdString(error.toStdString());
     emit changed();
     return info;
+}
+
+QString EngineController::defaultLogic() const
+{
+    const QString dir = QCoreApplication::applicationDirPath();
+    for (const QString& p : { dir + "/logic.js", dir + "/../share/phase/logic.js" })
+        if (QFile::exists(p)) return QDir::cleanPath(p);
+    return {};
 }
