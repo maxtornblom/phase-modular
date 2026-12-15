@@ -31,7 +31,8 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
   const p: P = { ...m.params };
   switch (m.type) {
     case 'clock':
-      p.rate = rng.weighted([['1', 8], ['2', 1], ['0.5', 1]]);
+      rng.weighted([['1', 8], ['2', 1], ['0.5', 1]]); // keeps the random sequence the same; the clock always starts at normal speed
+      p.rate = '1';
       break;
     case 'drums':
       Object.assign(p, {
