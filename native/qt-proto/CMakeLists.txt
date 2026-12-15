@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick)
+find_package(Qt6 REQUIRED COMPONENTS Quick Test)
 qt_standard_project_setup(REQUIRES 6.5)
 
 # JUCE's audio device layer only (no windows). Reuses the checkout the main app already fetched.
@@ -25,6 +25,6 @@ qt_add_executable(phase_qt_proto main.cpp)
 qt_add_qml_module(phase_qt_proto
     URI PhaseProto
     VERSION 1.0
-    QML_FILES Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
+    QML_FILES Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml Knob.qml DrumGrid.qml StepStrip.qml ContextMenu.qml Sidebar.qml RackTabs.qml
     SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp)
-target_link_libraries(phase_qt_proto PRIVATE Qt6::Quick phase_core juce::juce_audio_devices juce::juce_recommended_config_flags)
+target_link_libraries(phase_qt_proto PRIVATE Qt6::Quick Qt6::Test phase_core juce::juce_audio_devices juce::juce_recommended_config_flags)

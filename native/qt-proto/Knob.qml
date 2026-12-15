@@ -1,0 +1,97 @@
+import QtQuick
+import QtQuick.Shapes
+
+// A rotary knob like the web app's: a 270 degree arc, drag vertically (Shift = fine), wheel, double-click = default.
+Item {
+    id: root
+    property string label: ""
+    property real value: 0
+    property real minimum: 0
+    property real maximum: 1
+    property real def: 0
+    property bool exp: false
+    property bool isInt: false
+    property string unit: ""
+    property color color: "#dddddd"
+    signal moved(real v)
+
+    objectName: "knob"
+    width: 54
+    height: 66
+    property bool active: false
+
+    readonly property real n: clamp01(exp ? Math.log(value / minimum) / Math.log(maximum / minimum) : (value - minimum) / (maximum - minimum))
+    readonly property real cx: 27
+    readonly property real cy: 19
+
+    function clamp01(x) { return isNaN(x) ? 0 : Math.max(0, Math.min(1, x)) }
+
+    function emitNorm(nn) {
+        const c = clamp01(nn)
+        let v = exp ? minimum * Math.pow(maximum / minimum, c) : minimum + c * (maximum - minimum)
+        v = isInt ? Math.round(v) : Math.round(v * 10000) / 10000
+        moved(v)
+    }
+
+    function fmt(v) {
+        if (isInt) return String(Math.round(v))
+        if (unit === "Hz") return v >= 1000 ? (v / 1000).toFixed(1) + "k" : String(Math.round(v))
+        if (unit === "s") return v < 1 ? Math.round(v * 1000) + "ms" : v.toFixed(2) + "s"
+        if (unit === "dB") return v.toFixed(1)
+        if (unit === "ct") return Math.round(v) + "c"
+        if (Math.abs(v) <= 1) return String(Math.round(v * 100))
+        return v.toFixed(1)
+    }
+
+    Shape {
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath { // track
+            strokeColor: "#33363d"; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+            PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: 14; radiusY: 14; startAngle: 135; sweepAngle: 270 }
+        }
+        ShapePath { // value
+            strokeColor: root.color; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+            PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: 14; radiusY: 14; startAngle: 135; sweepAngle: 270 * root.n }
+        }
+    }
+    Rectangle { // cap
+        x: root.cx - 10; y: root.cy - 10; width: 20; height: 20; radius: 10
+        color: "#1d1f23"
+    }
+    Item { // pointer
+        x: root.cx; y: root.cy
+        rotation: -135 + 270 * root.n
+        Rectangle { x: -1; y: -9; width: 2; height: 9; radius: 1; color: "#ffffff" }
+    }
+    Text {
+        y: 40; width: root.width
+        horizontalAlignment: Text.AlignHCenter
+        text: root.active ? root.fmt(root.value) : root.label
+        color: root.active ? "#f0f0f0" : "#7d8089"
+        font.pixelSize: 9
+        font.letterSpacing: 0.5
+        elide: Text.ElideRight
+    }
+
+    MouseArea {
+        id: area
+        anchors.fill: parent
+        property real lastY
+        onPressed: (m) => { lastY = mapToItem(null, m.x, m.y).y; root.active = true }
+        onReleased: root.active = false
+        onCanceled: root.active = false
+        onPositionChanged: (m) => {
+            if (!pressed) return
+            const y = mapToItem(null, m.x, m.y).y
+            root.emitNorm(root.n + (lastY - y) / ((m.modifiers & Qt.ShiftModifier) ? 700 : 160))
+            lastY = y
+        }
+        onDoubleClicked: root.moved(root.def)
+    }
+    WheelHandler {
+        onWheel: (e) => {
+            const step = root.isInt ? 1 / Math.max(1, root.maximum - root.minimum) : (e.modifiers & Qt.ShiftModifier) ? 0.005 : 0.025
+            root.emitNorm(root.n + (e.angleDelta.y > 0 ? step : -step))
+        }
+    }
+}

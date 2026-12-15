@@ -3,8 +3,11 @@ import QtQuick
 // One module: a flat panel with an accent bar, a title and its jacks. Knobs and widgets come in later steps.
 Rectangle {
     id: root
+    objectName: "module"
     required property var info // {id, type, label, color, x, y, w, h, ports: [{id, label, dir, type, x, y}]}
     property var engine // emits activity(id, value)
+    property var pos    // {x, y}, moved by the engine as the module is dragged
+    property var rack   // the Rack item: cable dragging lives there
 
     property real glow: 0   // 1 right after the module does something, fades to 0
     property int value: -1  // last event value: the step, or the beat for the clock
@@ -20,14 +23,15 @@ Rectangle {
         }
     }
 
-    x: info.x
-    y: info.y
+    x: pos ? pos.x : info.x
+    y: pos ? pos.y : info.y
     width: info.w
     height: info.h
     radius: 6
     color: "#23262b"
-    border.width: 1
-    border.color: "#3a3d44"
+    readonly property bool selected: root.rack && root.rack.selectedId === info.id
+    border.width: selected ? 2 : 1
+    border.color: selected ? Qt.rgba(1, 0.35, 0.12, 0.75) : (info.locked ? Qt.darker(info.color, 1.8) : "#3a3d44")
 
     readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55" })
 
@@ -37,6 +41,43 @@ Rectangle {
         color: info.color
     }
 
+    function menuItems() {
+        const id = info.id, e = root.engine, locked = info.locked === true
+        const out = info.type === "output" || info.type === "masterin" || info.type === "masterout"
+        const items = [{ heading: info.label }]
+        if (out) return items
+        items.push({ label: "Randomize", disabled: locked || info.params.length === 0, run: () => e.act("randomizeModule", [id]) })
+        items.push({ label: "Randomize knobs only", disabled: locked || info.params.length === 0, run: () => e.act("randomizeKnobs", [id]) })
+        items.push({ label: "New pattern", disabled: locked || !info.patterned, run: () => e.act("newPattern", [id]) })
+        if (info.variantType) items.push({ label: "Add variation", run: () => e.act("addVariant", [id]) })
+        items.push({ sep: true })
+        items.push({ label: "Lock (Random leaves it alone)", checked: locked, run: () => e.act("toggleLock", [id]) })
+        items.push({ label: "Duplicate", hint: "Ctrl+D", run: () => e.act("duplicateModule", [id]) })
+        items.push({ label: "Pull out all cables", run: () => e.act("unplugModule", [id]) })
+        items.push({ sep: true })
+        items.push({ label: "Delete", hint: "Del", danger: true, run: () => { if (root.rack.selectedId === id) root.rack.selectedId = ""; e.act("removeModule", [id]) } })
+        return items
+    }
+
+    // a click anywhere on the module selects it; a right-click opens its menu
+    TapHandler { onTapped: root.rack.selectedId = root.info.id; gesturePolicy: TapHandler.ReleaseWithinBounds }
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: (p) => { root.rack.selectedId = root.info.id; const g = root.mapToItem(null, p.position.x, p.position.y); root.rack.menuRequested(root.menuItems(), g.x, g.y) }
+    }
+
+    MouseArea { // drag the module by its header
+        x: 0; y: 0; width: parent.width; height: 30
+        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        property real startX; property real startY; property point start
+        onPressed: (m) => { root.rack.selectedId = root.info.id; start = mapToItem(root.parent, m.x, m.y); startX = root.x; startY = root.y }
+        onPositionChanged: (m) => {
+            if (!pressed) return
+            const p = mapToItem(root.parent, m.x, m.y)
+            root.engine.act("moveModule", [root.info.id, startX + p.x - start.x, startY + p.y - start.y])
+        }
+    }
+
     Rectangle { // activity LED
         x: 12; y: 12; width: 8; height: 8; radius: 4
         color: info.color
@@ -44,8 +85,8 @@ Rectangle {
     }
 
     Row { // the 16 steps; the playing one is lit
-        visible: root.hasSteps
-        x: 12; y: root.height - 22; spacing: 2
+        visible: root.hasSteps && root.info.type !== "drums" && root.pattern.kind !== "notes"
+        x: 12; y: 40; spacing: 2
         Repeater {
             model: 16
             Rectangle {
@@ -58,12 +99,12 @@ Rectangle {
 
     Row { // the clock's four beats
         visible: root.info.type === "clock"
-        x: 12; y: root.height - 22; spacing: 6
+        x: 26; y: 11; spacing: 4
         Repeater {
             model: 4
             Rectangle {
                 required property int index
-                width: 10; height: 10; radius: 5
+                width: 8; height: 8; radius: 4
                 color: root.value === index ? root.info.color : "#33363d"
             }
         }
@@ -77,18 +118,104 @@ Rectangle {
         font.weight: Font.DemiBold
     }
 
-    // Stress test (--knobs): about as many knob-like items as a real module will carry (cap, pointer, label per knob).
-    Repeater {
-        model: Qt.application.arguments.indexOf("--knobs") >= 0 ? Math.min(20, Math.floor((root.width - 24) / 52) * Math.floor((root.height - 70) / 56)) : 0
+    // Knob values, kept in sync with the logic through the engine's paramChanged signal.
+    property var vals: root.engine ? root.engine.valuesOf(info.id) : ({})
+    Connections {
+        target: root.engine
+        function onParamChanged(id, key, value) {
+            if (id !== root.info.id) return
+            root.vals[key] = value
+            root.valsChanged()
+        }
+    }
+
+    // Step pattern (drum grid, note steps), kept in sync through patternChanged.
+    property var pattern: root.engine ? root.engine.patternOf(info.id) : ({})
+    Connections {
+        target: root.engine
+        function onPatternChanged(id, p) { if (id === root.info.id) root.pattern = p }
+    }
+
+    DrumGrid {
+        visible: root.info.type === "drums"
+        x: 12; y: 42; width: root.width - 24
+        pattern: root.pattern
+        color: root.info.color
+        playing: root.value
+        onToggled: (lane, step) => root.engine.act("toggleDrumStep", [root.info.id, lane, step])
+    }
+
+    StepStrip {
+        visible: root.pattern.kind === "notes"
+        x: 12; y: 42; width: root.width - 24
+        pattern: root.pattern
+        color: root.info.color
+        playing: root.value
+        onToggled: (step) => root.engine.act("toggleNoteStep", [root.info.id, step])
+    }
+
+    readonly property int cols: Math.max(1, Math.floor((info.w - 36) / 54))
+
+    Repeater { // knobs, selects and toggles in the same grid as the web app
+        model: info.params
         Item {
+            id: cell
+            required property var modelData
             required property int index
-            readonly property int perRow: Math.floor((root.width - 24) / 52)
-            x: 14 + (index % perRow) * 52
-            y: 40 + Math.floor(index / perRow) * 56
-            width: 44; height: 50
-            Rectangle { x: 5; y: 0; width: 34; height: 34; radius: 17; color: "#1d1f23"; border.width: 2; border.color: "#3a3d44" }
-            Rectangle { x: 21; y: 4; width: 2; height: 12; radius: 1; color: root.info.color; transformOrigin: Item.Bottom; rotation: -120 + 240 * ((index * 37) % 100) / 100 }
-            Text { y: 38; width: 44; horizontalAlignment: Text.AlignHCenter; text: "KNOB" + index; color: "#7d8089"; font.pixelSize: 8 }
+            x: 18 + (index % root.cols) * 54
+            y: 40 + info.widgetH + Math.floor(index / root.cols) * 66
+            width: 54; height: 66
+
+            Loader {
+                sourceComponent: cell.modelData.kind === "knob" ? knobC : cell.modelData.kind === "select" ? selectC : toggleC
+            }
+            Component {
+                id: knobC
+                Knob {
+                    label: cell.modelData.label
+                    value: root.vals[cell.modelData.id] !== undefined ? Number(root.vals[cell.modelData.id]) : cell.modelData.def
+                    minimum: cell.modelData.min; maximum: cell.modelData.max; def: cell.modelData.def
+                    exp: cell.modelData.curve === "exp"; isInt: cell.modelData.int; unit: cell.modelData.unit
+                    color: root.info.color
+                    onMoved: (v) => root.engine.setParam(root.info.id, cell.modelData.id, v)
+                }
+            }
+            Component {
+                id: selectC
+                Item { // click cycles the options (a popup list comes later); right-click goes back
+                    width: 54; height: 66
+                    readonly property var opts: cell.modelData.options
+                    readonly property int cur: { for (let i = 0; i < opts.length; ++i) if (opts[i].value === root.vals[cell.modelData.id]) return i; return 0 }
+                    Rectangle {
+                        x: 3; y: 8; width: 48; height: 22; radius: 4; color: "#2a2d33"; border.width: 1; border.color: "#3a3d44"
+                        Text { anchors.centerIn: parent; width: 44; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: parent.parent.opts.length ? parent.parent.opts[parent.parent.cur].label : ""; color: "#e8e8e8"; font.pixelSize: 10 }
+                    }
+                    Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: "#7d8089"; font.pixelSize: 9; font.letterSpacing: 0.5 }
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: (m) => {
+                            const o = parent.opts
+                            const next = (parent.cur + (m.button === Qt.RightButton ? o.length - 1 : 1)) % o.length
+                            root.engine.setParam(root.info.id, cell.modelData.id, o[next].value)
+                        }
+                    }
+                }
+            }
+            Component {
+                id: toggleC
+                Item {
+                    width: 54; height: 66
+                    readonly property bool on: root.vals[cell.modelData.id] === true
+                    Rectangle {
+                        x: 13; y: 12; width: 28; height: 16; radius: 8
+                        color: parent.on ? root.info.color : "#33363d"
+                        Rectangle { x: parent.parent.on ? 14 : 2; y: 2; width: 12; height: 12; radius: 6; color: "#f0f0f0"; Behavior on x { NumberAnimation { duration: 90 } } }
+                    }
+                    Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: "#7d8089"; font.pixelSize: 9; font.letterSpacing: 0.5 }
+                    MouseArea { anchors.fill: parent; onClicked: root.engine.setParam(root.info.id, cell.modelData.id, !parent.on) }
+                }
+            }
         }
     }
 
@@ -102,6 +229,24 @@ Rectangle {
             color: "#0a0a0c"
             border.width: 2.5
             border.color: Qt.darker(root.signalColors[modelData.type], 1.6)
+            Rectangle { // ring on jacks a held cable can be dropped on
+                anchors.centerIn: parent
+                width: 22; height: 22; radius: 11
+                color: "transparent"
+                border.width: 2
+                border.color: root.signalColors[modelData.type]
+                visible: root.rack && root.rack.pending !== null && modelData.type === root.rack.pending.type && modelData.dir !== root.rack.pending.dir
+            }
+            MouseArea { // press, drag and release carry a cable
+                anchors.centerIn: parent
+                width: 26; height: 26
+                cursorShape: Qt.CrossCursor
+                function world(m) { return mapToItem(root.parent, m.x, m.y) }
+                onPressed: (m) => root.rack.startCable(root.info.id, modelData, world(m))
+                onPositionChanged: (m) => { if (pressed) root.rack.moveCable(world(m)) }
+                onReleased: (m) => root.rack.dropCable(world(m))
+                onCanceled: root.rack.pending = null
+            }
             Rectangle { // signal light: output jacks glow when their module is active
                 anchors.centerIn: parent
                 width: 8; height: 8; radius: 4

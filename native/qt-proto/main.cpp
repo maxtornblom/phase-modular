@@ -4,20 +4,33 @@
 //   --fps=N           measure the frame rate for N seconds (forces a redraw every frame, like the web test's rAF loop),
 //                     print per-second fps / slow frames and the process CPU use, then exit. Combine with --play.
 //   --logic=bundle.js start from the TypeScript logic bundle (randomise "acid") instead of a patch file
+//   --drag-test       after 1 s simulate a mouse drag on the first knob and wheel/drag on the rack; print what changed, exit
 //   --check   headless (add --audio to play through the sound card): load the patch, play 3 s through the engine, print step/events/level, exit 0 if it ran.
 #include "EngineController.h"
 
 #include <juce_events/juce_events.h>
 
 #include <QCoreApplication>
+#include <functional>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQuickItem>
 #include <QQuickWindow>
+#include <QTest>
 #include <QTextStream>
 #include <memory>
 #include <QElapsedTimer>
 #include <sys/resource.h>
 #include <QTimer>
+
+// Finds an item by objectName through the visual tree (QML-created items are not always QObject children of their visual parent).
+static QQuickItem* findItem(QQuickItem* root, const QString& name)
+{
+    if (root->objectName() == name) return root;
+    for (QQuickItem* c : root->childItems())
+        if (QQuickItem* f = findItem(c, name)) return f;
+    return nullptr;
+}
 
 int main(int argc, char* argv[])
 {
@@ -39,6 +52,44 @@ int main(int argc, char* argv[])
         if (!logic.isEmpty())
         {
             const bool ok = c.loadLogic(logic) && c.run("phase.actions.randomizeAll('acid')").isEmpty();
+            // a knob turn must change one value, fire one paramChanged and not rebuild the rack models
+            if (ok)
+            {
+                int structure = 0, params = 0;
+                QObject::connect(&c, &EngineController::structureChanged, [&] { ++structure; });
+                QObject::connect(&c, &EngineController::paramChanged, [&] { ++params; });
+                const QVariantList layout = c.layout();
+                for (const QVariant& lv : layout)
+                {
+                    const QVariantMap m = lv.toMap();
+                    for (const QVariant& pv : m["params"].toList())
+                    {
+                        const QVariantMap p = pv.toMap();
+                        if (p["kind"].toString() != "knob") continue;
+                        const double target = p["min"].toDouble() + 0.37 * (p["max"].toDouble() - p["min"].toDouble());
+                        c.setParam(m["id"].toString(), p["id"].toString(), target);
+                        const double got = c.valuesOf(m["id"].toString())[p["id"].toString()].toDouble();
+                        QTextStream(stdout) << "knob " << m["type"].toString() << "." << p["id"].toString() << " -> " << got << " (wanted " << target << "), paramChanged " << params << ", rebuilt " << structure << "\n";
+                        c.run("phase.actions.undo()");
+                        QTextStream(stdout) << "  after undo: " << c.valuesOf(m["id"].toString())[p["id"].toString()].toDouble() << ", paramChanged " << params << ", rebuilt " << structure << "\n";
+                        break;
+                    }
+                    if (params > 0) break;
+                }
+            }
+            if (ok)
+            {
+                c.act("addRack", {});
+                QTextStream(stdout) << "addRack -> racks " << c.racks().size() << ", showing " << c.rackView() << "\n";
+                c.act("showRack", { "main" });
+                c.act("openMasterChain", {});
+                const int before = c.layout().size();
+                c.act("addModule", { "lowpass", 300, 100 });
+                int inMaster = 0;
+                for (const QVariant& m : c.layout()) inMaster += m.toMap()["rack"].toString() == "master";
+                QTextStream(stdout) << "master chain -> showing " << c.rackView() << ", hasChain " << c.hasChain() << ", modules " << before << " -> " << c.layout().size() << " (" << inMaster << " in the chain)\n";
+                c.act("showRack", { "main" });
+            }
             for (const char* js : { "phase.actions.randomizeAll('techno')", "phase.actions.variation()", "phase.actions.undo()", "phase.actions.rollPart('bass','replace')" })
             {
                 if (!ok) break;
@@ -71,6 +122,104 @@ int main(int argc, char* argv[])
     if (args.contains("--play"))
         QTimer::singleShot(300, &app, [&engine] {
             if (auto* c = engine.rootObjects().value(0)->findChild<EngineController*>()) c->play();
+        });
+    if (args.contains("--drag-test"))
+        QTimer::singleShot(1000, &app, [&engine, &app] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* rack = w ? findItem(w->contentItem(), "rack") : nullptr;
+            auto* knob = w ? findItem(w->contentItem(), "knob") : nullptr;
+            if (!w || !rack || !knob) { QTextStream(stderr) << "no knob/rack found\n"; app.exit(1); return; }
+            const QPoint at = knob->mapToScene(QPointF(27, 19)).toPoint();
+            const double v0 = knob->property("value").toDouble(), panX0 = rack->property("panX").toDouble(), zoom0 = rack->property("zoom").toDouble();
+            QTest::mousePress(w, Qt::LeftButton, {}, at);
+            for (int i = 1; i <= 20; ++i) QTest::mouseMove(w, at - QPoint(0, i * 4));
+            QTest::mouseRelease(w, Qt::LeftButton, {}, at - QPoint(0, 80));
+            QTest::qWait(100);
+            const double v1 = knob->property("value").toDouble();
+            QTextStream(stdout) << "knob drag up 80px: value " << v0 << " -> " << v1 << ", rack panX " << panX0 << " -> " << rack->property("panX").toDouble() << " (must not move)\n";
+            // wheel over the knob changes the knob, not the zoom
+            QWheelEvent wheel(QPointF(at), QPointF(w->mapToGlobal(at)), {}, QPoint(0, 120), Qt::NoButton, {}, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(w, &wheel);
+            QTest::qWait(100);
+            QTextStream(stdout) << "wheel on knob: value " << v1 << " -> " << knob->property("value").toDouble() << ", zoom " << zoom0 << " -> " << rack->property("zoom").toDouble() << " (must not change)\n";
+            // drag on empty background pans the rack
+            const QPoint empty(40, 700);
+            QTest::mousePress(w, Qt::LeftButton, {}, empty);
+            for (int i = 1; i <= 10; ++i) QTest::mouseMove(w, empty + QPoint(i * 5, 0));
+            QTest::mouseRelease(w, Qt::LeftButton, {}, empty + QPoint(50, 0));
+            QTest::qWait(100);
+            QTextStream(stdout) << "background drag right 50px: panX " << panX0 << " -> " << rack->property("panX").toDouble() << "\n";
+            // dragging a module by its header moves it (through the logic) without rebuilding the rack
+            auto* ctrl = w->findChild<EngineController*>();
+            int rebuilt = 0;
+            if (ctrl) QObject::connect(ctrl, &EngineController::structureChanged, [&] { ++rebuilt; });
+            auto* mod = findItem(w->contentItem(), "module");
+            const double mx0 = mod->x(), my0 = mod->y(), zoom = rack->property("zoom").toDouble();
+            const QPoint head = mod->mapToScene(QPointF(70, 15)).toPoint();
+            QTest::mousePress(w, Qt::LeftButton, {}, head);
+            for (int i = 1; i <= 10; ++i) QTest::mouseMove(w, head + QPoint(i * 6, i * 4));
+            QTest::mouseRelease(w, Qt::LeftButton, {}, head + QPoint(60, 40));
+            QTest::qWait(100);
+            QTextStream(stdout) << "module drag by (60,40) px at zoom " << zoom << ": x " << mx0 << " -> " << mod->x() << " (expect +" << 60 / zoom << "), y " << my0 << " -> " << mod->y() << " (expect +" << 40 / zoom << "), rack rebuilt " << rebuilt << " times\n";
+            ctrl->run("phase.actions.undo()");
+            QTest::qWait(50);
+            // cables: lift an existing cable off its input jack (it goes), then drag it from the output back onto the input
+            {
+                const QVariantList cables = ctrl->cables(), layout = ctrl->layout();
+                const QVariantMap cab = cables.value(0).toMap();
+                std::function<QPoint(QQuickItem*, const QString&, const QString&)> jackScene = [&](QQuickItem* root, const QString& moduleId, const QString& portId) -> QPoint {
+                    if (root->objectName() == "module" && root->property("info").toMap()["id"].toString() == moduleId)
+                        for (const QVariant& pv : root->property("info").toMap()["ports"].toList())
+                            if (pv.toMap()["id"].toString() == portId)
+                                return root->mapToScene(QPointF(pv.toMap()["x"].toDouble(), pv.toMap()["y"].toDouble())).toPoint();
+                    for (QQuickItem* c : root->childItems())
+                    {
+                        const QPoint p = jackScene(c, moduleId, portId);
+                        if (p != QPoint(-1, -1)) return p;
+                    }
+                    return QPoint(-1, -1);
+                };
+                const QPoint in = jackScene(w->contentItem(), cab["to"].toMap()["module"].toString(), cab["to"].toMap()["port"].toString());
+                const QPoint out = jackScene(w->contentItem(), cab["from"].toMap()["module"].toString(), cab["from"].toMap()["port"].toString());
+                const int n0 = ctrl->cables().size();
+                QTest::mousePress(w, Qt::LeftButton, {}, in);
+                for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, in + QPoint(0, 30 * i));
+                QTest::mouseRelease(w, Qt::LeftButton, {}, in + QPoint(0, 240));
+                QTest::qWait(100);
+                const int n1 = ctrl->cables().size();
+                QTest::mousePress(w, Qt::LeftButton, {}, out);
+                for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, out + (in - out) * i / 8);
+                QTest::mouseRelease(w, Qt::LeftButton, {}, in);
+                QTest::qWait(100);
+                QTextStream(stdout) << "cables: " << n0 << " -> lift off input and drop on empty: " << n1 << " -> drag output back onto input: " << ctrl->cables().size() << "\n";
+            }
+            QTextStream(stdout) << "after undo: x " << mod->x() << ", y " << mod->y() << " (back to " << mx0 << ", " << my0 << ")\n";
+            // click selects a module, Delete removes it, undo brings it back; right-click opens the menu
+            {
+                auto* menu = findItem(w->contentItem(), "contextmenu");
+                const int n0 = ctrl->layout().size();
+                // a module that can be deleted (not the output): the first one with a "bass" or "drums" type
+                std::function<QQuickItem*(QQuickItem*)> pick = [&](QQuickItem* r) -> QQuickItem* {
+                    if (r->objectName() == "module" && r->property("info").toMap()["type"].toString() == "drums") return r;
+                    for (QQuickItem* c : r->childItems()) if (auto* f = pick(c)) return f;
+                    return nullptr;
+                };
+                auto* target = pick(w->contentItem());
+                if (!target) { QTextStream(stdout) << "no drums module in this rack, skipping the delete test\n"; goto done; }
+                const QPoint body = target->mapToScene(QPointF(target->width() - 8, target->height() - 5)).toPoint(); // blank padding at the bottom edge
+                QTest::mouseClick(w, Qt::LeftButton, {}, body);
+                QTest::keyClick(w, Qt::Key_Delete);
+                QTest::qWait(100);
+                const int n1 = ctrl->layout().size();
+                ctrl->run("phase.actions.undo()");
+                QTest::qWait(100);
+                auto* target2 = pick(w->contentItem());
+                QTest::mouseClick(w, Qt::RightButton, {}, target2->mapToScene(QPointF(target2->width() - 8, target2->height() - 5)).toPoint());
+                QTest::qWait(100);
+                QTextStream(stdout) << "modules " << n0 << " -> Delete key: " << n1 << " -> undo: " << ctrl->layout().size() << "; right-click menu visible: " << menu->isVisible() << "\n";
+            }
+            done:;
+            app.exit(0);
         });
     for (const QString& a : args)
         if (a.startsWith("--fps="))

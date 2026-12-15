@@ -13,7 +13,14 @@ const reactStub = {
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const useSyncExternalStore = () => { throw new Error("React hooks are not available in the logic bundle"); };', loader: 'js' }));
   },
 };
-const r = await build({ entryPoints: ['src/logic/entry.ts'], bundle: true, format: 'iife', target: 'es2016', outfile: out, plugins: [reactStub], metafile: true, logLevel: 'error' });
+// Built-ins newer than Qt's JavaScript engine knows (esbuild only rewrites syntax, not library calls).
+const polyfills = `
+if (!Object.fromEntries) Object.fromEntries = function (it) { var o = {}; for (var e of it) o[e[0]] = e[1]; return o; };
+if (!Array.prototype.flat) Array.prototype.flat = function (d) { d = d === undefined ? 1 : d; return d < 1 ? this.slice() : this.reduce(function (a, x) { return a.concat(Array.isArray(x) ? x.flat(d - 1) : [x]); }, []); };
+if (!Array.prototype.flatMap) Array.prototype.flatMap = function (f, t) { return this.map(f, t).flat(); };
+if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return typeof a === 'string' ? this.split(a).join(b) : this.replace(a, b); };
+`;
+const r = await build({ entryPoints: ['src/logic/entry.ts'], bundle: true, format: 'iife', target: 'es2016', outfile: out, plugins: [reactStub], banner: { js: polyfills }, metafile: true, logLevel: 'error' });
 const size = Object.values(r.metafile.outputs)[0].bytes;
 writeFileSync(`${out}.inputs.txt`, Object.keys(r.metafile.inputs).join('\n') + '\n');
 console.log(`wrote ${out}: ${(size / 1024).toFixed(0)} KB from ${Object.keys(r.metafile.inputs).length} files`);
