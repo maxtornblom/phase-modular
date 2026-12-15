@@ -27,10 +27,12 @@ double modScale(ModuleType target, ModPort port) noexcept
                 case ModuleType::lead:
                 case ModuleType::pad:
                 case ModuleType::lowpass:
-                case ModuleType::highpass: return 2400;
+                case ModuleType::highpass:
+                case ModuleType::noise:
+                case ModuleType::drone: return 2400;
                 default: return 0;
             }
-        case ModPort::pitch: return target == ModuleType::lead ? 1200 : 0; // `pitch` GainNode (1200) -> pitchBus
+        case ModPort::pitch: return target == ModuleType::lead || target == ModuleType::osc ? 1200 : 0; // `pitch` GainNode (1200) -> pitchBus
     }
     return 0;
 }

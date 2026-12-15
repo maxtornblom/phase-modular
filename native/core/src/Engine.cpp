@@ -130,6 +130,9 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::bitcrusher: return NodeKind::bitcrusher;
         case ModuleType::compressor: return NodeKind::compressor;
         case ModuleType::reverb: return NodeKind::reverb;
+        case ModuleType::noise:
+        case ModuleType::osc:
+        case ModuleType::drone: return NodeKind::tone;
         case ModuleType::fold:
         case ModuleType::eq:
         case ModuleType::duck:
@@ -192,6 +195,7 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<CompressorState> compressor;
         std::shared_ptr<ReverbState> reverb;
         std::shared_ptr<ExtraFxState> extra;
+        std::shared_ptr<ToneGenState> tone;
         std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs; // every convolver the audio thread may still hold
         std::string reverbKey;                                         // IR key of reverbConvs.back()
         double reverbSize = 0, reverbRate = 0;                         // ... and its (clamped) size / sample rate
@@ -427,6 +431,7 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::compressor) lv.compressor = std::make_shared<CompressorState>(cm.handle);
                 if (cm.kind == NodeKind::reverb) lv.reverb = std::make_shared<ReverbState>(cm.handle);
                 if (cm.kind == NodeKind::extra) lv.extra = std::make_shared<ExtraFxState>(cm.handle);
+                if (cm.kind == NodeKind::tone) lv.tone = std::make_shared<ToneGenState>(cm.handle);
             }
             if (cm.kind == NodeKind::clock)
             {
@@ -645,6 +650,43 @@ struct Engine::Impl final : ModuleHost
                 p->curve = lv.curve;
                 cm.distortionParams = std::move(p);
                 cm.distortion = lv.distortion;
+            }
+            else if (cm.kind == NodeKind::tone)
+            {
+                auto p = std::make_unique<ToneParams>();
+                switch (ms.type)
+                {
+                    case ModuleType::noise:
+                    {
+                        p->kind = ToneKind::noise;
+                        const std::string colour = str(ms, "colour", "white");
+                        p->a = colour == "pink" ? 1 : colour == "brown" ? 2 : 0;
+                        p->b = num(ms, "tone", 12000);
+                        p->c = num(ms, "level", 0.5);
+                        break;
+                    }
+                    case ModuleType::osc:
+                        p->kind = ToneKind::osc;
+                        p->wave = oscType(str(ms, "wave", "sine"));
+                        p->a = num(ms, "freq", 110);
+                        p->b = num(ms, "fine", 0);
+                        p->c = num(ms, "level", 0.5);
+                        break;
+                    default:
+                    {
+                        p->kind = ToneKind::drone;
+                        p->wave = oscType(str(ms, "wave", "saw"));
+                        const std::string iv = str(ms, "interval", "root");
+                        p->a = iv == "fifth" ? 7 : iv == "octave" ? 12 : iv == "third" ? 3 : 0;
+                        p->b = num(ms, "octave", 0);
+                        p->c = num(ms, "detune", 8);
+                        p->d = num(ms, "cutoff", 900);
+                        p->e = num(ms, "level", 0.5);
+                        break;
+                    }
+                }
+                cm.toneParams = std::move(p);
+                cm.tone = lv.tone;
             }
             else if (cm.kind == NodeKind::extra)
             {
@@ -1138,6 +1180,9 @@ struct Engine::Impl final : ModuleHost
                     case NodeKind::compressor:
                         sumInputs(G, m, n);
                         m.compressor->process(m.buf, n, grid, frame);
+                        break;
+                    case NodeKind::tone:
+                        m.tone->render(*m.toneParams, m.buf, n, grid, frame, G.harmony.key, modSum(G, m, ModPort::cut, cut, n), modSum(G, m, ModPort::pitch, pitch, n));
                         break;
                     case NodeKind::extra:
                         sumInputs(G, m, n);

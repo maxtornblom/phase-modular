@@ -50,9 +50,10 @@ Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, l
 - **Bass** — oscillator + filter with styles: acid, rolling, sub, house, reese, stepbass, and more
 - **Lead** — melodic voice with modes: melody, arp, riff, cell (Kraftwerk-style repeating phrase), plus optional FM for bell and metallic tones
 - **Pad** — chord voice with sustain, pulse, or shimmer movement
-- **Sequencer** — step sequencer for melodic or rhythmic patterns
+- **Sequencer** — step sequencer for melodic or rhythmic patterns; RHYTHM Euclid spreads a number of pulses evenly over the steps
 - **LFO** — modulates filter cutoff, pitch, or volume on any target module
-- **Effects** — delay, reverb, chorus, flanger, compressor, distortion, bitcrusher, lowpass and highpass filters
+- **Noise, Oscillator, Drone** — free-running sources (not clocked): white/pink/brown noise, a plain oscillator with a pitch input, and a drone that holds a note of the patch key. Patch an LFO into CUT or PITCH for sweeps, risers and sirens
+- **Effects** — delay, reverb, chorus, flanger, compressor, distortion, bitcrusher, lowpass and highpass filters, plus wavefolder, three-band EQ, duck (a beat-synced sidechain-style pump), tremolo, ring mod and a transient shaper
 
 ## Getting started
 

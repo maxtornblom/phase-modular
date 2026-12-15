@@ -23,13 +23,15 @@ constexpr PortDef pSeq[] = { clkIn, noteOut };
 constexpr PortDef pLfo[] = { { "out", S::mod, D::out } };
 constexpr PortDef pFx[] = { audioIn, audioOut };
 constexpr PortDef pFilter[] = { audioIn, cutMod, audioOut };
+constexpr PortDef pTone[] = { cutMod, audioOut };                         // noise, drone
+constexpr PortDef pOsc[] = { { "pitch", S::mod, D::in }, audioOut };
 
 template <size_t N>
 constexpr PortList L(const PortDef (&a)[N]) { return { a, (int) N }; }
 
 constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "pad", "sequencer", "lfo",
                                    "reverb", "delay", "distortion", "lowpass", "highpass", "compressor",
-                                   "bitcrusher", "chorus", "flanger", "fold", "eq", "duck", "tremolo", "ringmod", "transient" };
+                                   "bitcrusher", "chorus", "flanger", "fold", "eq", "duck", "tremolo", "ringmod", "transient", "noise", "osc", "drone" };
 } // namespace
 
 PortList modulePorts(ModuleType t) noexcept
@@ -46,6 +48,9 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::lfo: return L(pLfo);
         case ModuleType::lowpass:
         case ModuleType::highpass: return L(pFilter);
+        case ModuleType::noise:
+        case ModuleType::drone: return L(pTone);
+        case ModuleType::osc: return L(pOsc);
         case ModuleType::reverb:
         case ModuleType::delay:
         case ModuleType::distortion:

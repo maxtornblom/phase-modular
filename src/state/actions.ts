@@ -17,7 +17,7 @@ const STRUCTURAL: Partial<Record<ModuleType, string[]>> = {
   drums: ['style'],
   bass: ['style'],
   lead: ['mode'],
-  sequencer: ['length', 'mode', 'range'],
+  sequencer: ['length', 'mode', 'range', 'rhythm', 'pulses'],
 };
 
 const mapModule = (id: string, fn: (m: ModuleState) => ModuleState, opts?: UpdateOpts) =>
@@ -72,6 +72,9 @@ export function addModule(type: ModuleType, x: number, y: number): string {
     if (clock && SPECS[type].ports.some((pt) => pt.id === 'clk' && pt.dir === 'in')) {
       cables.push({ id: newId('c'), from: { module: clock.id, port: 'out' }, to: { module: m.id, port: 'clk' } });
     }
+    // a free-running generator (noise, oscillator, drone) has nothing to be clocked by: cable it to the rack's output
+    const out = type === 'noise' || type === 'osc' || type === 'drone' ? p.modules.find((x) => x.type === 'output' && rackOf(x) === (rack === 'master' ? 'main' : rack)) : undefined;
+    if (out) cables.push({ id: newId('c'), from: { module: m.id, port: 'out' }, to: { module: out.id, port: 'in' } });
     return { ...p, modules: [...p.modules, m], cables };
   });
   store.set({ selected: m.id });

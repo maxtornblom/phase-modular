@@ -45,6 +45,7 @@ add_library(phase_core STATIC
   src/modules/Distortion.cpp
   src/modules/Bitcrusher.cpp
   src/modules/ExtraFx.cpp
+  src/modules/ToneGen.cpp
 )
 add_library(phase::core ALIAS phase_core)
 target_include_directories(phase_core PUBLIC include PRIVATE src)
