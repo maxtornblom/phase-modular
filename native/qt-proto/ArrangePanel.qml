@@ -69,8 +69,8 @@ Rectangle {
         Row {
             x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 8
             Text { anchors.verticalCenter: parent.verticalCenter; text: "ARRANGE"; color: Theme.dim; font.pixelSize: 12; font.letterSpacing: 1; font.weight: Font.Bold; rightPadding: 6 }
-            SmallBtn { text: "LOOP"; checked: !root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [false]) }
-            SmallBtn { text: "ARRANGE"; checked: root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [true]) }
+            SmallBtn { text: "LOOP"; accentText: true; checked: !root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [false]) }
+            SmallBtn { text: "ARRANGE"; accentText: true; checked: root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [true]) }
             Item { width: 8; height: 1 }
             SmallBtn { text: "Select"; checked: root.tool === "select"; onClicked: root.tool = "select" }
             SmallBtn { text: "Draw"; checked: root.tool === "draw"; onClicked: root.tool = "draw" }
