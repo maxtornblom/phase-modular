@@ -112,27 +112,27 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter; spacing: 12
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: brand.implicitWidth + 22; height: 26; radius: 4; color: "transparent"; border.width: 1.5; border.color: Theme.text
+                width: brand.implicitWidth + 22; height: 26; radius: 4; color: bm2.containsMouse ? Theme.surface : "transparent"; border.width: 1.5; border.color: Theme.text
                 Text { id: brand; anchors.centerIn: parent; text: "PHASE"; color: Theme.text; font.pixelSize: 13; font.weight: Font.Bold; font.letterSpacing: 3 }
-                MouseArea { anchors.fill: parent; onClicked: root.welcomeRequested() }
+                MouseArea { id: bm2; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.welcomeRequested() }
             }
             Field { anchors.verticalCenter: parent.verticalCenter; label: "BPM"; value: root.g.bpm || 120; from: 80; to: 180; dflt: 128; onMoved: (v) => root.engine.act("setGlobal", [{ bpm: v }]) }
             Row {
                 anchors.verticalCenter: parent.verticalCenter; spacing: 8
                 Rectangle {
-                    width: 42; height: 32; radius: 6; color: pm.pressed ? Qt.darker(Theme.accent, 1.2) : Theme.accent
+                    width: 42; height: 32; radius: 6; color: pm.pressed ? Qt.darker(Theme.accent, 1.2) : pm.containsMouse ? Qt.lighter(Theme.accent, 1.12) : Theme.accent
                     Icon { anchors.centerIn: parent; name: root.engine.playing ? "stop" : "play"; size: 16; color: "white" }
-                    MouseArea { id: pm; anchors.fill: parent; onClicked: root.engine.playing ? root.engine.stop() : root.engine.play() }
+                    MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.playing ? root.engine.stop() : root.engine.play() }
                 }
                 Rectangle {
-                    width: 34; height: 32; radius: 6; color: Theme.surface; border.width: 1; border.color: Theme.line; opacity: root.engine.playing ? 1 : 0.5
-                    Icon { anchors.centerIn: parent; name: "stop"; size: 14; color: Theme.dim }
-                    MouseArea { anchors.fill: parent; onClicked: if (root.engine.playing) root.engine.stop() }
+                    width: 34; height: 32; radius: 6; color: stm.containsMouse && root.engine.playing ? Theme.hover : Theme.surface; border.width: 1; border.color: stm.containsMouse && root.engine.playing ? Theme.border : Theme.line; opacity: root.engine.playing ? 1 : 0.5
+                    Icon { anchors.centerIn: parent; name: "stop"; size: 14; color: stm.containsMouse && root.engine.playing ? Theme.text : Theme.dim }
+                    MouseArea { id: stm; anchors.fill: parent; hoverEnabled: true; cursorShape: root.engine.playing ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (root.engine.playing) root.engine.stop() }
                 }
                 Rectangle {
-                    width: 34; height: 32; radius: 17; color: Theme.surface; border.width: 1; border.color: Theme.line
-                    Icon { anchors.centerIn: parent; name: "record"; size: 16; color: "#e5484d" }
-                    MouseArea { anchors.fill: parent; onClicked: root.exportRequested() }
+                    width: 34; height: 32; radius: 17; color: rcm.containsMouse ? Theme.hover : Theme.surface; border.width: 1; border.color: rcm.containsMouse ? "#e5484d" : Theme.line
+                    Icon { anchors.centerIn: parent; name: "record"; size: 16; color: rcm.containsMouse ? "#ff6b70" : "#e5484d" }
+                    MouseArea { id: rcm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.exportRequested() }
                 }
                 Rectangle {
                     width: 96; height: 32; radius: 6; color: Theme.surface; border.width: 1; border.color: Theme.line
@@ -176,10 +176,10 @@ Rectangle {
                 width: 62; height: 32; radius: 6; color: "transparent"; border.width: 1; border.color: Theme.line
                 Row {
                     anchors.fill: parent; anchors.margins: 2; spacing: 2
-                    Rectangle { width: 28; height: 28; radius: 5; color: Theme.light ? Theme.selected : "transparent"; Icon { anchors.centerIn: parent; name: "sun"; size: 15; color: Theme.text }
-                        MouseArea { anchors.fill: parent; onClicked: { Theme.light = true; root.engine.run("localStorage.setItem('phase.theme','light')") } } }
-                    Rectangle { width: 28; height: 28; radius: 5; color: !Theme.light ? Theme.selected : "transparent"; Icon { anchors.centerIn: parent; name: "moon"; size: 15; color: Theme.text }
-                        MouseArea { anchors.fill: parent; onClicked: { Theme.light = false; root.engine.run("localStorage.setItem('phase.theme','dark')") } } }
+                    Rectangle { width: 28; height: 28; radius: 5; color: Theme.light ? Theme.selected : sunm.containsMouse ? Theme.hover : "transparent"; Icon { anchors.centerIn: parent; name: "sun"; size: 15; color: Theme.text }
+                        MouseArea { id: sunm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Theme.light = true; root.engine.run("localStorage.setItem('phase.theme','light')") } } }
+                    Rectangle { width: 28; height: 28; radius: 5; color: !Theme.light ? Theme.selected : moonm.containsMouse ? Theme.hover : "transparent"; Icon { anchors.centerIn: parent; name: "moon"; size: 15; color: Theme.text }
+                        MouseArea { id: moonm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Theme.light = false; root.engine.run("localStorage.setItem('phase.theme','dark')") } } }
                 }
             }
             IconBtn { icon: "settings"; onClicked: root.settingsRequested() }
@@ -231,12 +231,12 @@ Rectangle {
         Row {
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
             Rectangle {
-                width: rr.implicitWidth + 28; height: 30; radius: 6; color: rm.pressed ? Qt.darker(Theme.accent, 1.15) : Theme.accent
+                width: rr.implicitWidth + 28; height: 30; radius: 6; color: rm.pressed ? Qt.darker(Theme.accent, 1.15) : rm.containsMouse ? Qt.lighter(Theme.accent, 1.12) : Theme.accent
                 Row { id: rr; anchors.centerIn: parent; spacing: 7
                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "dice"; size: 15; color: "white" }
                     Text { anchors.verticalCenter: parent.verticalCenter; text: "Random " + root.genreLabel.toLowerCase(); color: "white"; font.pixelSize: 13; font.weight: Font.DemiBold }
                 }
-                MouseArea { id: rm; anchors.fill: parent; onClicked: root.engine.run("phase.actions.randomizeAll()") }
+                MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.run("phase.actions.randomizeAll()") }
             }
             Btn26 { text: "Variation"; onClicked: root.engine.run("phase.actions.variation()") }
             Btn26 { text: "Random knobs"; onClicked: root.engine.run("phase.actions.randomKnobs()") }
@@ -248,9 +248,9 @@ Rectangle {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 10
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: ar.implicitWidth + 28; height: 30; radius: 6; color: root.arrangeShown ? Theme.selected : "transparent"; border.width: 1; border.color: Theme.border
-                Text { id: ar; anchors.centerIn: parent; text: "ARRANGE"; color: Theme.dim; font.pixelSize: 12; font.weight: Font.Bold; font.letterSpacing: 1.5 }
-                MouseArea { anchors.fill: parent; onClicked: root.arrangeToggled() }
+                width: ar.implicitWidth + 28; height: 30; radius: 6; color: root.arrangeShown ? Theme.selected : arm.containsMouse ? Theme.hover : "transparent"; border.width: 1; border.color: Theme.border
+                Text { id: ar; anchors.centerIn: parent; text: "ARRANGE"; color: root.arrangeShown || arm.containsMouse ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: Font.Bold; font.letterSpacing: 1.5 }
+                MouseArea { id: arm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.arrangeToggled() }
             }
             Row {
                 anchors.verticalCenter: parent.verticalCenter; spacing: 6
@@ -262,9 +262,9 @@ Rectangle {
                             required property var modelData
                             required property int index
                             width: ml.implicitWidth + 24; height: 26; radius: 5
-                            color: root.partMode === modelData.m ? Theme.selected : Theme.surface; border.width: 1; border.color: root.partMode === modelData.m ? Theme.border : Theme.line
-                            Text { id: ml; anchors.centerIn: parent; text: modelData.l; color: root.partMode === modelData.m ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: root.partMode === modelData.m ? Font.DemiBold : Font.Normal }
-                            MouseArea { anchors.fill: parent; onClicked: root.partMode = modelData.m }
+                            color: root.partMode === modelData.m ? Theme.selected : mdm.containsMouse ? Theme.hover : Theme.surface; border.width: 1; border.color: root.partMode === modelData.m || mdm.containsMouse ? Theme.border : Theme.line
+                            Text { id: ml; anchors.centerIn: parent; text: modelData.l; color: root.partMode === modelData.m || mdm.containsMouse ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: root.partMode === modelData.m ? Font.DemiBold : Font.Normal }
+                            MouseArea { id: mdm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.partMode = modelData.m }
                         }
                     }
                 }
