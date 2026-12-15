@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtQuick.Controls
 import QtQuick.Dialogs
 import PhaseProto
 
@@ -28,6 +29,7 @@ Window {
         Component.onCompleted: {
             openAudio()
             if (logicPath !== "" && (window.arg("--fresh") !== "" || Qt.application.arguments.indexOf("--fresh") >= 0 || !restoreAutosave())) run("phase.actions.randomizeAll('acid')")
+            if (window.arg("--run=") !== "") run(window.arg("--run="))   // e.g. --run=phase.song.autoArrangeSong()
         }
         logicPath: window.arg("--logic=")
         patchPath: window.arg("--logic=") === "" ? window.patchArg() : ""
@@ -65,19 +67,6 @@ Window {
     }
 
     ContextMenu { id: menu }
-
-    Rectangle { // the module in the hand while dragging from the list
-        id: ghost
-        property var item: null
-        property real gx: 0
-        property real gy: 0
-        visible: item !== null
-        x: gx + 10; y: gy + 6; z: 90
-        width: label.width + 28; height: 28; radius: 6
-        color: "#2e3136"; border.width: 1; border.color: item ? item.color : "#fff"
-        opacity: 0.9
-        Text { id: label; anchors.centerIn: parent; text: ghost.item ? ghost.item.label : ""; color: "#f0f0f0"; font.pixelSize: 12 }
-    }
 
     // Parts: one button per kind of sound. The mode decides what a click does: replace the part, add another, or keep only it.
     property string partMode: "replace"
@@ -123,47 +112,86 @@ Window {
         }
     }
 
+    Shortcut { sequence: "Ctrl+1"; onActivated: window.showPanel("racks", false) }
+    Shortcut { sequence: "Ctrl+2"; onActivated: window.showPanel("mixer", false) }
+    Shortcut { sequence: "Ctrl+3"; onActivated: window.showPanel("arrange", false) }
+    Shortcut { sequence: "Ctrl+Shift+1"; onActivated: window.showPanel("racks", true) }
+    Shortcut { sequence: "Ctrl+Shift+2"; onActivated: window.showPanel("mixer", true) }
+    Shortcut { sequence: "Ctrl+Shift+3"; onActivated: window.showPanel("arrange", true) }
+    Shortcut { sequence: "Tab"; onActivated: window.cyclePanels() }
+    Shortcut { sequence: "Ctrl+\\"; onActivated: window.sidebarOpen = !window.sidebarOpen }
     Shortcut { sequence: "Space"; onActivated: engine.playing ? engine.stop() : engine.play() }
     Shortcut { sequence: "Ctrl+Z"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.undo()") }
     Shortcut { sequence: "Ctrl+Y"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.redo()") }
     Shortcut { sequence: "R"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.randomizeAll()") }
     Shortcut { sequence: "N"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.variation()") }
 
-    Sidebar {
-        id: sidebar
-        visible: engine.hasLogic
-        x: 0; y: 124; width: 190; height: parent.height - 124
-        generators: engine.hasLogic ? engine.eval("phase.generators") : []
-        effects: engine.hasLogic ? engine.eval("phase.effects") : []
-        masterView: engine.rackView === "master"
-        onAdd: (type) => { const c = rack.centre(); engine.act("addModule", [type, c.x - 100, c.y - 60]) }
-        onDragging: (item, sx, sy) => { ghost.item = item; ghost.gx = sx; ghost.gy = sy }
-        onDropped: (type, w, sx, sy) => {
-            const at = rack.worldFromScene(sx, sy)
-            if (at) engine.act("addModule", [type, at.x - w / 2, at.y - 14])
-        }
-    }
+    // ---- panels: the rail picks Racks / Mixer / Arrange; several can be stacked with Ctrl+click or Ctrl+Shift+1..3 ----
+    property var shown: arg("--panels=") !== "" ? arg("--panels=").split(",") : ["racks"]   // --panels=racks,mixer opens several
+    property bool sidebarOpen: true
+    readonly property var order: ["racks", "mixer", "arrange"]
+    readonly property string firstShown: { for (const id of order) if (shown.indexOf(id) >= 0) return id; return "racks" }
 
-    RackTabs {
-        x: sidebar.width + 12; y: 124 + 8
-        engine: engine
-        visible: engine.hasLogic
-        onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+    function showPanel(id, add) {
+        if (add) { shown = shown.indexOf(id) >= 0 ? (shown.length > 1 ? shown.filter(x => x !== id) : shown) : shown.concat([id]) }
+        else shown = [id]
     }
+    function cyclePanels() {
+        const i = order.indexOf(shown.length ? shown[0] : "racks")
+        shown = [order[(i + 1) % order.length]]
+    }
+    function goToSource(id) { showPanel("racks", false); racksPanel.focusModule(id) }
 
-    Rack {
-        id: rack
-        anchors { fill: parent; topMargin: engine.hasLogic ? 124 : 56; leftMargin: engine.hasLogic ? 190 : 0 }
-        // --zoom=1.3 starts zoomed in on the middle (for screenshots)
-        Component.onCompleted: {
-            for (const a of Qt.application.arguments)
-                if (a.indexOf("--zoom=") === 0) zoomAt(Qt.point(width / 2, height / 2), parseFloat(a.substring(7)))
+    Row {
+        id: body
+        x: 0; y: engine.hasLogic ? 124 : 56
+        width: parent.width; height: parent.height - y
+
+        Rail {
+            height: parent.height
+            visible: engine.hasLogic
+            shown: window.shown; sidebarOpen: window.sidebarOpen
+            onPick: (id, add) => window.showPanel(id, add)
+            onToggleSidebar: window.sidebarOpen = !window.sidebarOpen
         }
-        allLayout: engine.layout
-        allCables: engine.cables
-        rackView: engine.rackView
-        engine: engine
-        onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+
+        SplitView {
+            id: split
+            width: parent.width - (engine.hasLogic ? 48 : 0); height: parent.height
+            orientation: Qt.Vertical
+            handle: Rectangle { implicitHeight: 5; color: SplitHandle.pressed ? "#ff5a1f" : SplitHandle.hovered ? "#4a4e57" : "#2a2d33" }
+
+            RacksPanel {
+                id: racksPanel
+                visible: window.shown.indexOf("racks") >= 0
+                SplitView.fillHeight: window.firstShown === "racks"
+                SplitView.preferredHeight: 360
+                SplitView.minimumHeight: 150
+                engine: engine; sidebarOpen: window.sidebarOpen
+                onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+            }
+            MixerPanel {
+                id: mixerPanel
+                visible: window.shown.indexOf("mixer") >= 0
+                SplitView.fillHeight: window.firstShown === "mixer"
+                SplitView.preferredHeight: 380
+                SplitView.minimumHeight: 260
+                engine: engine
+                onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+                onGoToSource: (id) => window.goToSource(id)
+                onChainRequested: { engine.act("openMasterChain", []); window.showPanel("racks", true) }
+            }
+            ArrangePanel {
+                id: arrangePanel
+                visible: window.shown.indexOf("arrange") >= 0
+                SplitView.fillHeight: window.firstShown === "arrange"
+                SplitView.preferredHeight: 300
+                SplitView.minimumHeight: 160
+                engine: engine
+                onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+                onGoToSource: (id) => window.goToSource(id)
+            }
+        }
     }
 
     Row { // transport and actions

@@ -3,13 +3,72 @@
 import { GENRES } from '../core/genres';
 import { degreeLabel } from '../core/theory';
 import { EFFECT_TYPES, SOURCE_TYPES, SPECS } from '../core/moduleSpecs';
+import { clipEnd, lanesOf, placeClip, splitAt } from '../core/arrangement';
+import { isVariantModule } from '../engine-client/scenes';
+import { songTotalBars, songTracks } from '../core/song';
+import * as songActions from '../state/songActions';
 import { parsePatch, serializePatch } from '../core/patch';
 import { toEnginePatch } from '../engine-client/protocol';
+import { VARIANT_TYPES } from '../engine-client/scenes';
 import * as actions from '../state/actions';
 import { initSettings } from '../state/settings';
 import { store } from '../state/store';
 import { getRackView } from '../ui/rackView';
 import { patchView } from './view';
+
+/** Mixer strips: one per drum/bass/lead/pad part, in rack order, numbered like "Bass 2" when a type repeats. The fader level is not here (it is a knob value). */
+function mixerTracks(p: ReturnType<typeof store.get>['patch']) {
+  const racks = p.racks ?? [];
+  const rackIndex = (m: { rack?: string }) => (m.rack ? 1 + racks.findIndex((r) => r.id === m.rack) : 0);
+  const tracks = songTracks(p).filter((m) => (VARIANT_TYPES as readonly string[]).indexOf(m.type) >= 0).sort((a, b) => rackIndex(a) - rackIndex(b));
+  const off = p.mixer?.off ?? [];
+  const solo = p.mixer?.solo ?? [];
+  const counts: Record<string, number> = {};
+  tracks.forEach((t) => (counts[t.type] = (counts[t.type] ?? 0) + 1));
+  const seen: Record<string, number> = {};
+  return tracks.map((m) => {
+    seen[m.type] = (seen[m.type] ?? 0) + 1;
+    return {
+      id: m.id,
+      type: m.type,
+      label: counts[m.type] > 1 ? `${SPECS[m.type].label} ${seen[m.type]}` : SPECS[m.type].label,
+      color: SPECS[m.type].color,
+      rack: racks.length ? (m.rack ? racks.find((r) => r.id === m.rack)?.name ?? '' : 'Rack 1') : '',
+      off: off.indexOf(m.id) >= 0,
+      solo: solo.indexOf(m.id) >= 0,
+      variants: (m.variants ?? []).map((v) => ({ id: v.id, name: v.name })),
+    };
+  });
+}
+
+/** Arrange: the tracks (numbered like the mixer's), their clips, the sections, the loop region and the on/off of arrangement playback. */
+function arrangeView(p: ReturnType<typeof store.get>['patch']) {
+  const tracks = songTracks(p);
+  const counts: Record<string, number> = {};
+  tracks.forEach((t) => (counts[t.type] = (counts[t.type] ?? 0) + 1));
+  const seen: Record<string, number> = {};
+  const ids = tracks.map((t) => t.id);
+  return {
+    enabled: p.song.enabled,
+    total: songTotalBars(p.song),
+    bpm: p.bpm,
+    loop: p.song.loop ?? null,
+    parts: p.song.parts.map((x) => ({ id: x.id, name: x.name, bars: x.bars })),
+    lanes: lanesOf(p.song, ids),
+    tracks: tracks.map((t) => {
+      seen[t.type] = (seen[t.type] ?? 0) + 1;
+      return {
+        id: t.id,
+        label: counts[t.type] > 1 ? `${SPECS[t.type].label} ${seen[t.type]}` : SPECS[t.type].label,
+        color: SPECS[t.type].color,
+        canVary: isVariantModule(t),
+        solo: (p.mixer?.solo ?? []).indexOf(t.id) >= 0,
+        off: (p.mixer?.off ?? []).indexOf(t.id) >= 0,
+        variants: (t.variants ?? []).map((v) => ({ id: v.id, name: v.name })),
+      };
+    }),
+  };
+}
 
 /** JSON of the current patch for the native side: engine fields, layout, values, patterns and the rack tabs. */
 const snapshotJson = () => {
@@ -17,7 +76,7 @@ const snapshotJson = () => {
   const off = p.mixer?.off ?? [];
   const solo = p.mixer?.solo ?? [];
   const racks = [{ id: 'main', name: 'Rack 1' }, ...(p.racks ?? [])].map((r) => ({ ...r, off: off.indexOf(`rack:${r.id}`) >= 0, solo: solo.indexOf(`rack:${r.id}`) >= 0 }));
-  return JSON.stringify({ ...patchView(p), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
+  return JSON.stringify({ ...patchView(p), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
 };
 
 /** The patch as the .json file / autosave text, and loading such text again (one undo step). */
@@ -32,6 +91,8 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
 (globalThis as unknown as { phase: unknown }).phase = {
   store,
   actions,
+  song: songActions,
+  arrangement: { placeClip, splitAt, clipEnd },
   toEnginePatch,
   snapshotJson,
   serialize,

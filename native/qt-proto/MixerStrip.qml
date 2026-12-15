@@ -1,0 +1,144 @@
+import QtQuick
+
+// One Mixer channel: title and remove button, the part chip with its dB box, variations, the fader with a meter,
+// and the on/off number and solo buttons at the bottom.
+Rectangle {
+    id: root
+    property var engine
+    property var track           // {id, type, label, color, rack, off, solo, variants: [{id, name}]}
+    property int number: 1
+    signal menuRequested(var items, real sx, real sy)
+    signal goToSource(string id)
+
+    width: 230
+    color: hover.hovered || track.solo ? "#202226" : "transparent"
+    radius: 8
+    opacity: track.off ? 0.55 : 1
+
+    HoverHandler { id: hover }
+
+    // the fader level is a knob value of the part
+    property real level: 0.8
+    Component.onCompleted: { const v = engine.valuesOf(track.id).level; level = v !== undefined ? Number(v) : 0.8 }
+    Connections {
+        target: root.engine
+        function onParamChanged(id, key, value) { if (id === root.track.id && key === "level") root.level = Number(value) }
+        function onActivity(id, v) { if (id === root.track.id) root.kick = Math.max(root.kick, Math.min(1, 0.3 + Math.abs(v) * 0.35)) }
+    }
+    // the meter: notes kick it up, it falls back each frame; it follows the fader
+    property real kick: 0
+    property real shown: 0
+    FrameAnimation { running: root.visible; onTriggered: { root.kick *= 0.9; root.shown = Math.min(1, root.kick * root.level / 0.8) } }
+
+    function dbText(g) { return g <= 0.001 ? "-inf" : (20 * Math.log(g) / Math.LN10).toFixed(1) }
+
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: (p) => {
+            const g = root.mapToItem(null, p.position.x, p.position.y), id = root.track.id
+            root.menuRequested([
+                { heading: root.track.label },
+                { label: "Go to source", run: () => root.goToSource(id) },
+                { label: "Add variation", run: () => root.engine.act("addVariant", [id]) },
+                { sep: true },
+                { label: "Solo", checked: root.track.solo, run: () => root.engine.act("toggleTrackSolo", [id]) },
+                { label: "Off", checked: root.track.off, run: () => root.engine.act("toggleTrackOff", [id]) },
+                { sep: true },
+                { label: "Remove from the rack", danger: true, run: () => root.engine.act("removeModule", [id]) }
+            ], g.x, g.y)
+        }
+    }
+
+    Column {
+        anchors { fill: parent; margins: 12 }
+        spacing: 8
+
+        Item { // head
+            width: parent.width; height: 36
+            Column {
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                Text { text: root.track.label; color: "#f0f0f0"; font.pixelSize: 16; font.weight: Font.DemiBold; elide: Text.ElideRight; width: root.width - 70
+                    MouseArea { anchors.fill: parent; onDoubleClicked: root.goToSource(root.track.id) } }
+                Text { visible: root.track.rack !== ""; text: root.track.rack; color: "#6a6e76"; font.pixelSize: 10; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.5 }
+            }
+            Rectangle {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                width: 24; height: 24; radius: 12; color: xm.containsMouse ? "#33363d" : "transparent"
+                Text { anchors.centerIn: parent; text: "×"; color: "#9aa0a8"; font.pixelSize: 16 }
+                MouseArea { id: xm; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.act("removeModule", [root.track.id]) }
+            }
+        }
+
+        Row {
+            width: parent.width; height: parent.height - 36 - 42 - 16
+            spacing: 10
+
+            Column { // left: chip, variations
+                width: parent.width - 78; spacing: 6
+                Rectangle {
+                    width: parent.width; height: 34; radius: 8
+                    color: "#2a2d33"
+                    border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.06)
+                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: root.track.label; color: "#f0f0f0"; font.pixelSize: 13; elide: Text.ElideRight; width: parent.width - 34 }
+                    Rectangle { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } width: 10; height: 10; radius: 5; color: root.track.off ? "#6a6e76" : "#ff4d4d" }
+                    MouseArea { anchors.fill: parent; onClicked: root.goToSource(root.track.id) }
+                    Rectangle { // part colour
+                        x: 0; y: 6; width: 3; height: parent.height - 12; radius: 1.5; color: root.track.color
+                    }
+                }
+                Repeater {
+                    model: root.track.variants
+                    Rectangle {
+                        required property var modelData
+                        width: parent.width; height: 30; radius: 6; color: "#25282d"
+                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: "⇄ " + modelData.name; color: "#c8ccd2"; font.pixelSize: 11 }
+                        Canvas { // the fade shape
+                            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } width: 30; height: 10
+                            onPaint: { const g = getContext("2d"); g.clearRect(0, 0, width, height); g.strokeStyle = "#6a6e76"; g.lineWidth = 1.4; g.beginPath(); g.moveTo(1, 9); g.lineTo(7, 2); g.lineTo(23, 2); g.lineTo(29, 9); g.stroke() }
+                        }
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: (p) => { const g = parent.mapToItem(null, p.position.x, p.position.y); root.menuRequested([{ heading: modelData.name }, { label: "Delete variation", danger: true, run: () => root.engine.act("removeVariant", [root.track.id, modelData.id]) }], g.x, g.y) }
+                        }
+                    }
+                }
+                Rectangle { // + Variation
+                    width: parent.width; height: 30; radius: 6; color: "transparent"
+                    border.width: 1; border.color: "#3a3d44"
+                    Text { anchors.centerIn: parent; text: "+ Variation"; color: "#9aa0a8"; font.pixelSize: 11 }
+                    MouseArea { anchors.fill: parent; onClicked: root.engine.act("addVariant", [root.track.id]) }
+                }
+            }
+
+            Column { // right: dB box and the fader
+                width: 68; height: parent.height; spacing: 6
+                Rectangle {
+                    width: parent.width; height: 26; radius: 5; color: "#2a2d33"
+                    Text { anchors.centerIn: parent; text: root.dbText(root.level); color: "#e8e8e8"; font.pixelSize: 12 }
+                }
+                Fader {
+                    width: parent.width; height: parent.height - 32
+                    value: root.level; meterLevel: root.shown
+                    onMoved: (g) => root.engine.setParam(root.track.id, "level", g)
+                }
+            }
+        }
+
+        Row { // foot: the number switches the part on and off, S solos
+            width: parent.width; height: 34; spacing: 8
+            Rectangle {
+                width: parent.width - 42; height: 34; radius: 8
+                color: root.track.off ? "#2a2d33" : "#ff5a1f"
+                objectName: "mx-on"
+                Text { anchors.centerIn: parent; text: root.number; color: "white"; font.pixelSize: 15; font.weight: Font.DemiBold }
+                MouseArea { anchors.fill: parent; onClicked: root.engine.act("toggleTrackOff", [root.track.id]) }
+            }
+            Rectangle {
+                width: 34; height: 34; radius: 8
+                color: root.track.solo ? "#ff5a1f" : "#2a2d33"
+                Text { anchors.centerIn: parent; text: "S"; color: root.track.solo ? "white" : "#c8ccd2"; font.pixelSize: 13; font.weight: Font.Bold }
+                MouseArea { anchors.fill: parent; onClicked: (m) => root.engine.act("toggleTrackSolo", [root.track.id, (m.modifiers & Qt.ControlModifier) !== 0]) }
+            }
+        }
+    }
+}

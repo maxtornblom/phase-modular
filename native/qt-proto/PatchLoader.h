@@ -14,6 +14,9 @@ struct LoadedPatch
     QVariantList layout; // [{id, type, label, color, x, y, w, h, ports}] for drawing
     QVariantList racks;   // [{id, name, off, solo}] rack tabs
     QVariantMap harmony;  // {labels: ["i", "iv", ...], barsPerChord, locked}
+    QVariantMap arrange;  // the Arrange view: tracks, lanes, sections, loop
+    QVariantMap mixer;    // {tracks: [...]} the Mixer strips
+    QVariantMap master;   // {volume, lowcut, highcut, drive, glue}
     QString rackView;     // 'main', 'master' or a rack id
     bool hasChain = false;
     QVariantMap patterns; // module id -> pattern ({kind, length, lanes | steps})

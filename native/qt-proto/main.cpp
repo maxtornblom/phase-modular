@@ -5,6 +5,8 @@
 //                     print per-second fps / slow frames and the process CPU use, then exit. Combine with --play.
 //   --logic=bundle.js start from the TypeScript logic bundle (randomise "acid") instead of a patch file
 //   --drag-test       after 1 s simulate a mouse drag on the first knob and wheel/drag on the rack; print what changed, exit
+//   --arrange-test    with --panels=arrange and an auto-arranged song: drag/delete clips and set a loop with simulated mouse events
+//   --mixer-test      with --panels=mixer: drag the first fader, switch the first strip off and solo it, check the logic saw it
 //   --check   headless (add --audio to play through the sound card): load the patch, play 3 s through the engine, print step/events/level, exit 0 if it ran.
 #include "EngineController.h"
 
@@ -139,6 +141,91 @@ int main(int argc, char* argv[])
     if (args.contains("--play"))
         QTimer::singleShot(300, &app, [&engine] {
             if (auto* c = engine.rootObjects().value(0)->findChild<EngineController*>()) c->play();
+        });
+    if (args.contains("--mixer-test"))
+        QTimer::singleShot(1500, &app, [&engine, &app] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            auto* fader = w ? findItem(w->contentItem(), "fader") : nullptr;
+            auto* on = w ? findItem(w->contentItem(), "mx-on") : nullptr;
+            if (!ctrl || !fader || !on) { QTextStream(stderr) << "no mixer\n"; app.exit(1); return; }
+            const QVariantMap t0 = ctrl->mixer()["tracks"].toList().value(0).toMap();
+            const QString id = t0["id"].toString();
+            auto level = [&] { return ctrl->valuesOf(id)["level"].toDouble(); };
+            const double l0 = level();
+            const QPoint thumb = fader->mapToScene(QPointF(fader->width() - 14, (1 - fader->property("pos").toDouble()) * (fader->height() - 14) + 7)).toPoint();
+            QTest::mousePress(w, Qt::LeftButton, {}, thumb);
+            for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, thumb + QPoint(0, i * 8));
+            QTest::mouseRelease(w, Qt::LeftButton, {}, thumb + QPoint(0, 64));
+            QTest::qWait(150);
+            QTextStream(stdout) << "fader dragged down 64 px: level " << l0 << " -> " << level() << "\n";
+            QTest::mouseDClick(w, Qt::LeftButton, {}, fader->mapToScene(QPointF(fader->width() / 2, fader->height() / 2)).toPoint());
+            QTest::qWait(150);
+            QTextStream(stdout) << "double-click resets to 0 dB: level " << level() << "\n";
+            QTest::mouseClick(w, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
+            QTest::qWait(150);
+            const bool off = ctrl->mixer()["tracks"].toList().value(0).toMap()["off"].toBool();
+            QTextStream(stdout) << "number button switches the strip off: off = " << off << "\n";
+            QTest::mouseClick(w, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
+            QTest::qWait(100);
+            app.exit(0);
+        });
+    if (args.contains("--arrange-test"))
+        QTimer::singleShot(1500, &app, [&engine, &app] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* panel = w ? findItem(w->contentItem(), "arrange") : nullptr;
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            if (!panel || !ctrl) { QTextStream(stderr) << "no arrange panel\n"; app.exit(1); return; }
+            const double px = panel->property("px").toDouble(), labelW = panel->property("labelW").toDouble();
+            const double top = 44 + 18 + 20 + 2, laneH = 34, gap = 2;
+            auto laneY = [&](int i) { return top + i * (laneH + gap) + laneH / 2; };
+            auto at = [&](double bar, double y) { return panel->mapToScene(QPointF(labelW + bar * px, y)).toPoint(); };
+            auto lanes = [&]() { return ctrl->arrange()["lanes"].toMap(); };
+            auto firstTrack = [&]() { return ctrl->arrange()["tracks"].toList().value(0).toMap()["id"].toString(); };
+            auto clipsOf = [&](const QString& t) { return lanes()[t].toList(); };
+            const QString t0 = firstTrack();
+            const QVariantMap c0 = clipsOf(t0).value(0).toMap();
+            const int s0 = c0["start"].toInt(), l0 = c0["len"].toInt();
+            QTextStream(stdout) << "first clip of " << t0.left(6) << ": bar " << s0 << " len " << l0 << ", clips in lane " << clipsOf(t0).size() << "\n";
+            // move it three bars to the right (the lane's next clip is far away in an auto arrangement)
+            const double grabBar = s0 + std::min(l0 - 1, 2) + 0.5;
+            QTest::mousePress(w, Qt::LeftButton, {}, at(grabBar, laneY(0)));
+            for (int i = 1; i <= 6; ++i) QTest::mouseMove(w, at(grabBar + i * 0.5, laneY(0)));
+            QTest::mouseRelease(w, Qt::LeftButton, {}, at(grabBar + 3, laneY(0)));
+            QTest::qWait(150);
+            QTextStream(stdout) << "after dragging 3 bars right: first clip starts at bar " << clipsOf(t0).value(0).toMap()["start"].toInt() << " (was " << s0 << ")\n";
+            ctrl->run("phase.actions.undo()");
+            QTest::qWait(100);
+            QTextStream(stdout) << "after undo: " << clipsOf(t0).value(0).toMap()["start"].toInt() << "\n";
+            // select the clip and delete it with the Delete key
+            const int n0 = clipsOf(t0).size();
+            QTest::mouseClick(w, Qt::LeftButton, {}, at(s0 + 0.5 + std::min(l0 - 1, 1), laneY(0)));
+            QTest::keyClick(w, Qt::Key_Delete);
+            QTest::qWait(150);
+            QTextStream(stdout) << "Delete key: clips in the lane " << n0 << " -> " << clipsOf(t0).size() << "\n";
+            ctrl->run("phase.actions.undo()");
+            QTest::qWait(100);
+            // drag on the ruler to loop bars 2..5
+            const double ry = 44 + 9;
+            QTest::mousePress(w, Qt::LeftButton, {}, at(2.5, ry));
+            for (int i = 1; i <= 6; ++i) QTest::mouseMove(w, at(2.5 + i * 0.5, ry));
+            QTest::mouseRelease(w, Qt::LeftButton, {}, at(5.5, ry));
+            QTest::qWait(150);
+            const QVariantMap loop = ctrl->arrange()["loop"].toMap();
+            QTextStream(stdout) << "ruler drag 2..5: loop start " << loop["start"].toInt() << " len " << loop["len"].toInt() << "\n";
+            // draw tool: B, then drag on an empty stretch of lane 0
+            QTest::keyClick(w, Qt::Key_B);
+            const int n1 = clipsOf(t0).size();
+            double gapBar = 0;
+            const QVariantList cl = clipsOf(t0);
+            int end = 0; for (const QVariant& cv : cl) end = std::max(end, cv.toMap()["start"].toInt() + cv.toMap()["len"].toInt());
+            gapBar = end + 2;
+            QTest::mousePress(w, Qt::LeftButton, {}, at(gapBar + 0.5, laneY(0)));
+            for (int i = 1; i <= 4; ++i) QTest::mouseMove(w, at(gapBar + 0.5 + i * 0.5, laneY(0)));
+            QTest::mouseRelease(w, Qt::LeftButton, {}, at(gapBar + 2.5, laneY(0)));
+            QTest::qWait(150);
+            QTextStream(stdout) << "draw tool at the end of lane 0: clips " << n1 << " -> " << clipsOf(t0).size() << "\n";
+            app.exit(0);
         });
     if (args.contains("--drag-test"))
         QTimer::singleShot(1000, &app, [&engine, &app] {

@@ -90,8 +90,18 @@ Total: about 7-9 weeks full time for one person; less with the logic kept in Typ
   genre chips and shortcuts (Space, Ctrl+Z, Ctrl+Y, R, N), all calling the real actions. Decisions taken (defaults,
   change if you disagree): logic stays TypeScript in the JS engine; web UI stays as a fallback; Linux first; plugin
   later. Qt's JS engine needs ES2016 output and a defined `globalThis` (both handled).
-- **Left in phase 1:** settings/theme persistence shim (localStorage replacement), file open/save.
-- **Next (big): phase 2, the rack widgets** (knobs, selects, drum grid, step editing, cable dragging, module menus).
+- **Phase 1 finished:** localStorage shim backed by QSettings, autosave + restore on launch, New/Open/Save.
+- **Phase 2 done:** knobs, selects (popup list), toggles, drum grid, step strips, LFO/compressor meters, chord strip,
+  module and cable dragging (lift, reconnect, click or right-click a cable), selection, module menu, Delete/Ctrl+D,
+  module list (click or drag onto the rack), rack tabs with on/off/solo, master chain, Parts row with mode, Random knobs, Clear.
+- **Phase 3 done:** panel shell (icon rail, Ctrl+1/2/3, Shift adds, Tab cycles, draggable dividers), Mixer (strips with
+  dB fader + meter, variations, on/off, solo, add part, Master with held peak, Chain), Arrange (sections, lanes, clips:
+  select/move/Alt-copy/trim/draw/cut/delete/duplicate/copy-paste/arrows, variations and glides, loop region on the ruler,
+  playhead, auto-arrange, zoom).
+- **Tests:** `--drag-test`, `--mixer-test`, `--arrange-test` (simulated mouse/keys, headless), `--check`, `--fps`, `--shot`.
+- **Left (phase 4/5):** top bar controls (BPM, swing, groove, key, scale, chords, genre manager), welcome screen, export
+  dialog + MIDI, settings dialog (audio device, themes incl. light mode), hover help, undo-aware dialogs, selftest port,
+  packaging, retiring the web UI.
 
 ## Run the prototype
 
