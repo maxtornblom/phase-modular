@@ -1,6 +1,9 @@
 // Entry point of the logic bundle that runs inside the Qt app's JavaScript engine (no DOM, no React): the patch
 // store with undo/redo, every action, and the conversion to the engine's JSON. Bundled by scripts/bundle-logic.mjs.
 import { GENRES } from '../core/genres';
+import { estimateHeight } from '../core/patch';
+import { listPresets, loadPreset } from '../state/library';
+import type { Patch } from '../core/types';
 import { patchToMidi } from '../core/midi';
 import { NOTE_NAMES, SCALES, degreeLabel } from '../core/theory';
 import { EFFECT_TYPES, SOURCE_TYPES, SPECS } from '../core/moduleSpecs';
@@ -101,6 +104,52 @@ const loadJson = (text: string) => actions.loadPatch(parsePatch(text));
 // settings come from localStorage, which the Qt app provides (see EngineController::installStorage)
 initSettings({ ephemeral: false });
 
+/** Welcome screen: recent racks (the saved presets) and one demo per genre, each with a tiny box drawing of the rack. */
+type Card = { name: string; sub: string; thumb: { w: number; h: number; boxes: { x: number; y: number; w: number; h: number; color: string }[] }; patch: Patch };
+let welcomeCards: Record<string, Card[]> = { recent: [], demos: [] };
+const card = (name: string, patch: Patch): Card => {
+  const ms = patch.modules;
+  const box = (m: Patch['modules'][number]) => ({ x: m.x, y: m.y, w: SPECS[m.type].width, h: estimateHeight(m.type), color: SPECS[m.type].color });
+  const boxes = ms.map(box);
+  const x0 = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0;
+  const y0 = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0;
+  const w = boxes.length ? Math.max(...boxes.map((b) => b.x + b.w)) - x0 : 1;
+  const h = boxes.length ? Math.max(...boxes.map((b) => b.y + b.h)) - y0 : 1;
+  const label = GENRES.find((g) => g.id === patch.genre)?.label ?? patch.genre;
+  return { name, sub: patch.bpm + ' BPM · ' + ms.length + ' modules · ' + label, thumb: { w, h, boxes: boxes.map((b) => ({ ...b, x: b.x - x0, y: b.y - y0 })) }, patch };
+};
+const welcomeList = () => {
+  const recent: Card[] = [];
+  for (const e of listPresets()) {
+    try {
+      recent.push(card(e.name, loadPreset(e)));
+    } catch {
+      /* unreadable preset */
+    }
+  }
+  welcomeCards = { recent, demos: GENRES.map((g) => card(g.label, actions.factoryPatch(g.id))) };
+  const strip = (c: Card) => ({ name: c.name, sub: c.sub, thumb: c.thumb });
+  return { recent: recent.map(strip), demos: welcomeCards.demos.map(strip) };
+};
+const welcomeLoad = (tab: string, index: number) => {
+  const c = welcomeCards[tab]?.[index];
+  if (c) actions.loadPatch(c.patch);
+};
+const welcomeAtStartup = () => {
+  try {
+    return localStorage.getItem('phase.welcome') !== 'off';
+  } catch {
+    return true;
+  }
+};
+const setWelcomeAtStartup = (on: boolean) => {
+  try {
+    localStorage.setItem('phase.welcome', on ? 'on' : 'off');
+  } catch {
+    /* ignore */
+  }
+};
+
 const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPECS[t as keyof typeof SPECS].label, color: SPECS[t as keyof typeof SPECS].color, width: SPECS[t as keyof typeof SPECS].width }));
 
 (globalThis as unknown as { phase: unknown }).phase = {
@@ -110,6 +159,7 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   arrangement: { placeClip, splitAt, clipEnd },
   toEnginePatch,
   snapshotJson,
+  welcome: { list: welcomeList, load: welcomeLoad, atStartup: welcomeAtStartup, setAtStartup: setWelcomeAtStartup },
   settings: { get: getSettings, set: setSettings, reset: resetSettings },
   exportInfo,
   midiBytes,
