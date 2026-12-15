@@ -613,6 +613,7 @@ input:focus-visible {
   left: 0;
   top: 0;
   transform-origin: 0 0;
+  will-change: transform; /* its own layer: pan/zoom and module updates don't repaint the rest */
 }
 .empty-hint {
   position: absolute;
@@ -692,9 +693,10 @@ input:focus-visible {
 .module {
   position: absolute;
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   border-radius: 6px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 14px rgba(0, 0, 0, 0.1);
+  /* No blurred box-shadow here: the web view repaints a module's whole shadow area on every playing-LED / step update
+     (measured: ~21 fps with it, ~50 without), so the edge is a plain border. */
   transition: border-color 0.15s;
 }
 .module .body {
@@ -726,7 +728,7 @@ input:focus-visible {
 }
 .module.selected {
   border-color: var(--line-2);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent), 0 6px 18px rgba(0, 0, 0, 0.18);
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .module.locked {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
