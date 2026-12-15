@@ -1,5 +1,4 @@
 // App settings store, persisted to localStorage (sync writes survive beforeunload; library.ts uses it too).
-import { useSyncExternalStore } from 'react';
 import { DEFAULT_SETTINGS, normalizeSettings, type AppSettings } from '../core/settings';
 
 export const SETTINGS_KEY = 'phase.settings.v1';
@@ -53,8 +52,4 @@ export function resetSettings() {
 export function subscribeSettings(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
-}
-
-export function useSettings<T>(sel: (s: AppSettings) => T): T {
-  return useSyncExternalStore(subscribeSettings, () => sel(current));
 }

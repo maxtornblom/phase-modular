@@ -3,8 +3,8 @@
 # Usage: scripts/qt-tests.sh   (build first: see NATIVE_UI_PLAN.md)
 set -u
 cd "$(dirname "$0")/.."
-BIN=native/build/qt-proto/phase_qt_proto
-LOGIC=--logic=native/qt-proto/data/logic.js
+BIN=native/build/app/phase
+LOGIC=--logic=native/app/data/logic.js
 export QT_QPA_PLATFORM=offscreen
 fail=0
 run() { # name, expected text in the output, args...

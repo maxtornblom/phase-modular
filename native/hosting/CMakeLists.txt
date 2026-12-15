@@ -5,10 +5,10 @@ target_link_libraries(phase_hosting PUBLIC juce::juce_audio_processors juce::juc
 target_compile_definitions(phase_hosting PUBLIC JUCE_PLUGINHOST_VST3=1)
 
 # Headless hosting test: scans/loads the PhaseTestSynth VST3 and renders offline.
-# Run: ctest --test-dir <build>/app/hosting  (the top-level dir has no enable_testing()).
+# Run: ctest --test-dir <build>
 if(PHASE_BUILD_TESTS AND PHASE_BUILD_PLUGINS)
     enable_testing()
-    juce_add_console_app(phase_hosting_test PRODUCT_NAME "phase_hosting_test" NEEDS_WEB_BROWSER TRUE NEEDS_WEBVIEW2 TRUE NEEDS_CURL FALSE)
+    juce_add_console_app(phase_hosting_test PRODUCT_NAME "phase_hosting_test" NEEDS_CURL FALSE)
     target_sources(phase_hosting_test PRIVATE tests/HostingTest.cpp)
     # The plugin target is defined later (plugins/testsynth); the generator expression resolves at generate time.
     target_compile_definitions(phase_hosting_test PRIVATE

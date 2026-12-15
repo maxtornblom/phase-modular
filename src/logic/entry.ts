@@ -21,7 +21,7 @@ import { addNote, moveNote, removeNote, setNoteText } from '../state/notes';
 import { addSnippet, listSnippets, removeSnippet, saveRack, savePart } from '../state/snippets';
 import { getSettings, initSettings, resetSettings, setSettings } from '../state/settings';
 import { store } from '../state/store';
-import { getRackView } from '../ui/rackView';
+import { getRackView } from '../state/rackView';
 import { patchView } from './view';
 
 /** Mixer strips: one per drum/bass/lead/pad part, in rack order, numbered like "Bass 2" when a type repeats. The fader level is not here (it is a knob value). */

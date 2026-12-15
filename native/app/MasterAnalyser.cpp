@@ -61,7 +61,7 @@ void MasterAnalyser::fft (std::vector<std::complex<double>>& a) const
     }
 }
 
-void MasterAnalyser::analyse (const float* td, double sampleRate, codec::MasterTelemetry& out)
+void MasterAnalyser::analyse (const float* td, double sampleRate, MasterTelemetry& out)
 {
     const int n = kFftSize;
     double sum = 0, peak = 0;

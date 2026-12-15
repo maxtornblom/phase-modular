@@ -1,5 +1,7 @@
 # PHASE native UI plan (Qt 6 / QML)
 
+> **Status: done.** The Qt UI replaced the React web UI, which was removed (see the commit history before "Remove the web UI" for the old code). The app now lives in `native/app`. The notes below are the plan and the progress log as it was written.
+
 Goal: replace the web UI (React in a WebKitGTK web view) with a native Qt Quick UI that draws on the GPU, looks the
 same "kinda", and stays smooth while playing. Free and open source (AGPLv3, see LICENSE), so Qt's LGPL/GPL is fine.
 
@@ -81,7 +83,7 @@ Total: about 7-9 weeks full time for one person; less with the logic kept in Typ
 
 ## Progress
 
-- **Phase 0 done (go).** `native/qt-proto/`: Qt window + real engine + JUCE audio device (no underruns), modules,
+- **Phase 0 done (go).** `native/app/`: Qt window + real engine + JUCE audio device (no underruns), modules,
   cables (GPU curves), activity lights, zoom/pan. Measured on the real display while playing: 95-100 fps, 0 slow
   frames, with 10 modules (23% of one core) and with 32 modules + ~560 knob-like items (82% of one core, redraw forced
   every frame). The web view managed about 50 fps (21 before the shadow fix).
@@ -111,13 +113,13 @@ Total: about 7-9 weeks full time for one person; less with the logic kept in Typ
 ## Run the prototype
 
 ```
-node scripts/bundle-logic.mjs native/qt-proto/data/logic.js
-cmake -S native/qt-proto -B native/build/qt-proto -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build native/build/qt-proto
-native/build/qt-proto/phase_qt_proto --logic=native/qt-proto/data/logic.js     # real logic, random racks
-native/build/qt-proto/phase_qt_proto native/qt-proto/data/big.json --knobs --play --fps=6   # speed test
+node scripts/bundle-logic.mjs native/app/data/logic.js
+cmake -S native/app -B native/build/app -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build native/build/app
+native/build/app/phase --logic=native/app/data/logic.js     # real logic, random racks
+native/build/app/phase native/app/data/big.json --knobs --play --fps=6   # speed test
 ```
 
 ## Next step
 
-Phase 0 prototype in `native/qt-proto/` (own CMake target, does not touch the working app). Qt 6.12 (base, declarative,
+Phase 0 prototype in `native/app/` (own CMake target, does not touch the working app). Qt 6.12 (base, declarative,
 svg, shadertools) is already installed on this machine.

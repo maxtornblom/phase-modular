@@ -1,4 +1,4 @@
-// Phase 0 prototype of the native Qt UI. Usage: phase_qt_proto [patch.json] [--check]
+// The PHASE app: Qt Quick UI over the native engine. Usage: phase [patch.json] [--check]
 //   --shot=file.png   render the window after 1.5 s, save it and exit (works with QT_QPA_PLATFORM=offscreen)
 //   --play            start playing as soon as the window is up (with --shot: the picture shows the rack playing)
 //   --fps=N           measure the frame rate for N seconds (forces a redraw every frame, like the web test's rAF loop),
@@ -189,7 +189,7 @@ int main(int argc, char* argv[])
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-    engine.loadFromModule("PhaseProto", "Main");
+    engine.loadFromModule("Phase", "Main");
     if (args.contains("--play"))
         QTimer::singleShot(300, &app, [&engine] {
             if (auto* c = engine.rootObjects().value(0)->findChild<EngineController*>()) c->play();

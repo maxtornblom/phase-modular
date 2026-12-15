@@ -3,7 +3,7 @@ import * as actions from '../src/state/actions';
 import { addNote, moveNote, removeNote, setNoteText } from '../src/state/notes';
 import { addSnippet, listSnippets, removeSnippet, saveRack, savePart } from '../src/state/snippets';
 import { parsePatch, serializePatch } from '../src/core/patch';
-import { setRackView } from '../src/ui/rackView';
+import { setRackView } from '../src/state/rackView';
 import { store } from '../src/state/store';
 
 const mem = new Map<string, string>();

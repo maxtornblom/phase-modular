@@ -4,5 +4,5 @@ release/
 selftest-output/
 *.log
 native/build/
-native/qt-proto/data/logic.js
-native/qt-proto/data/logic.js.inputs.txt
+native/app/data/logic.js
+native/app/data/logic.js.inputs.txt

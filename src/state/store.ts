@@ -1,5 +1,4 @@
 // Minimal external store for the patch, consumed with useSyncExternalStore.
-import { useSyncExternalStore } from 'react';
 import { createEmptyPatch } from '../core/patch';
 import type { Patch } from '../core/types';
 
@@ -96,12 +95,3 @@ class Store {
 }
 
 export const store = new Store();
-
-export function useStore<T>(sel: (s: AppState) => T): T {
-  return useSyncExternalStore(store.subscribe, () => sel(store.get()));
-}
-
-export const useCanUndo = () => useSyncExternalStore(store.subscribe, () => store.canUndo());
-export const useCanRedo = () => useSyncExternalStore(store.subscribe, () => store.canRedo());
-
-export const usePatch = <T,>(sel: (p: Patch) => T): T => useStore((s) => sel(s.patch));

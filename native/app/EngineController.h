@@ -8,7 +8,7 @@
 
 #include <atomic>
 #include <thread>
-#include "../app/MasterAnalyser.h"
+#include "MasterAnalyser.h"
 #include <QElapsedTimer>
 #include <QJSEngine>
 #include <QSettings>
