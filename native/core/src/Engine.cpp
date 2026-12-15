@@ -130,6 +130,10 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::bitcrusher: return NodeKind::bitcrusher;
         case ModuleType::compressor: return NodeKind::compressor;
         case ModuleType::reverb: return NodeKind::reverb;
+        case ModuleType::fold:
+        case ModuleType::eq:
+        case ModuleType::duck:
+        case ModuleType::tremolo: return NodeKind::extra;
         default: return NodeKind::silent;
     }
 }
@@ -185,6 +189,7 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<BitcrusherState> bitcrusher;
         std::shared_ptr<CompressorState> compressor;
         std::shared_ptr<ReverbState> reverb;
+        std::shared_ptr<ExtraFxState> extra;
         std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs; // every convolver the audio thread may still hold
         std::string reverbKey;                                         // IR key of reverbConvs.back()
         double reverbSize = 0, reverbRate = 0;                         // ... and its (clamped) size / sample rate
@@ -419,6 +424,7 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::bitcrusher) lv.bitcrusher = std::make_shared<BitcrusherState>(cm.handle);
                 if (cm.kind == NodeKind::compressor) lv.compressor = std::make_shared<CompressorState>(cm.handle);
                 if (cm.kind == NodeKind::reverb) lv.reverb = std::make_shared<ReverbState>(cm.handle);
+                if (cm.kind == NodeKind::extra) lv.extra = std::make_shared<ExtraFxState>(cm.handle);
             }
             if (cm.kind == NodeKind::clock)
             {
@@ -637,6 +643,43 @@ struct Engine::Impl final : ModuleHost
                 p->curve = lv.curve;
                 cm.distortionParams = std::move(p);
                 cm.distortion = lv.distortion;
+            }
+            else if (cm.kind == NodeKind::extra)
+            {
+                auto p = std::make_unique<ExtraParams>();
+                switch (ms.type)
+                {
+                    case ModuleType::fold:
+                        p->kind = ExtraKind::fold;
+                        p->a = num(ms, "drive", 3);
+                        p->b = num(ms, "mix", 0.7);
+                        break;
+                    case ModuleType::eq:
+                        p->kind = ExtraKind::eq;
+                        p->a = num(ms, "low", 0);
+                        p->b = num(ms, "mid", 0);
+                        p->c = num(ms, "freq", 1000);
+                        p->d = num(ms, "high", 0);
+                        break;
+                    case ModuleType::duck:
+                    {
+                        p->kind = ExtraKind::duck;
+                        p->a = num(ms, "depth", 0.8);
+                        p->b = num(ms, "release", 0.25);
+                        const ParamValue* every = findParam(ms, "every");
+                        const double ev = every ? toNumber(*every) : 1.0;
+                        p->c = std::isfinite(ev) ? ev : 1.0;
+                        p->d = num(ms, "shape", 0.5);
+                        break;
+                    }
+                    default:
+                        p->kind = ExtraKind::tremolo;
+                        p->a = num(ms, "rate", 5);
+                        p->b = num(ms, "depth", 0.5);
+                        break;
+                }
+                cm.extraParams = std::move(p);
+                cm.extra = lv.extra;
             }
             else if (cm.kind == NodeKind::bitcrusher)
             {
@@ -1083,6 +1126,10 @@ struct Engine::Impl final : ModuleHost
                     case NodeKind::compressor:
                         sumInputs(G, m, n);
                         m.compressor->process(m.buf, n, grid, frame);
+                        break;
+                    case NodeKind::extra:
+                        sumInputs(G, m, n);
+                        m.extra->process(*m.extraParams, m.buf, n, grid, frame, G.bpm, tStart.load(std::memory_order_relaxed));
                         break;
                     case NodeKind::reverb:
                         sumInputs(G, m, n);

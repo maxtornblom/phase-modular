@@ -394,6 +394,60 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ],
     description: 'Stereo chorus with LFO-modulated delay lines.',
   },
+  fold: {
+    type: 'fold',
+    label: 'Wavefolder',
+    short: 'FLD',
+    category: 'effect',
+    color: '#8ecae6',
+    width: 150,
+    ports: [audioIn, audioOut],
+    params: [knob('drive', 'DRIVE', 1, 12, 3), mix(0.7)],
+    description: 'Folds the signal back on itself: harmonics that grow with the drive, from warm to metallic.',
+  },
+  eq: {
+    type: 'eq',
+    label: 'EQ',
+    short: 'EQ',
+    category: 'effect',
+    color: '#8ecae6',
+    width: 190,
+    ports: [audioIn, audioOut],
+    params: [
+      knob('low', 'LOW', -12, 12, 0, { unit: 'dB' }),
+      knob('mid', 'MID', -12, 12, 0, { unit: 'dB' }),
+      knob('freq', 'FREQ', 100, 8000, 1000, { curve: 'exp', unit: 'Hz' }),
+      knob('high', 'HIGH', -12, 12, 0, { unit: 'dB' }),
+    ],
+    description: 'Three-band tone control: low shelf, a sweepable mid and a high shelf.',
+  },
+  duck: {
+    type: 'duck',
+    label: 'Duck',
+    short: 'DCK',
+    category: 'effect',
+    color: '#8ecae6',
+    width: 190,
+    ports: [audioIn, audioOut],
+    params: [
+      knob('depth', 'DEPTH', 0, 1, 0.8),
+      knob('release', 'REL', 0.05, 1, 0.25, { curve: 'exp', unit: 's' }),
+      sel('every', 'EVERY', optsL(['0.5', '1/8'], ['1', '1/4'], ['2', '1/2'], ['4', '1 bar']), '1'),
+      knob('shape', 'SHAPE', 0, 1, 0.5),
+    ],
+    description: 'Pumps the level in time with the beat, like a sidechain from the kick. Put it after the bass or pad.',
+  },
+  tremolo: {
+    type: 'tremolo',
+    label: 'Tremolo',
+    short: 'TRM',
+    category: 'effect',
+    color: '#8ecae6',
+    width: 150,
+    ports: [audioIn, audioOut],
+    params: [knob('rate', 'RATE', 0.5, 20, 5, { curve: 'exp', unit: 'Hz' }), knob('depth', 'DEPTH', 0, 1, 0.5)],
+    description: 'Wobbles the level up and down.',
+  },
   flanger: {
     type: 'flanger',
     label: 'Flanger',
@@ -413,7 +467,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
 };
 
 export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo'];
-export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher'];
+export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};

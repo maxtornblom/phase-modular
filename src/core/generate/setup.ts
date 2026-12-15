@@ -119,7 +119,14 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), 
     if (fxOn('compressor')) fx.push(b.get('compressor', COL.fx1));
     b.chain(src.drums, fx, out);
   }
-  if (src.bass) b.chain(src.bass, fxOn('distortion') ? [b.get('distortion', COL.fx1)] : [], out);
+  // a sidechain-style pump on the bass and pad in styles that have it (only rolls dice where the style asks for it, so other styles generate as before)
+  const duckOn = (g.fx.duck ?? 0) > 0 && rng.chance(g.fx.duck ?? 0);
+  if (src.bass) {
+    const fx: ModuleState[] = [];
+    if (fxOn('distortion')) fx.push(b.get('distortion', COL.fx1));
+    if (duckOn) fx.push(b.get('duck', COL.fx1));
+    b.chain(src.bass, fx, out);
+  }
   let filterForLfo: ModuleState | undefined;
   if (src.lead) {
     const fx: ModuleState[] = [];
@@ -135,6 +142,7 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), 
   if (src.pad) {
     const fx: ModuleState[] = [];
     if (fxOn('chorus')) fx.push(b.get('chorus', COL.fx1));
+    if (duckOn) fx.push(b.get('duck', COL.fx2));
     if (reverb) fx.push(reverb);
     b.chain(src.pad, fx, out);
   }

@@ -154,7 +154,7 @@ public:
     Q_INVOKABLE QVariantMap audioInfo();
     Q_INVOKABLE QVariantMap setAudio(const QVariantMap& choice);
 
-    Q_INVOKABLE void play();
+    Q_INVOKABLE void play(bool resume = false);   // resume: carry on from where stop() left off
     Q_INVOKABLE void stop();
 
     bool playing() const { return playing_; }

@@ -35,11 +35,13 @@ Window {
         patchPath: window.arg("--logic=") === "" ? window.patchArg() : ""
     }
 
+    property url currentFile: ""   // the file Ctrl+S saves to
+
     FileDialog {
         id: openDialog
         title: "Open a patch"
         nameFilters: ["PHASE patches (*.json)", "All files (*)"]
-        onAccepted: { const err = engine.openFile(selectedFile); if (err !== "") console.warn(err) }
+        onAccepted: { const err = engine.openFile(selectedFile); if (err !== "") console.warn(err); else window.currentFile = selectedFile }
     }
     FileDialog {
         id: saveDialog
@@ -47,7 +49,7 @@ Window {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
         nameFilters: ["PHASE patches (*.json)"]
-        onAccepted: { const err = engine.saveFile(selectedFile); if (err !== "") console.warn(err) }
+        onAccepted: { const err = engine.saveFile(selectedFile); if (err !== "") console.warn(err); else window.currentFile = selectedFile }
     }
 
     ContextMenu { id: menu }
@@ -91,6 +93,13 @@ Window {
     Shortcut { sequence: "Tab"; onActivated: window.cyclePanels() }
     Shortcut { sequence: "Ctrl+\\"; onActivated: window.sidebarOpen = !window.sidebarOpen }
     Shortcut { sequence: "Space"; onActivated: engine.playing ? engine.stop() : engine.play() }
+    Shortcut { sequence: "Shift+Space"; onActivated: engine.playing ? engine.stop() : engine.play(true) }   // continue from where it stopped
+    Shortcut { sequence: "Ctrl+S"; enabled: engine.hasLogic; onActivated: window.currentFile.toString() !== "" ? engine.saveFile(window.currentFile) : saveDialog.open() }
+    Shortcut { sequence: "Ctrl+Shift+S"; enabled: engine.hasLogic; onActivated: saveDialog.open() }
+    Shortcut { sequence: "Ctrl+O"; enabled: engine.hasLogic; onActivated: openDialog.open() }
+    Shortcut { sequence: "Ctrl+E"; enabled: engine.hasLogic; onActivated: exportDialog.open() }
+    Shortcut { sequence: "K"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.randomKnobs()") }
+    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.redo()") }
     Shortcut { sequence: "Ctrl+Z"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.undo()") }
     Shortcut { sequence: "Ctrl+Y"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.redo()") }
     Shortcut { sequence: "R"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.randomizeAll()") }

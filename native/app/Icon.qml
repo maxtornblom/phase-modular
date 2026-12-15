@@ -13,6 +13,7 @@ Item {
         "stop": "M6 6h12v12H6z",
         "dice": "M5 5h14v14H5z M9 9h.01 M15 15h.01 M15 9h.01 M9 15h.01",
         "lock": "M7 11V8a5 5 0 0110 0v3 M5 11h14v9H5z",
+        "copy": "M9 9h10v10H9z M5 15V5h10",
         "unlock": "M7 11V8a5 5 0 019.6-1.9 M5 11h14v9H5z",
         "save": "M5 4h11l3 3v13H5z M8 4v5h7V4 M8 20v-6h8v6",
         "open": "M3 7h6l2 2h10v10H3z",

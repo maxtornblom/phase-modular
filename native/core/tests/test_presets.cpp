@@ -3,6 +3,7 @@
 // within the limiter ceiling and renders faster than real time. (Cross-engine parity vs Web Audio is statistical
 // and is checked by the TS side: see TODO.md.)
 #include "TestUtil.h"
+#include "phase/Semantics.h"
 
 #include <doctest/doctest.h>
 
@@ -20,10 +21,7 @@ inline phase::ModuleSnapshot mod(const char* id, const char* type, P params, std
 {
     phase::ModuleSnapshot m;
     m.id = id;
-    static constexpr const char* names[] = { "output", "clock", "drums", "bass", "lead", "pad", "sequencer", "lfo", "reverb", "delay",
-                                             "distortion", "lowpass", "highpass", "compressor", "bitcrusher", "chorus", "flanger" };
-    for (int t = 0; t < (int) phase::ModuleType::unknown; ++t)
-        if (std::string(type) == names[t]) m.type = (phase::ModuleType) t;
+    m.type = phase::moduleTypeFromName(type);
     m.params = std::move(params);
     m.pattern = std::move(pat);
     return m;
@@ -193,12 +191,10 @@ TEST_CASE("Presets: native render vs Web Audio export (PHASE_PARITY_DIR)" * doct
                 if (eq == std::string::npos) continue;
                 std::string key = kv.substr(0, eq), type;
                 if (const auto dot = key.find('.'); dot != std::string::npos) { type = key.substr(0, dot); key = key.substr(dot + 1); }
-                static const char* names[] = { "output", "clock", "drums", "bass", "lead", "pad", "sequencer", "lfo", "reverb", "delay",
-                                               "distortion", "lowpass", "highpass", "compressor", "bitcrusher", "chorus", "flanger" };
                 for (auto& m : snap.modules)
                 {
                     const bool source = m.type == ModuleType::drums || m.type == ModuleType::bass || m.type == ModuleType::lead || m.type == ModuleType::pad;
-                    if (type.empty() ? !source : type != names[(int) m.type]) continue;
+                    if (type.empty() ? !source : type != moduleTypeName(m.type)) continue;
                     bool found = false;
                     for (auto& [k, v] : m.params)
                         if (k == key) { v = std::stod(kv.substr(eq + 1)); found = true; }

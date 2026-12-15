@@ -35,3 +35,20 @@ describe('style manager', () => {
     expect(GENRES.length).toBe(1);
   });
 });
+
+describe('new effects in generation', () => {
+  it('styles with a duck place it on the bass chain; other styles never get one', () => {
+    let ducks = 0;
+    for (let i = 0; i < 40; i++) {
+      const p = buildSetup(createEmptyPatch(), 'deephouse', new Rng(i));
+      const duck = p.modules.find((m) => m.type === 'duck');
+      if (!duck) continue;
+      ducks++;
+      const bass = p.modules.find((m) => m.type === 'bass');
+      if (bass) expect(p.cables.some((c) => c.to.module === duck.id && (c.from.module === bass.id || p.modules.find((m) => m.id === c.from.module)?.type === 'distortion'))).toBe(true);
+      expect(p.cables.some((c) => c.from.module === duck.id)).toBe(true);
+    }
+    expect(ducks).toBeGreaterThan(5);
+    for (let i = 0; i < 40; i++) expect(buildSetup(createEmptyPatch(), 'dnb', new Rng(i)).modules.some((m) => m.type === 'duck')).toBe(false);
+  });
+});

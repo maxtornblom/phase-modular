@@ -115,6 +115,18 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     case 'bitcrusher':
       Object.assign(p, { bits: rng.int(4, 10), rate: rng.int(1, 8), mix: R(0.2, 0.5) });
       break;
+    case 'duck':
+      Object.assign(p, { depth: R(0.5, 0.9), release: R(0.12, 0.35), every: '1', shape: R(0.3, 0.8) });
+      break;
+    case 'eq':
+      Object.assign(p, { low: R(-3, 4), mid: R(-4, 4), freq: R(500, 3000), high: R(-4, 3) });
+      break;
+    case 'fold':
+      Object.assign(p, { drive: R(1.5, 5), mix: R(0.3, 0.7) });
+      break;
+    case 'tremolo':
+      Object.assign(p, { rate: R(2, 8), depth: R(0.2, 0.6) });
+      break;
     default:
       break;
   }
