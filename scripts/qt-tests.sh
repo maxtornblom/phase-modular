@@ -12,8 +12,8 @@ run() { # name, expected text in the output, args...
   local out; out=$(timeout 120 "$BIN" "$LOGIC" "$@" 2>&1); local code=$?
   if [ $code -eq 0 ] && grep -qE -- "$want" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name (exit $code)"; echo "$out" | tail -8; fail=1; fi
 }
-run "engine, files, autosave, export" "export stems" --check
-run "rack: drag, cables, menus, list" "cable click: right-click menu 1, left-click removed it" --drag-test --fresh
+run "engine, files, autosave, export, notes, saved racks" "saved rack added" --check
+run "rack: drag, zoom, cables, menus, list" "wheel on empty rack" --drag-test --fresh
 run "mixer: fader, on/off, solo" "clicked again: off = 0" --mixer-test --fresh --panels=mixer
 run "arrange: move, delete, loop, draw" "draw tool at the end of lane 0: clips ([0-9]+) -> " --arrange-test --fresh --panels=arrange '--run=phase.song.autoArrangeSong()'
 exit $fail
