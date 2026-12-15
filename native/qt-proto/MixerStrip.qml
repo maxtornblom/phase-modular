@@ -102,9 +102,10 @@ Rectangle {
                     }
                 }
                 Rectangle { // + Variation
-                    width: parent.width; height: 30; radius: 6; color: "transparent"
-                    border.width: 1; border.color: Theme.pressed
-                    Text { anchors.centerIn: parent; text: "+ Variation"; color: Theme.dim; font.pixelSize: 11 }
+                    width: parent.width; height: 30; radius: 6; color: hV.hovered ? Theme.surface2 : "transparent"
+                    border.width: 1; border.color: hV.hovered ? Theme.border : Theme.pressed
+                    HoverHandler { id: hV; cursorShape: Qt.PointingHandCursor }
+                    Text { anchors.centerIn: parent; text: "+ Variation"; color: hV.hovered ? Theme.text : Theme.dim; font.pixelSize: 11 }
                     MouseArea { anchors.fill: parent; onClicked: root.engine.act("addVariant", [root.track.id]) }
                 }
             }
@@ -127,14 +128,16 @@ Rectangle {
             width: parent.width; height: 34; spacing: 8
             Rectangle {
                 width: parent.width - 42; height: 34; radius: 8
-                color: root.track.off ? Theme.surface2 : "#ff5a1f"
+                color: root.track.off ? (hOn.hovered ? Theme.hover : Theme.surface2) : (hOn.hovered ? Qt.lighter(Theme.accent, 1.12) : Theme.accent)
                 objectName: "mx-on"
+                HoverHandler { id: hOn; cursorShape: Qt.PointingHandCursor }
                 Text { anchors.centerIn: parent; text: root.number; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
                 MouseArea { anchors.fill: parent; onClicked: root.engine.act("toggleTrackOff", [root.track.id]) }
             }
             Rectangle {
                 width: 34; height: 34; radius: 8
-                color: root.track.solo ? "#ff5a1f" : Theme.surface2
+                color: root.track.solo ? (hS.hovered ? Qt.lighter(Theme.accent, 1.12) : Theme.accent) : (hS.hovered ? Theme.hover : Theme.surface2)
+                HoverHandler { id: hS; cursorShape: Qt.PointingHandCursor }
                 Text { anchors.centerIn: parent; text: "S"; color: root.track.solo ? "white" : Theme.text2; font.pixelSize: 13; font.weight: Font.Bold }
                 MouseArea { anchors.fill: parent; onClicked: (m) => root.engine.act("toggleTrackSolo", [root.track.id, (m.modifiers & Qt.ControlModifier) !== 0]) }
             }

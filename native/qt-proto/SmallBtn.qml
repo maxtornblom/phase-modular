@@ -17,5 +17,5 @@ Rectangle {
     color: checked && !accentText ? Theme.selected : mouse.containsMouse && enabled ? Theme.hover : "transparent"
 
     Text { id: label; anchors.centerIn: parent; color: root.checked && root.accentText ? Theme.accent : Theme.text; font.pixelSize: 11; font.weight: root.checked ? Font.DemiBold : Font.Normal }
-    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; enabled: root.enabled; onClicked: root.clicked() }
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: root.enabled; onClicked: root.clicked() }
 }

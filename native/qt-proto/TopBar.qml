@@ -68,7 +68,7 @@ Rectangle {
             Text { x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 24; text: s.shown; color: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
             Text { anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter; text: "▾"; color: Theme.dim; font.pixelSize: 11 }
             MouseArea {
-                id: sm; anchors.fill: parent; hoverEnabled: true
+                id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: { const p = s.mapToItem(null, 0, 38); root.menu.open(p.x, p.y, s.options.map(o => ({ label: o.label, checked: o.value === s.current, run: () => s.picked(o.value) }))) }
             }
         }
@@ -89,7 +89,7 @@ Rectangle {
             Icon { visible: b.icon !== ""; anchors.verticalCenter: parent.verticalCenter; name: b.icon; size: 15; color: b.accent ? "white" : Theme.text }
             Text { anchors.verticalCenter: parent.verticalCenter; text: b.text; color: b.accent ? "white" : Theme.text; font.pixelSize: 12; font.weight: b.accent ? Font.DemiBold : Font.Normal }
         }
-        MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; onClicked: b.clicked() }
+        MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: b.clicked() }
     }
     component IconBtn: Rectangle {
         id: ib
@@ -101,7 +101,7 @@ Rectangle {
         color: on ? Theme.selected : im.containsMouse ? Theme.hover : "transparent"
         border.width: 1; border.color: Theme.line
         Icon { anchors.centerIn: parent; name: ib.icon; size: 15; color: Theme.text }
-        MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; onClicked: ib.clicked() }
+        MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ib.clicked() }
     }
 
     // ---- row 1: brand, tempo, transport, feel, key, scale, chords, files ----
@@ -156,12 +156,12 @@ Rectangle {
                     y: 13; width: parent.width; height: 24; radius: 4; color: cm.containsMouse ? Theme.hover : Theme.surface; border.width: 1; border.color: Theme.line
                     Text { x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 36; elide: Text.ElideRight; color: chords.h.locked ? Theme.dim : Theme.text; font.pixelSize: 12
                         text: (chords.h.labels && chords.h.labels.length ? chords.h.labels.join(" · ") : "—") + "  /" + (chords.h.barsPerChord || 2) + "bar" }
-                    MouseArea { id: cm; anchors.fill: parent; anchors.rightMargin: 28; hoverEnabled: true; onClicked: if (!chords.h.locked) root.engine.act("regenerateHarmony", []) }
+                    MouseArea { id: cm; anchors.fill: parent; anchors.rightMargin: 28; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!chords.h.locked) root.engine.act("regenerateHarmony", []) }
                     Rectangle {
                         anchors.right: parent.right; anchors.rightMargin: 3; anchors.verticalCenter: parent.verticalCenter; width: 22; height: 18; radius: 4
                         color: chords.h.locked ? Theme.accent : lm.containsMouse ? Theme.pressed : "transparent"
                         Icon { anchors.centerIn: parent; name: chords.h.locked ? "lock" : "unlock"; size: 12; color: chords.h.locked ? "white" : Theme.dim }
-                        MouseArea { id: lm; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.act("toggleHarmonyLock", []) }
+                        MouseArea { id: lm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("toggleHarmonyLock", []) }
                     }
                 }
             }
@@ -211,7 +211,7 @@ Rectangle {
                             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 2; color: Qt.hsla(((index * 360 / root.styles.length + 12) % 360) / 360, 0.75, 0.58, 1) }
                             Text { id: tl; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: parent.parent.on || tm.containsMouse ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: parent.parent.on ? Font.DemiBold : Font.Normal }
                         }
-                        MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.run("phase.actions.randomizeAll('" + modelData.id + "')") }
+                        MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.run("phase.actions.randomizeAll('" + modelData.id + "')") }
                     }
                 }
             }
@@ -221,7 +221,7 @@ Rectangle {
             anchors.right: parent.right; y: 4; width: 26; height: 26; radius: 6
             color: sg.containsMouse ? Theme.hover : "transparent"
             Icon { anchors.centerIn: parent; name: "settings"; size: 14; color: Theme.dim }
-            MouseArea { id: sg; anchors.fill: parent; hoverEnabled: true; onClicked: root.stylesRequested() }
+            MouseArea { id: sg; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.stylesRequested() }
         }
     }
 
@@ -288,7 +288,7 @@ Rectangle {
                 Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 2; color: "#ff9f43" }
                 Text { id: pl; x: 22; anchors.verticalCenter: parent.verticalCenter; text: modelData.l; color: Theme.text; font.pixelSize: 12 }
                 MouseArea {
-                    id: pmx; anchors.fill: parent; hoverEnabled: true
+                    id: pmx; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (m) => {
                         if (m.button === Qt.RightButton) {

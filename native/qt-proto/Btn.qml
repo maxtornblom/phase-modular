@@ -13,5 +13,5 @@ Rectangle {
     color: mouse.pressed ? Theme.pressed : accent ? "#ff5a1f" : mouse.containsMouse ? Theme.hover : Theme.surface2
 
     Text { id: label; anchors.centerIn: parent; color: root.accent ? "white" : Theme.text; font.pixelSize: 15 }
-    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.clicked() }
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.clicked() }
 }
