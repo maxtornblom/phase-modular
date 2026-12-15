@@ -77,6 +77,8 @@ Window {
     }
     property string partMode: topBar.partMode
 
+    BottomBar { anchors.bottom: parent.bottom; width: parent.width; engine: engine; visible: engine.hasLogic }
+
     Shortcut { sequence: "Ctrl+1"; onActivated: window.showPanel("racks", false) }
     Shortcut { sequence: "Ctrl+2"; onActivated: window.showPanel("mixer", false) }
     Shortcut { sequence: "Ctrl+3"; onActivated: window.showPanel("arrange", false) }
@@ -110,7 +112,7 @@ Window {
     Row {
         id: body
         x: 0; y: engine.hasLogic ? 156 : 56
-        width: parent.width; height: parent.height - y
+        width: parent.width; height: parent.height - y - (engine.hasLogic ? 88 : 0)
 
         Rail {
             height: parent.height

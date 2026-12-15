@@ -172,7 +172,7 @@ const presets = {
   },
 };
 
-const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPECS[t as keyof typeof SPECS].label, color: SPECS[t as keyof typeof SPECS].color, width: SPECS[t as keyof typeof SPECS].width }));
+const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPECS[t as keyof typeof SPECS].label, short: SPECS[t as keyof typeof SPECS].short, color: SPECS[t as keyof typeof SPECS].color, width: SPECS[t as keyof typeof SPECS].width }));
 
 (globalThis as unknown as { phase: unknown }).phase = {
   store,

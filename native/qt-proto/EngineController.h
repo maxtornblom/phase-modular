@@ -50,6 +50,11 @@ class EngineController : public QObject
     Q_PROPERTY(QVariantMap mixer READ mixer NOTIFY mixerChanged)
     Q_PROPERTY(QVariantMap master READ master NOTIFY masterChanged)
     Q_PROPERTY(double peak READ peak NOTIFY changed)
+    Q_PROPERTY(double reduction READ reduction NOTIFY changed)
+    Q_PROPERTY(int voices READ voices NOTIFY changed)
+    Q_PROPERTY(double sampleRate READ sampleRate NOTIFY changed)
+    Q_PROPERTY(double latencyMs READ latencyMs NOTIFY changed)
+    Q_PROPERTY(int xruns READ xruns NOTIFY changed)
     Q_PROPERTY(bool hasChain READ hasChain NOTIFY racksChanged)
     Q_PROPERTY(bool hasLogic READ hasLogic NOTIFY logicLoaded)
     Q_PROPERTY(QString logicPath READ logicPath WRITE setLogicPath)
@@ -74,6 +79,11 @@ public:
     QVariantMap mixer() const { return mixer_; }
     QVariantMap master() const { return master_; }
     double peak() const { return peak_; }
+    double reduction() const { return engine_.masterReduction(); }
+    int voices() const { return engine_.activeVoices(); }
+    double sampleRate() const { return audio_ ? audio_->sampleRate() : 0; }
+    double latencyMs() const { return audio_ && audio_->sampleRate() > 0 ? 1000.0 * audio_->blockSize() / audio_->sampleRate() : 0; }
+    int xruns() const { return audio_ ? audio_->xruns() : 0; }
     bool hasChain() const { return hasChain_; }
     bool hasLogic() const { return logic_; }
     QString logicPath() const { return logicPath_; }
