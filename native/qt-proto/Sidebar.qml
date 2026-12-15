@@ -75,7 +75,7 @@ Rectangle {
                 visible: !root.masterView
                 Text { text: "GENRE PRESETS"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4 }
                 Repeater {
-                    model: root.engine && root.engine.hasLogic ? root.engine.eval("phase.genres") : []
+                    model: root.engine && root.engine.hasLogic ? root.engine.eval("phase.genres()") : []
                     Rectangle {
                         required property var modelData
                         width: col.width; height: 28; radius: 6

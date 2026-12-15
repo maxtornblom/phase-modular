@@ -118,6 +118,9 @@ public:
     /** Writes the patch as a .phase.json file / reads one into the rack. Both return an error text, empty on success. */
     Q_INVOKABLE QString saveFile(const QUrl& file);
     Q_INVOKABLE QString openFile(const QUrl& file);
+    /** Plain text files for the QML dialogs (style import/export): the text, or empty when it cannot be read / an error text. */
+    Q_INVOKABLE QString readTextFile(const QUrl& file) const;
+    Q_INVOKABLE QString writeTextFile(const QUrl& file, const QString& text) const;
     Q_INVOKABLE void newPatch() { act("newPatch", {}); }
 
     /** Export (EngineExport.cpp): `bars` < 0 renders the whole song. Rendering runs on a thread; progress is in exportStatus. */

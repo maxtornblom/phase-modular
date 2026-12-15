@@ -36,7 +36,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     case 'drums':
       Object.assign(p, {
         style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.1, 0.5),
-        kickTune: R(42, 60), kickDecay: R(g.kickDecay[0], g.kickDecay[1]), kickDrive: g.id === 'industrial' ? R(0.4, 0.9) : R(0, 0.35),
+        kickTune: R(42, 60), kickDecay: R(g.kickDecay[0], g.kickDecay[1]), kickDrive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35),
         snareTone: R(0.2, 0.8), hatDecay: R(0.1, 0.5), hatTone: R(0.3, 0.8), percTune: R(0.1, 0.9),
         kickLevel: R(0.85, 0.95), snareLevel: R(0.45, 0.65), clapLevel: R(0.45, 0.65), hatLevel: R(0.35, 0.55), ohhLevel: R(0.3, 0.45), percLevel: R(0.3, 0.5),
       });
@@ -117,7 +117,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     default:
       break;
   }
-  if (g.id === 'krautrock') {
+  if ((g.family ?? g.id) === 'krautrock') {
     // tight steps (no random note dropping), with slow structured change over several bars
     if (m.type === 'drums') Object.assign(p, { prob: 0, variation: R(0.1, 0.2), hatDecay: R(0.05, 0.2), percTune: R(0.3, 0.8) });
     if (m.type === 'bass') Object.assign(p, { prob: 0, variation: R(0.05, 0.12) });
