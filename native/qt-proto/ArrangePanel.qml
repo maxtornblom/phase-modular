@@ -130,7 +130,7 @@ Rectangle {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             interactive: false // dragging is for clips; scroll with the wheel
-            WheelHandler { acceptedModifiers: Qt.NoModifier; onWheel: (e) => { flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, flick.contentX - (e.angleDelta.y + e.angleDelta.x) * 0.6)) } }
+            WheelHandler { acceptedDevices: PointerDevice.AllDevices; acceptedModifiers: Qt.NoModifier; onWheel: (e) => { flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, flick.contentX - (e.angleDelta.y + e.angleDelta.x) * 0.6)) } }
 
             // ruler: bar numbers; drag to set the loop region, click inside it to clear it
             Item {

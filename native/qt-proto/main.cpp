@@ -306,6 +306,17 @@ int main(int argc, char* argv[])
                 QWheelEvent zoomWheel(QPointF(empty), QPointF(w->mapToGlobal(empty)), {}, QPoint(0, 120), Qt::NoButton, {}, Qt::NoScrollPhase, false);
                 QCoreApplication::sendEvent(w, &zoomWheel);
                 QTest::qWait(100);
+                // and over a module (header, body corner) and a cable gap
+                if (auto* mod = findItem(w->contentItem(), "module"))
+                    for (const QPointF off : { QPointF(40, 14), QPointF(mod->width() - 6, mod->height() - 6), QPointF(mod->width() / 2, mod->height() / 2) })
+                    {
+                        const QPoint pt = mod->mapToScene(off).toPoint();
+                        const double zb = rack->property("zoom").toDouble();
+                        QWheelEvent ev(QPointF(pt), QPointF(w->mapToGlobal(pt)), {}, QPoint(0, 120), Qt::NoButton, {}, Qt::NoScrollPhase, false);
+                        QCoreApplication::sendEvent(w, &ev);
+                        QTest::qWait(60);
+                        QTextStream(stdout) << "wheel over module at (" << off.x() << "," << off.y() << "): zoom " << zb << " -> " << rack->property("zoom").toDouble() << "\n";
+                    }
                 QTextStream(stdout) << "wheel on empty rack: zoom " << z0 << " -> " << rack->property("zoom").toDouble() << " (must grow)\n";
             }
             // drag on empty background pans the rack

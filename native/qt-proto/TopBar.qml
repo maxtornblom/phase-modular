@@ -215,7 +215,7 @@ Rectangle {
                     }
                 }
             }
-            WheelHandler { onWheel: (e) => { tabsFlick.contentX = Math.max(0, Math.min(tabsFlick.contentWidth - tabsFlick.width, tabsFlick.contentX - e.angleDelta.y - e.angleDelta.x)) } }
+            WheelHandler { acceptedDevices: PointerDevice.AllDevices; onWheel: (e) => { tabsFlick.contentX = Math.max(0, Math.min(tabsFlick.contentWidth - tabsFlick.width, tabsFlick.contentX - e.angleDelta.y - e.angleDelta.x)) } }
         }
         Rectangle {
             anchors.right: parent.right; y: 4; width: 26; height: 26; radius: 6
