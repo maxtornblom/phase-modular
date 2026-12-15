@@ -133,7 +133,9 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::fold:
         case ModuleType::eq:
         case ModuleType::duck:
-        case ModuleType::tremolo: return NodeKind::extra;
+        case ModuleType::tremolo:
+        case ModuleType::ringmod:
+        case ModuleType::transient: return NodeKind::extra;
         default: return NodeKind::silent;
     }
 }
@@ -672,6 +674,16 @@ struct Engine::Impl final : ModuleHost
                         p->d = num(ms, "shape", 0.5);
                         break;
                     }
+                    case ModuleType::ringmod:
+                        p->kind = ExtraKind::ringmod;
+                        p->a = num(ms, "freq", 200);
+                        p->b = num(ms, "mix", 0.5);
+                        break;
+                    case ModuleType::transient:
+                        p->kind = ExtraKind::transient;
+                        p->a = num(ms, "attack", 0.5);
+                        p->b = num(ms, "sustain", 0);
+                        break;
                     default:
                         p->kind = ExtraKind::tremolo;
                         p->a = num(ms, "rate", 5);

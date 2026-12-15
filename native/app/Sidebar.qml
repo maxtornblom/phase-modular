@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 
 // The module list on the left: click to add a module in the middle of the rack. (Drag-to-place comes later.)
 Rectangle {
@@ -15,6 +16,22 @@ Rectangle {
     onVisibleChanged: if (visible) { refreshPresets(); refreshSnippets() }
     Component.onCompleted: { refreshPresets(); refreshSnippets() }
     signal addSnippet(string name)
+    signal addRackFile(string text)   // the text of a rack file chosen with Import rack
+    property string note: ""
+    FileDialog {
+        id: exportRackDialog
+        title: "Save this rack as a file"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: ["PHASE rack (*.rack.json *.json)"]
+        onAccepted: { const text = root.engine.eval("phase.snippets.rackFileText()"); root.note = text ? root.engine.writeTextFile(selectedFile, text) || "Rack saved" : "Nothing to save" }
+    }
+    FileDialog {
+        id: importRackDialog
+        title: "Add a rack file to this rack"
+        nameFilters: ["PHASE rack (*.json)", "All files (*)"]
+        onAccepted: root.addRackFile(root.engine.readTextFile(selectedFile))
+    }
     property string query: ""
     function hit(label) { return query === "" || label.toLowerCase().indexOf(query.toLowerCase()) >= 0 }
     property bool masterView: false   // the master chain only takes effects
@@ -102,6 +119,19 @@ Rectangle {
                         MouseArea { id: sr; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.engine.call("snippets.saveRack", ["Rack " + (root.snippets.length + 1)]); Prefs.snippetsRev++ } }
                     }
                 }
+                Row {
+                    spacing: 4; height: 28
+                    Repeater {
+                        model: [{ t: "Export rack…", f: 0 }, { t: "Import rack…", f: 1 }]
+                        Rectangle {
+                            required property var modelData
+                            width: (col.width - 4) / 2; height: 24; radius: 6; color: fm.containsMouse ? Theme.hover : Theme.surface2
+                            Text { anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.pixelSize: 10 }
+                            MouseArea { id: fm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: modelData.f === 0 ? exportRackDialog.open() : importRackDialog.open() }
+                        }
+                    }
+                }
+                Text { visible: root.note !== ""; text: root.note; color: Theme.dim; font.pixelSize: 10; width: col.width; wrapMode: Text.WordWrap }
                 Text { visible: root.snippets.length === 0; text: "Right-click a module: Save part."; color: Theme.faint; font.pixelSize: 11; wrapMode: Text.WordWrap; width: col.width }
                 Repeater {
                     model: root.snippets

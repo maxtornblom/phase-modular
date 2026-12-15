@@ -48,6 +48,8 @@ export function createEngineModule(type: ModuleType, id: string, env: EngineEnv)
     case 'eq':
     case 'duck':
     case 'tremolo':
+    case 'ringmod':
+    case 'transient':
       throw new Error(`${type} exists only in the native engine`);
   }
 }

@@ -84,3 +84,22 @@ TEST_CASE("tremolo: full depth swings between silence and full level")
     CHECK(*hi > 0.99f);
     CHECK(rms(run({ ExtraKind::tremolo, 5, 0, 0, 0 }, ones)) == doctest::Approx(1.0).epsilon(0.001));
 }
+
+TEST_CASE("ringmod: mix 0 is dry, full mix turns a sine into sum and difference tones")
+{
+    const auto in = sine(440, 0.5, 24000);
+    CHECK(rms(run({ ExtraKind::ringmod, 200, 0, 0, 0 }, in)) == doctest::Approx(rms(in)).epsilon(0.001));
+    const auto out = run({ ExtraKind::ringmod, 100, 1, 0, 0 }, in);
+    CHECK(rms(out) < 0.8 * rms(in)); // x * sin: the energy is split between 340 Hz and 540 Hz and halves
+    CHECK(rms(out) > 0.3 * rms(in));
+}
+
+TEST_CASE("transient: attack up makes a click louder, attack down quieter, flat leaves it alone")
+{
+    std::vector<float> click(9600, 0.0f);
+    for (int i = 0; i < 960; ++i) click[(size_t) (4800 + i)] = 0.8f * std::exp(-i / 200.0f); // a decaying hit after silence
+    auto peak = [](const std::vector<float>& v) { float m = 0; for (float x : v) m = std::max(m, std::abs(x)); return m; };
+    CHECK(peak(run({ ExtraKind::transient, 1, 0, 0, 0 }, click)) > 1.2f * peak(click));
+    CHECK(peak(run({ ExtraKind::transient, -1, 0, 0, 0 }, click)) < 0.8f * peak(click));
+    CHECK(peak(run({ ExtraKind::transient, 0, 0, 0, 0 }, click)) == doctest::Approx(peak(click)).epsilon(0.01));
+}

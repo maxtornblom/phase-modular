@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as actions from '../src/state/actions';
 import { addNote, moveNote, removeNote, setNoteText } from '../src/state/notes';
-import { addSnippet, listSnippets, removeSnippet, saveRack, savePart } from '../src/state/snippets';
+import { addRackFileText, addSnippet, listSnippets, rackFileText, removeSnippet, saveRack, savePart } from '../src/state/snippets';
 import { parsePatch, serializePatch } from '../src/core/patch';
 import { setRackView } from '../src/state/rackView';
 import { store } from '../src/state/store';
@@ -65,5 +65,21 @@ describe('saved parts and racks', () => {
     expect(store.get().patch.cables.filter((c) => added.some((m) => m.id === c.from.module)).length).toBeGreaterThan(0);
     removeSnippet('Acid rack');
     expect(listSnippets()).toHaveLength(0);
+  });
+});
+
+describe('rack files', () => {
+  it('a rack saved as text comes back into another rack with new ids', () => {
+    const text = rackFileText()!;
+    expect(JSON.parse(text).modules.some((m: { type: string }) => m.type === 'output')).toBe(false);
+    actions.addRack();
+    const rack = store.get().patch.racks![0].id;
+    setRackView(rack);
+    const before = store.get().patch.modules.length;
+    const n = addRackFileText(text, 20, 20);
+    const added = store.get().patch.modules.slice(before);
+    expect(added.length).toBeGreaterThanOrEqual(n - 1); // the rack's clock is reused
+    expect(added.every((m) => m.rack === rack)).toBe(true);
+    expect(() => addRackFileText('{"hello":1}', 0, 0)).toThrow();
   });
 });

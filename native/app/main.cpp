@@ -139,6 +139,15 @@ int main(int argc, char* argv[])
             const int before = c.layout().size();
             c.act("snippets.add", { "check rack", 40, 40 });
             QTextStream(stdout) << "notes: " << noteCount << " note(s); saved rack added: modules " << before << " -> " << c.layout().size() << "\n";
+            {   // rack file: write the rack to a file, read it back and add it again
+                const QString text = c.eval("phase.snippets.rackFileText()").toString();
+                const QUrl f = QUrl::fromLocalFile(QDir::temp().filePath("phase-check.rack.json"));
+                const QString werr = c.writeTextFile(f, text);
+                const int b0 = c.layout().size();
+                c.act("snippets.addRackFileText", { c.readTextFile(f), 60, 60 });
+                QTextStream(stdout) << "rack file: " << text.size() << " bytes " << werr << ", modules " << b0 << " -> " << c.layout().size() << "\n";
+                if (c.layout().size() <= b0) return app.exit(5);
+            }
             c.call("snippets.remove", { "check rack" });
             const int code = c.step() > 0 && c.events() > 0 && noteCount == 1 && c.layout().size() > before ? 0 : 1;
             if (!c.hasLogic()) return app.exit(code);

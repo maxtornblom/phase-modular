@@ -62,7 +62,10 @@ export function removeSnippet(name: string): Snippet[] {
 /** Add a saved part or rack to the rack on screen, its top left corner at (x, y): fresh ids, one undo step. A saved clock is dropped when the rack has one (its cables go to that clock). */
 export function addSnippet(name: string, x: number, y: number) {
   const s = listSnippets().find((e) => e.name === name);
-  if (!s) return;
+  if (s) placeSnippet(s, x, y);
+}
+
+function placeSnippet(s: Snippet, x: number, y: number) {
   const rack = getRackView();
   const p = store.get().patch;
   const existingClock = p.modules.find((m) => m.type === 'clock' && rackOf(m) === rack);
@@ -85,4 +88,26 @@ export function addSnippet(name: string, x: number, y: number) {
     cables.push({ id: newId('c'), from: { module: existingClock.id, port: 'out' }, to: { module: modules[0].id, port: 'clk' } });
   }
   store.updatePatch((cur) => ({ ...cur, modules: [...cur.modules, ...modules], cables: [...cur.cables, ...cables] }));
+}
+
+/** The rack on screen as the text of a rack file (modules and cables, no output). Null when there is nothing to save. */
+export function rackFileText(): string | null {
+  const view = getRackView();
+  const mods = store.get().patch.modules.filter((m) => rackOf(m) === view && FIXED.indexOf(m.type) < 0);
+  if (!mods.length) return null;
+  const ids = new Set(mods.map((m) => m.id));
+  const strip = (m: ModuleState) => {
+    const { rack: _r, ...mod } = m;
+    return clone(mod as ModuleState);
+  };
+  const file = { phaseRack: 1, modules: mods.map(strip), cables: clone(store.get().patch.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module))) };
+  return JSON.stringify(file, null, 1);
+}
+
+/** Add the rack of a rack file to the rack on screen (one undo step). Returns how many modules came in; throws on a file that is not a rack. */
+export function addRackFileText(text: string, x: number, y: number): number {
+  const raw = JSON.parse(text) as { phaseRack?: number; modules?: ModuleState[]; cables?: Cable[] };
+  if (raw.phaseRack !== 1 || !Array.isArray(raw.modules) || !raw.modules.length) throw new Error('not a PHASE rack file');
+  placeSnippet({ name: 'file', kind: 'rack', modules: raw.modules, cables: Array.isArray(raw.cables) ? raw.cables : [] }, x, y);
+  return raw.modules.length;
 }

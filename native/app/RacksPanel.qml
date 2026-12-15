@@ -18,6 +18,10 @@ Item {
         effects: engine.hasLogic ? engine.eval("phase.effects") : []
         masterView: engine.rackView === "master"
         engine: root.engine
+        onAddRackFile: (text) => {
+            const c = rack.centre()
+            try { engine.act("snippets.addRackFileText", [text, c.x - 100, c.y - 60]) } catch (e) { console.warn(e) }
+        }
         onAddSnippet: (name) => { const c = rack.centre(); engine.act("snippets.add", [name, c.x - 100, c.y - 60]) }
         onAdd: (type) => { const c = rack.centre(); engine.act("addModule", [type, c.x - 100, c.y - 60]) }
         onDragging: (item, sx, sy) => { ghost.item = item; ghost.gx = root.mapFromItem(null, sx, sy).x; ghost.gy = root.mapFromItem(null, sx, sy).y }

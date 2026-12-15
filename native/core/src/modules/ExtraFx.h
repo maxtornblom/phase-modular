@@ -9,10 +9,11 @@
 
 namespace phase
 {
-enum class ExtraKind : uint8_t { fold, eq, duck, tremolo };
+enum class ExtraKind : uint8_t { fold, eq, duck, tremolo, ringmod, transient };
 
 /** Meaning of a..d per kind: fold (drive 1..12, mix), eq (low dB, mid dB, mid Hz, high dB), duck (depth 0..1,
- *  release s, beats between ducks, shape 0..1), tremolo (rate Hz, depth 0..1). */
+ *  release s, beats between ducks, shape 0..1), tremolo (rate Hz, depth 0..1), ringmod (carrier Hz, mix),
+ *  transient (attack -1..1, sustain -1..1). */
 struct ExtraParams
 {
     ExtraKind kind = ExtraKind::fold;
@@ -43,6 +44,7 @@ private:
     };
     void designEq(const ExtraParams& p, double sr) noexcept;
 
+    double envFast = 0, envSlow = 0; // transient shaper envelope followers
     Biquad low, mid, high;
     ExtraParams eqFor;
     double eqSr = 0;
