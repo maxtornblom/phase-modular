@@ -99,3 +99,8 @@ JUCE is AGPLv3 or commercially licensed; PHASE is released under AGPL-3.0 (see `
 - **JUCE 8** — audio device layer and VST3 hosting
 - **TypeScript** — musical logic, bundled with esbuild and run in Qt's JavaScript engine
 - **Vitest** and **doctest** — unit tests for the logic and the native engine
+
+## Contributors
+
+- [Max Törnblom](https://github.com/maxtornblom) — author
+- [Claude](https://claude.com/claude-code) (Anthropic) — AI pair programmer: the Qt interface, the new modules and much of the engine and logic work
