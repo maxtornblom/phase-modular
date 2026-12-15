@@ -12,7 +12,7 @@ Item {
 
     FrameAnimation { running: root.visible; onTriggered: root.value = root.engine ? root.engine.meter(root.moduleId) : 0 }
 
-    Rectangle { anchors.fill: parent; radius: 3; color: "#2a2d33" }
+    Rectangle { anchors.fill: parent; radius: 3; color: Theme.surface2 }
     Rectangle {
         radius: 3; color: root.color
         height: parent.height

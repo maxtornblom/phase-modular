@@ -12,10 +12,10 @@ Rectangle {
     signal moved(real v)
 
     width: 78; height: 36; radius: 8
-    color: mouse.containsMouse || mouse.pressed ? "#33363d" : "#25282d"
+    color: mouse.containsMouse || mouse.pressed ? Theme.hover : Theme.surface
 
-    Text { x: 10; y: 4; text: root.label; color: "#6a6e76"; font.pixelSize: 9; font.weight: Font.DemiBold }
-    Text { x: 10; y: 15; text: Math.round(root.value) + root.suffix; color: "#f0f0f0"; font.pixelSize: 15; font.weight: Font.DemiBold }
+    Text { x: 10; y: 4; text: root.label; color: Theme.faint; font.pixelSize: 9; font.weight: Font.DemiBold }
+    Text { x: 10; y: 15; text: Math.round(root.value) + root.suffix; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
 
     function clamp(v) { return Math.max(from, Math.min(to, Math.round(v))) }
     MouseArea {

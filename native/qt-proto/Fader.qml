@@ -38,7 +38,7 @@ Item {
                 }
                 Rectangle { // cover
                     width: parent.width; height: (1 - root.toPos(root.meterLevel)) * parent.height; radius: 1
-                    color: "#1b1d21"
+                    color: Theme.bg
                 }
             }
         }
@@ -50,12 +50,12 @@ Item {
             required property real modelData
             x: 18; y: modelData / root.floorDb * (root.height - 10) - 5
             text: modelData === 0 ? "0" : String(-modelData)
-            color: "#6a6e76"; font.pixelSize: 9
+            color: Theme.faint; font.pixelSize: 9
         }
     }
 
     Rectangle { // the track the thumb rides
-        x: root.width - 14; y: 0; width: 2; height: root.height; radius: 1; color: "#33363d"
+        x: root.width - 14; y: 0; width: 2; height: root.height; radius: 1; color: Theme.hover
     }
     Canvas { // triangle thumb
         id: thumb
@@ -63,7 +63,7 @@ Item {
         onPaint: {
             const g = getContext("2d")
             g.clearRect(0, 0, width, height)
-            g.fillStyle = "#f0f0f0"
+            g.fillStyle = Theme.text
             g.beginPath(); g.moveTo(width, 0); g.lineTo(0, height / 2); g.lineTo(width, height); g.closePath(); g.fill()
         }
     }

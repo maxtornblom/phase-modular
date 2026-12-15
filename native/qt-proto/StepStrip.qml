@@ -29,7 +29,7 @@ Item {
 
             Rectangle {
                 anchors.fill: parent; radius: 2
-                color: root.playing >= 0 && cell.index === root.playing % root.count ? "#4a4e57" : (cell.index % 4 === 0 ? "#3a3d44" : "#2a2d33")
+                color: root.playing >= 0 && cell.index === root.playing % root.count ? Theme.border : (cell.index % 4 === 0 ? Theme.pressed : Theme.surface2)
             }
             Rectangle { // the note
                 visible: cell.s && cell.s.w > 0

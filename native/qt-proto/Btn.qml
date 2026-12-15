@@ -10,8 +10,8 @@ Rectangle {
     width: Math.max(64, label.implicitWidth + 24)
     height: 36
     radius: 8
-    color: mouse.pressed ? "#3a3d44" : accent ? "#ff5a1f" : mouse.containsMouse ? "#33363d" : "#2a2d33"
+    color: mouse.pressed ? Theme.pressed : accent ? "#ff5a1f" : mouse.containsMouse ? Theme.hover : Theme.surface2
 
-    Text { id: label; anchors.centerIn: parent; color: "white"; font.pixelSize: 15 }
+    Text { id: label; anchors.centerIn: parent; color: root.accent ? "white" : Theme.text; font.pixelSize: 15 }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.clicked() }
 }

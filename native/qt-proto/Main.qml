@@ -9,7 +9,7 @@ Window {
     height: 860
     visible: true
     title: "PHASE Qt prototype"
-    color: "#1b1d21"
+    color: Theme.bg
     id: window
 
     function arg(prefix) {
@@ -44,8 +44,8 @@ Window {
             Rectangle {
                 required property var modelData
                 width: chip.implicitWidth + 18; height: 28; radius: 14
-                color: chipMouse.containsMouse ? "#33363d" : "#25282d"
-                Text { id: chip; anchors.centerIn: parent; text: modelData.label; color: "#c8ccd2"; font.pixelSize: 12 }
+                color: chipMouse.containsMouse ? Theme.hover : Theme.surface
+                Text { id: chip; anchors.centerIn: parent; text: modelData.label; color: Theme.text2; font.pixelSize: 12 }
                 MouseArea { id: chipMouse; anchors.fill: parent; hoverEnabled: true; onClicked: engine.run("phase.actions.randomizeAll('" + modelData.id + "')") }
             }
         }
@@ -70,7 +70,7 @@ Window {
     ExportDialog { id: exportDialog; engine: engine }
     SettingsDialog { id: settingsDialog; engine: engine; menu: menu }
     WelcomeDialog { id: welcomeDialog; engine: engine; onOpenFileRequested: openDialog.open() }
-    Component.onCompleted: { if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open) }   // --dialog=export shows it at start (screenshots)
+    Component.onCompleted: { Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open) }   // --dialog=export shows it at start (screenshots)
 
     Row { // global musical settings: tempo, feel, key, scale, chords
         id: globalsRow
@@ -94,14 +94,14 @@ Window {
             id: chords
             readonly property var h: engine.harmony
             width: chordText.implicitWidth + 60; height: 36; radius: 8
-            color: chordMouse.containsMouse ? "#33363d" : "#25282d"
-            Text { x: 10; y: 4; text: "CHORDS"; color: "#6a6e76"; font.pixelSize: 9; font.weight: Font.DemiBold }
-            Text { id: chordText; x: 10; y: 15; text: (chords.h.labels && chords.h.labels.length ? chords.h.labels.join(" · ") : "—") + "  /" + (chords.h.barsPerChord || 2) + "bar"; color: chords.h.locked ? "#6a6e76" : "#f0f0f0"; font.pixelSize: 14; font.weight: Font.DemiBold }
+            color: chordMouse.containsMouse ? Theme.hover : Theme.surface
+            Text { x: 10; y: 4; text: "CHORDS"; color: Theme.faint; font.pixelSize: 9; font.weight: Font.DemiBold }
+            Text { id: chordText; x: 10; y: 15; text: (chords.h.labels && chords.h.labels.length ? chords.h.labels.join(" · ") : "—") + "  /" + (chords.h.barsPerChord || 2) + "bar"; color: chords.h.locked ? Theme.faint : Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
             MouseArea { id: chordMouse; anchors.fill: parent; anchors.rightMargin: 34; hoverEnabled: true; onClicked: if (!chords.h.locked) engine.act("regenerateHarmony", []) }
             Rectangle {
                 anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 24; radius: 6
-                color: chords.h.locked ? "#ff5a1f" : lockMouse.containsMouse ? "#3a3d44" : "transparent"
+                color: chords.h.locked ? "#ff5a1f" : lockMouse.containsMouse ? Theme.pressed : "transparent"
                 Text { anchors.centerIn: parent; text: chords.h.locked ? "🔒" : "🔓"; font.pixelSize: 12 }
                 MouseArea { id: lockMouse; anchors.fill: parent; hoverEnabled: true; onClicked: engine.act("toggleHarmonyLock", []) }
             }
@@ -114,16 +114,16 @@ Window {
         id: parts
         x: 16; y: 124; height: 28; spacing: 6
         visible: engine.hasLogic
-        Text { anchors.verticalCenter: parent.verticalCenter; text: "Parts"; color: "#6a6e76"; font.pixelSize: 11; rightPadding: 4 }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: "Parts"; color: Theme.faint; font.pixelSize: 11; rightPadding: 4 }
         Repeater {
             model: [{ t: "drums", l: "KICK", c: "#ff6b6b" }, { t: "bass", l: "BASS", c: "#ffb04d" }, { t: "lead", l: "LEAD", c: "#4cc9f0" }, { t: "pad", l: "PAD", c: "#b388ff" }, { t: "sequencer", l: "SEQ", c: "#ffd166" }]
             Rectangle {
                 required property var modelData
                 readonly property bool present: { for (const m of engine.layout) if (m.type === modelData.t && m.rack === engine.rackView) return true; return false }
                 width: pl.implicitWidth + 28; height: 28; radius: 6
-                color: pm.containsMouse ? "#33363d" : "#25282d"
+                color: pm.containsMouse ? Theme.hover : Theme.surface
                 Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: modelData.c; opacity: parent.present ? 1 : 0.35 }
-                Text { id: pl; x: 22; anchors.verticalCenter: parent.verticalCenter; text: modelData.l; color: "#d8dbe0"; font.pixelSize: 12; font.weight: Font.DemiBold }
+                Text { id: pl; x: 22; anchors.verticalCenter: parent.verticalCenter; text: modelData.l; color: Theme.text2; font.pixelSize: 12; font.weight: Font.DemiBold }
                 MouseArea {
                     id: pm
                     anchors.fill: parent; hoverEnabled: true
@@ -138,15 +138,15 @@ Window {
             }
         }
         Item { width: 12; height: 1 }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: "Mode"; color: "#6a6e76"; font.pixelSize: 11; rightPadding: 4 }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: "Mode"; color: Theme.faint; font.pixelSize: 11; rightPadding: 4 }
         Repeater {
             model: [{ m: "replace", l: "Replace" }, { m: "add", l: "Add" }, { m: "solo", l: "Solo" }]
             Rectangle {
                 required property var modelData
                 width: ml.implicitWidth + 20; height: 28; radius: 6
-                color: window.partMode === modelData.m ? "#2e3136" : "transparent"
-                border.width: window.partMode === modelData.m ? 1 : 0; border.color: "#4a4e57"
-                Text { id: ml; anchors.centerIn: parent; text: modelData.l; color: window.partMode === modelData.m ? "#f0f0f0" : "#9aa0a8"; font.pixelSize: 12 }
+                color: window.partMode === modelData.m ? Theme.selected : "transparent"
+                border.width: window.partMode === modelData.m ? 1 : 0; border.color: Theme.border
+                Text { id: ml; anchors.centerIn: parent; text: modelData.l; color: window.partMode === modelData.m ? Theme.text : Theme.dim; font.pixelSize: 12 }
                 MouseArea { anchors.fill: parent; onClicked: window.partMode = modelData.m }
             }
         }
@@ -199,7 +199,7 @@ Window {
             id: split
             width: parent.width - (engine.hasLogic ? 48 : 0); height: parent.height
             orientation: Qt.Vertical
-            handle: Rectangle { implicitHeight: 5; color: SplitHandle.pressed ? "#ff5a1f" : SplitHandle.hovered ? "#4a4e57" : "#2a2d33" }
+            handle: Rectangle { implicitHeight: 5; color: SplitHandle.pressed ? "#ff5a1f" : SplitHandle.hovered ? Theme.border : Theme.surface2 }
 
             RacksPanel {
                 id: racksPanel
@@ -248,12 +248,13 @@ Window {
         Btn { text: "Open"; visible: engine.hasLogic; onClicked: openDialog.open() }
         Btn { text: "Save"; visible: engine.hasLogic; onClicked: saveDialog.open() }
         Btn { text: "Export"; visible: engine.hasLogic; onClicked: exportDialog.open() }
+        Btn { text: Theme.light ? "Dark" : "Light"; onClicked: { Theme.light = !Theme.light; engine.run("localStorage.setItem('phase.theme','" + (Theme.light ? "light" : "dark") + "')") } }
         Btn { text: "Welcome"; visible: engine.hasLogic; onClicked: welcomeDialog.open() }
         Btn { text: "Settings"; visible: engine.hasLogic; onClicked: settingsDialog.open() }
         Item { width: 8; height: 1 }
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            color: "#9aa0a8"; font.pixelSize: 13
+            color: Theme.dim; font.pixelSize: 13
             text: "step " + engine.step + "   level " + engine.level.toFixed(2) + "   |   " + engine.audio + "   |   " + engine.status
         }
     }

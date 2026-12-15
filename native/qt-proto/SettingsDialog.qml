@@ -17,7 +17,7 @@ Item {
     function setAudio(c) { audio = engine.setAudio(c) }
     function list(a) { return (a || []).map(v => ({ value: v, label: String(v) })) }
 
-    Rectangle { anchors.fill: parent; color: "#aa000000"; MouseArea { anchors.fill: parent; onClicked: root.close() } }
+    Rectangle { anchors.fill: parent; color: Theme.scrim; MouseArea { anchors.fill: parent; onClicked: root.close() } }
 
     component Row2: Item {
         id: r
@@ -26,8 +26,8 @@ Item {
         default property alias content: slot.data
         width: parent ? parent.width : 0
         height: Math.max(44, hintText.visible ? 22 + hintText.implicitHeight + 8 : 44)
-        Text { x: 0; y: 6; width: parent.width - 240; text: r.label; color: "#d8dbe0"; font.pixelSize: 13 }
-        Text { id: hintText; x: 0; y: 24; width: parent.width - 250; visible: r.hint !== ""; text: r.hint; color: "#6a6e76"; font.pixelSize: 11; wrapMode: Text.WordWrap }
+        Text { x: 0; y: 6; width: parent.width - 240; text: r.label; color: Theme.text2; font.pixelSize: 13 }
+        Text { id: hintText; x: 0; y: 24; width: parent.width - 250; visible: r.hint !== ""; text: r.hint; color: Theme.faint; font.pixelSize: 11; wrapMode: Text.WordWrap }
         Row { id: slot; anchors.right: parent.right; y: 0; spacing: 8 }
     }
     component Section: Text { width: parent.width; topPadding: 14; text: ""; color: "#ff5a1f"; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1 }
@@ -36,7 +36,7 @@ Item {
         property bool on: false
         signal toggled(bool v)
         width: 40; height: 22; radius: 11; y: 4
-        color: on ? "#ff5a1f" : "#33363d"
+        color: on ? "#ff5a1f" : Theme.hover
         Rectangle { x: sw.on ? 20 : 2; y: 2; width: 18; height: 18; radius: 9; color: "white"; Behavior on x { NumberAnimation { duration: 90 } } }
         MouseArea { anchors.fill: parent; onClicked: sw.toggled(!sw.on) }
     }
@@ -44,10 +44,10 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         width: 560; height: Math.min(parent.height - 60, 680); radius: 12
-        color: "#1b1d21"; border.width: 1; border.color: "#33363d"
+        color: Theme.bg; border.width: 1; border.color: Theme.hover
         MouseArea { anchors.fill: parent }
 
-        Text { id: title; x: 24; y: 18; text: "SETTINGS"; color: "#f0f0f0"; font.pixelSize: 16; font.weight: Font.DemiBold; font.letterSpacing: 1 }
+        Text { id: title; x: 24; y: 18; text: "SETTINGS"; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold; font.letterSpacing: 1 }
         Flickable {
             id: flick
             x: 24; y: 52; width: parent.width - 48; height: parent.height - 52 - 60

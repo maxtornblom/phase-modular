@@ -26,8 +26,8 @@ Item {
         x: root.mx; y: root.my
         width: 220; height: Math.min(col.height + 12, root.height - root.my - 8)
         radius: 8
-        color: "#25282d"
-        border.width: 1; border.color: "#3a3d44"
+        color: Theme.surface
+        border.width: 1; border.color: Theme.pressed
 
         Flickable {
             anchors { fill: parent; margins: 6 }
@@ -45,19 +45,19 @@ Item {
                     width: col.width
                     height: modelData.sep ? 9 : modelData.heading !== undefined ? 24 : 28
 
-                    Rectangle { visible: row.modelData.sep === true; x: 4; y: 4; width: parent.width - 8; height: 1; color: "#3a3d44" }
-                    Text { visible: row.modelData.heading !== undefined; x: 8; y: 6; text: row.modelData.heading || ""; color: "#7d8089"; font.pixelSize: 10; font.letterSpacing: 0.8; font.capitalization: Font.AllUppercase }
+                    Rectangle { visible: row.modelData.sep === true; x: 4; y: 4; width: parent.width - 8; height: 1; color: Theme.pressed }
+                    Text { visible: row.modelData.heading !== undefined; x: 8; y: 6; text: row.modelData.heading || ""; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 0.8; font.capitalization: Font.AllUppercase }
                     Rectangle {
                         visible: row.modelData.label !== undefined
                         anchors.fill: parent; radius: 5
-                        color: mouse.containsMouse && !row.modelData.disabled ? "#33363d" : "transparent"
+                        color: mouse.containsMouse && !row.modelData.disabled ? Theme.hover : "transparent"
                         Text {
                             x: 8; anchors.verticalCenter: parent.verticalCenter
                             text: (row.modelData.checked ? "✓ " : "") + (row.modelData.label || "")
-                            color: row.modelData.disabled ? "#5c6068" : row.modelData.danger ? "#ff6b6b" : "#e8e8e8"
+                            color: row.modelData.disabled ? Theme.faint : row.modelData.danger ? "#ff6b6b" : Theme.text
                             font.pixelSize: 13
                         }
-                        Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: row.modelData.hint || ""; color: "#7d8089"; font.pixelSize: 11 }
+                        Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: row.modelData.hint || ""; color: Theme.faint; font.pixelSize: 11 }
                         MouseArea {
                             id: mouse
                             anchors.fill: parent

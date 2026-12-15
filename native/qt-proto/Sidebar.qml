@@ -10,7 +10,7 @@ Rectangle {
     signal dropped(string type, real width, real sx, real sy)  // a drag released at this window position
     signal dragging(var item, real sx, real sy)                // null item = no drag in progress
 
-    color: "#202226"
+    color: Theme.panel
     border.width: 0
 
     Flickable {
@@ -29,16 +29,16 @@ Rectangle {
                     required property var modelData
                     width: col.width
                     visible: modelData.list.length > 0
-                    Text { text: modelData.h.toUpperCase(); color: "#6a6e76"; font.pixelSize: 10; font.letterSpacing: 1; height: 26; verticalAlignment: Text.AlignVCenter }
+                    Text { text: modelData.h.toUpperCase(); color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 26; verticalAlignment: Text.AlignVCenter }
                     Repeater {
                         model: modelData.list
                         Rectangle {
                             required property var modelData
                             objectName: "sbitem-" + modelData.type
                             width: col.width; height: 30; radius: 6
-                            color: m.containsMouse ? "#2e3136" : "transparent"
+                            color: m.containsMouse ? Theme.selected : "transparent"
                             Rectangle { x: 6; y: 7; width: 4; height: 16; radius: 2; color: modelData.color }
-                            Text { x: 20; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: "#d8dbe0"; font.pixelSize: 13 }
+                            Text { x: 20; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text2; font.pixelSize: 13 }
                             MouseArea {
                                 id: m
                                 anchors.fill: parent
