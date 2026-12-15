@@ -6,6 +6,7 @@ Item {
     id: root
     property var engine
     property string kind: "mix"          // mix | stems | midi
+    property int bits: 24                // 16 or 24 bit WAV
     property var rangeBars: 16           // bars, or -1 for the whole song
     property var info: ({ songBars: 0, tracks: [], genre: "", bpm: 0 })   // read when the dialog opens
     readonly property int bars: rangeBars < 0 ? Math.max(1, info.songBars) : rangeBars
@@ -25,13 +26,13 @@ Item {
         fileMode: FileDialog.SaveFile
         onAccepted: {
             if (root.kind === "midi") { const err = engine.exportMidi(selectedFile, root.rangeBars < 0 ? -1 : root.bars); root.note = err }
-            else engine.exportMix(selectedFile, root.rangeBars < 0 ? -1 : root.bars)
+            else engine.exportMix(selectedFile, root.rangeBars < 0 ? -1 : root.bars, root.bits)
         }
     }
     FolderDialog {
         id: folderDialog
         title: "Choose a folder for the stems"
-        onAccepted: engine.exportStems(selectedFolder, root.rangeBars < 0 ? -1 : root.bars)
+        onAccepted: engine.exportStems(selectedFolder, root.rangeBars < 0 ? -1 : root.bars, root.bits)
     }
 
     Rectangle {
@@ -75,6 +76,21 @@ Item {
                         border.width: root.rangeBars === modelData ? 1 : 0; border.color: "#ff5a1f"
                         Text { id: rl; anchors.centerIn: parent; color: Theme.text2; font.pixelSize: 12; text: modelData < 0 ? "Whole song (" + root.info.songBars + ")" : modelData + " bars" }
                         MouseArea { anchors.fill: parent; enabled: !engine.exportBusy; onClicked: root.rangeBars = modelData }
+                    }
+                }
+            }
+            Row {
+                visible: root.kind !== "midi"; spacing: 6
+                Text { anchors.verticalCenter: parent.verticalCenter; text: "Quality"; color: Theme.dim; font.pixelSize: 12; rightPadding: 8 }
+                Repeater {
+                    model: [16, 24]
+                    Rectangle {
+                        required property var modelData
+                        width: ql.implicitWidth + 20; height: 28; radius: 6
+                        color: root.bits === modelData ? Theme.selected : Theme.surface
+                        border.width: root.bits === modelData ? 1 : 0; border.color: "#ff5a1f"
+                        Text { id: ql; anchors.centerIn: parent; color: Theme.text2; font.pixelSize: 12; text: modelData + "-bit WAV" }
+                        MouseArea { anchors.fill: parent; enabled: !engine.exportBusy; onClicked: root.bits = modelData }
                     }
                 }
             }

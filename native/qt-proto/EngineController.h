@@ -121,8 +121,8 @@ public:
     Q_INVOKABLE void newPatch() { act("newPatch", {}); }
 
     /** Export (EngineExport.cpp): `bars` < 0 renders the whole song. Rendering runs on a thread; progress is in exportStatus. */
-    Q_INVOKABLE void exportMix(const QUrl& file, int bars);
-    Q_INVOKABLE void exportStems(const QUrl& dir, int bars);
+    Q_INVOKABLE void exportMix(const QUrl& file, int bars, int bits = 16);
+    Q_INVOKABLE void exportStems(const QUrl& dir, int bars, int bits = 16);
     Q_INVOKABLE QString exportMidi(const QUrl& file, int bars);
     Q_INVOKABLE void cancelExport() { exportCancel_ = true; }
     QString exportStatus() const { return exportStatus_; }
@@ -225,7 +225,7 @@ private:
     bool exportBusy_ = false;
     std::atomic<bool> exportCancel_{false};
     std::thread exportThread_;
-    void runExport(std::vector<std::pair<QString, phase::PatchSnapshot>> jobs, int bars);
+    void runExport(std::vector<std::pair<QString, phase::PatchSnapshot>> jobs, int bars, int bits);
     QVariantMap globals_;
     QHash<QString, double> meters_;
     QVariantMap arrange_;

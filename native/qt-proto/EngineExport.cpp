@@ -16,30 +16,40 @@
 
 namespace
 {
-QByteArray wav16(const std::vector<float>& left, const std::vector<float>& right, double sampleRate)
+QByteArray wavPcm(const std::vector<float>& left, const std::vector<float>& right, double sampleRate, int bits)
 {
+    const quint32 bytes = bits == 24 ? 3 : 2;
     const quint32 frames = (quint32) std::min(left.size(), right.size());
-    const quint32 dataSize = frames * 4;
+    const quint32 dataSize = frames * 2 * bytes;
     const quint32 sr = (quint32) std::lround(sampleRate);
     QByteArray out;
     out.reserve((int) dataSize + 44);
     auto u32 = [&](quint32 v) { for (int i = 0; i < 4; ++i) out.append((char) ((v >> (8 * i)) & 255)); };
     auto u16 = [&](quint16 v) { out.append((char) (v & 255)); out.append((char) (v >> 8)); };
     out.append("RIFF", 4); u32(36 + dataSize); out.append("WAVE", 4); out.append("fmt ", 4);
-    u32(16); u16(1); u16(2); u32(sr); u32(sr * 4); u16(4); u16(16);
+    u32(16); u16(1); u16(2); u32(sr); u32(sr * 2 * bytes); u16((quint16) (2 * bytes)); u16((quint16) bits);
     out.append("data", 4); u32(dataSize);
     auto toI16 = [](float x) -> qint16 {
         const float s = std::isfinite(x) ? std::clamp(x, -1.0f, 1.0f) : 0.0f;
         return (qint16) (s < 0 ? (int) (s * 32768.0f) : (int) (s * 32767.0f));
     };
-    for (quint32 i = 0; i < frames; ++i) { u16((quint16) toI16(left[i])); u16((quint16) toI16(right[i])); }
+    auto toI24 = [](float x) -> qint32 {
+        const float s = std::isfinite(x) ? std::clamp(x, -1.0f, 1.0f) : 0.0f;
+        return (qint32) std::lround(s * 8388607.0f);
+    };
+    auto put24 = [&](float x) { const qint32 v = toI24(x); out.append((char) (v & 255)); out.append((char) ((v >> 8) & 255)); out.append((char) ((v >> 16) & 255)); };
+    for (quint32 i = 0; i < frames; ++i)
+    {
+        if (bits == 24) { put24(left[i]); put24(right[i]); }
+        else { u16((quint16) toI16(left[i])); u16((quint16) toI16(right[i])); }
+    }
     return out;
 }
 
 QString fileName(const QString& s) { return s.toLower().replace(QRegularExpression("[^a-z0-9]+"), "-"); }
 } // namespace
 
-void EngineController::runExport(std::vector<std::pair<QString, phase::PatchSnapshot>> jobs, int bars)
+void EngineController::runExport(std::vector<std::pair<QString, phase::PatchSnapshot>> jobs, int bars, int bits)
 {
     if (exportBusy_) return;
     if (exportThread_.joinable()) exportThread_.join();
@@ -50,7 +60,7 @@ void EngineController::runExport(std::vector<std::pair<QString, phase::PatchSnap
     const uint64_t seed = QRandomGenerator::global()->generate64();
     const double sr = 48000;
     QPointer<EngineController> self(this);
-    exportThread_ = std::thread([self, jobs = std::move(jobs), bars, seed, sr]() {
+    exportThread_ = std::thread([self, jobs = std::move(jobs), bars, bits, seed, sr]() {
         auto post = [self](std::function<void(EngineController&)> fn) {
             QMetaObject::invokeMethod(self.data(), [self, fn] { if (self) fn(*self); }, Qt::QueuedConnection);
         };
@@ -66,7 +76,7 @@ void EngineController::runExport(std::vector<std::pair<QString, phase::PatchSnap
             if (!self || self->exportCancel_) { result = "Cancelled"; break; }
             QFile f(jobs[i].first);
             if (!f.open(QIODevice::WriteOnly)) { result = "Could not write " + jobs[i].first; break; }
-            f.write(wav16(r.left, r.right, r.sampleRate));
+            f.write(wavPcm(r.left, r.right, r.sampleRate, bits));
             ++saved;
         }
         if (result.isEmpty()) result = saved == 1 ? "Saved" : QString("%1 files saved").arg(saved);
@@ -74,16 +84,16 @@ void EngineController::runExport(std::vector<std::pair<QString, phase::PatchSnap
     });
 }
 
-void EngineController::exportMix(const QUrl& file, int bars)
+void EngineController::exportMix(const QUrl& file, int bars, int bits)
 {
     const auto p = loadPatchJson(js_.evaluate("phase.snapshotJson()").toString().toUtf8());
     if (!p.ok) { exportStatus_ = p.error; emit exportChanged(); return; }
     std::vector<std::pair<QString, phase::PatchSnapshot>> jobs;
     jobs.emplace_back(file.toLocalFile(), p.snapshot);
-    runExport(std::move(jobs), bars);
+    runExport(std::move(jobs), bars, bits);
 }
 
-void EngineController::exportStems(const QUrl& dir, int bars)
+void EngineController::exportStems(const QUrl& dir, int bars, int bits)
 {
     const QVariantMap info = js_.evaluate("phase.exportInfo()").toVariant().toMap();
     const QString base = QString("phase-%1-%2bpm").arg(info["genre"].toString()).arg(info["bpm"].toInt());
@@ -97,7 +107,7 @@ void EngineController::exportStems(const QUrl& dir, int bars)
         jobs.emplace_back(QDir(dir.toLocalFile()).filePath(QString("%1-%2-%3.wav").arg(base).arg(++n).arg(fileName(m["label"].toString()))), p.snapshot);
     }
     if (jobs.empty()) { exportStatus_ = "No parts to export"; emit exportChanged(); return; }
-    runExport(std::move(jobs), bars);
+    runExport(std::move(jobs), bars, bits);
 }
 
 QString EngineController::exportMidi(const QUrl& file, int bars)
