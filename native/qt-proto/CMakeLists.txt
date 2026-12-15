@@ -35,9 +35,10 @@ target_link_libraries(phase_qt_proto PRIVATE Qt6::Quick Qt6::Test phase_core juc
 
 # ---- packaging: `cmake --install` puts the program, the logic bundle (run scripts/bundle-logic.mjs first), the desktop entry and the icon in place
 set(PHASE_LOGIC ${CMAKE_CURRENT_SOURCE_DIR}/data/logic.js)
-add_custom_command(TARGET phase_qt_proto POST_BUILD
+add_custom_target(phase_logic ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PHASE_LOGIC} $<TARGET_FILE_DIR:phase_qt_proto>/logic.js
     COMMENT "logic bundle next to the program")
+add_dependencies(phase_logic phase_qt_proto)
 install(TARGETS phase_qt_proto RUNTIME DESTINATION bin COMPONENT phase)
 install(FILES ${PHASE_LOGIC} DESTINATION share/phase COMPONENT phase)
 install(FILES packaging/phase.desktop DESTINATION share/applications COMPONENT phase)
