@@ -90,7 +90,7 @@ Item {
         onPositionChanged: (m) => {
             if (!pressed) return
             const y = mapToItem(null, m.x, m.y).y
-            root.emitNorm(root.n + (lastY - y) / ((m.modifiers & Qt.ShiftModifier) ? 700 : 160))
+            root.emitNorm(root.n + (lastY - y) / ((m.modifiers & Qt.ShiftModifier) ? 700 : 160 / Prefs.knobSensitivity))
             lastY = y
         }
         onDoubleClicked: root.moved(root.def)

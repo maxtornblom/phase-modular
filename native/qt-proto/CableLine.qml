@@ -25,8 +25,8 @@ Shape {
         capStyle: ShapePath.RoundCap
         startX: root.x1; startY: root.y1 + 2
         PathCubic {
-            control1X: root.x1 + root.dx; control1Y: root.y1 + root.sag + 2
-            control2X: root.x2 - root.dx; control2Y: root.y2 + root.sag + 2
+            control1X: Prefs.straightCables ? root.x1 + (root.x2 - root.x1) / 3 : root.x1 + root.dx; control1Y: Prefs.straightCables ? root.y1 + (root.y2 - root.y1) / 3 + 2 : root.y1 + root.sag + 2
+            control2X: Prefs.straightCables ? root.x1 + 2 * (root.x2 - root.x1) / 3 : root.x2 - root.dx; control2Y: Prefs.straightCables ? root.y1 + 2 * (root.y2 - root.y1) / 3 + 2 : root.y2 + root.sag + 2
             x: root.x2; y: root.y2 + 2
         }
     }
@@ -39,8 +39,8 @@ Shape {
         capStyle: ShapePath.RoundCap
         startX: root.x1; startY: root.y1
         PathCubic {
-            control1X: root.x1 + root.dx; control1Y: root.y1 + root.sag
-            control2X: root.x2 - root.dx; control2Y: root.y2 + root.sag
+            control1X: Prefs.straightCables ? root.x1 + (root.x2 - root.x1) / 3 : root.x1 + root.dx; control1Y: Prefs.straightCables ? root.y1 + (root.y2 - root.y1) / 3 : root.y1 + root.sag
+            control2X: Prefs.straightCables ? root.x1 + 2 * (root.x2 - root.x1) / 3 : root.x2 - root.dx; control2Y: Prefs.straightCables ? root.y1 + 2 * (root.y2 - root.y1) / 3 : root.y2 + root.sag
             x: root.x2; y: root.y2
         }
     }
