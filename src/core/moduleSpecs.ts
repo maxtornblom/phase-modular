@@ -260,6 +260,8 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [
       sel('length', 'LEN', opts('4', '8', '12', '16', '24', '32'), '16'),
       sel('mode', 'MODE', optsL(['melodic', 'Melo'], ['rhythmic', 'Rhyth'], ['drums', 'Drum']), 'melodic'),
+      sel('rhythm', 'RHYTHM', optsL(['free', 'Free'], ['euclid', 'Euclid']), 'free'),
+      knob('pulses', 'PULSES', 1, 16, 5, { int: true }),
       knob('density', 'DENS', 0, 1, 0.55),
       knob('prob', 'PROB', 0, 1, 0.25),
       knob('evolve', 'EVOLVE', 0, 1, 0.3),
@@ -267,7 +269,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('octave', 'OCT', 1, 5, 3, { int: true }),
       knob('gate', 'GATE', 0.1, 2, 0.6),
     ],
-    description: 'Evolving step sequencer. Patch NOTE out into a synth or drum TRIG.',
+    description: 'Evolving step sequencer. Patch NOTE out into a synth or drum TRIG. RHYTHM Euclid spreads PULSES notes evenly over the steps.',
   },
   lfo: {
     type: 'lfo',
@@ -470,6 +472,51 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [knob('attack', 'ATTACK', -1, 1, 0.5), knob('sustain', 'SUSTAIN', -1, 1, 0)],
     description: 'Shapes the hit and the tail separately: punchier drums or a softer, tighter sound.',
   },
+  noise: {
+    type: 'noise',
+    label: 'Noise',
+    short: 'NSE',
+    category: 'source',
+    color: '#9aa7b4',
+    width: 150,
+    ports: [cutMod, audioOut],
+    params: [sel('colour', 'COLOUR', optsL(['white', 'White'], ['pink', 'Pink'], ['brown', 'Brown']), 'white'), knob('tone', 'TONE', 200, 16000, 12000, { curve: 'exp', unit: 'Hz' }), knob('level', 'LEVEL', 0, 1, 0.5)],
+    description: 'Free-running noise, white, pink or brown. Patch an LFO into CUT for sweeps and risers. Not clocked: it sounds as long as it is cabled.',
+  },
+  osc: {
+    type: 'osc',
+    label: 'Oscillator',
+    short: 'OSC',
+    category: 'source',
+    color: '#e0a458',
+    width: 190,
+    ports: [{ id: 'pitch', label: 'PITCH', type: 'mod', dir: 'in' }, audioOut],
+    params: [
+      sel('wave', 'WAVE', waves, 'sine'),
+      knob('freq', 'FREQ', 20, 2000, 110, { curve: 'exp', unit: 'Hz' }),
+      knob('fine', 'FINE', -100, 100, 0, { unit: 'ct' }),
+      knob('level', 'LEVEL', 0, 1, 0.5),
+    ],
+    description: 'A plain oscillator at a fixed pitch. Patch an LFO into PITCH for vibrato or sirens. Not clocked.',
+  },
+  drone: {
+    type: 'drone',
+    label: 'Drone',
+    short: 'DRN',
+    category: 'source',
+    color: '#7a8fd6',
+    width: 190,
+    ports: [cutMod, audioOut],
+    params: [
+      sel('wave', 'WAVE', waves, 'saw'),
+      sel('interval', 'NOTE', optsL(['root', 'Root'], ['third', 'Min 3rd'], ['fifth', 'Fifth'], ['octave', 'Octave']), 'root'),
+      knob('octave', 'OCT', -2, 2, 0, { int: true }),
+      knob('detune', 'DETUNE', 0, 30, 8, { unit: 'ct' }),
+      knob('cutoff', 'CUTOFF', 100, 6000, 900, { curve: 'exp', unit: 'Hz' }),
+      knob('level', 'LEVEL', 0, 1, 0.5),
+    ],
+    description: 'Holds one note of the patch key with three slightly detuned oscillators and a filter. Follows the KEY setting. Not clocked.',
+  },
   flanger: {
     type: 'flanger',
     label: 'Flanger',
@@ -488,7 +535,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone'];
 export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {

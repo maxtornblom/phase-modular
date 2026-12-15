@@ -103,3 +103,51 @@ TEST_CASE("transient: attack up makes a click louder, attack down quieter, flat 
     CHECK(peak(run({ ExtraKind::transient, -1, 0, 0, 0 }, click)) < 0.8f * peak(click));
     CHECK(peak(run({ ExtraKind::transient, 0, 0, 0, 0 }, click)) == doctest::Approx(peak(click)).epsilon(0.01));
 }
+
+#include "modules/ToneGen.h"
+
+namespace
+{
+std::vector<float> tone(const ToneParams& p, int n, int key = 9, const float* cut = nullptr, const float* pitch = nullptr)
+{
+    ToneGenState st(7);
+    const TimeGrid g = grid();
+    std::vector<float> out((size_t) n);
+    for (int i = 0; i < n; i += 128) st.render(p, out.data() + i, std::min(128, n - i), g, i, key, cut ? cut + i : nullptr, pitch ? pitch + i : nullptr);
+    return out;
+}
+int crossings(const std::vector<float>& v)
+{
+    int c = 0;
+    for (size_t i = 1; i < v.size(); ++i) c += (v[i - 1] < 0) != (v[i] < 0);
+    return c;
+}
+} // namespace
+
+TEST_CASE("noise: makes sound, brown has less treble than white, level 0 is silent")
+{
+    ToneParams white; white.kind = ToneKind::noise; white.a = 0; white.b = 16000; white.c = 0.5;
+    ToneParams brown = white; brown.a = 2;
+    const auto w = tone(white, 24000), b = tone(brown, 24000);
+    CHECK(rms(w) > 0.05);
+    CHECK(crossings(b) < crossings(w) / 2); // smoother: fewer zero crossings
+    ToneParams off = white; off.c = 0;
+    CHECK(rms(tone(off, 4800)) == doctest::Approx(0.0).epsilon(1e-6));
+}
+
+TEST_CASE("osc: sits at its frequency and a +1200 cent pitch input doubles it")
+{
+    ToneParams o; o.kind = ToneKind::osc; o.wave = dsp::Osc::Wave::sine; o.a = 200; o.b = 0; o.c = 0.5;
+    CHECK(crossings(tone(o, 48000)) == doctest::Approx(400).epsilon(0.02)); // 200 Hz = 400 crossings per second
+    std::vector<float> up(48000, 1200.0f);
+    CHECK(crossings(tone(o, 48000, 9, nullptr, up.data())) == doctest::Approx(800).epsilon(0.02));
+}
+
+TEST_CASE("drone: holds the key note, and the key moves it")
+{
+    ToneParams d; d.kind = ToneKind::drone; d.wave = dsp::Osc::Wave::sine; d.a = 0; d.b = 0; d.c = 0; d.d = 6000; d.e = 0.5;
+    CHECK(crossings(tone(d, 48000, 9)) == doctest::Approx(220).epsilon(0.03));   // key A: 36 + 9 = MIDI 45 = 110 Hz
+    CHECK(crossings(tone(d, 48000, 2)) == doctest::Approx(147.7).epsilon(0.03)); // key D: MIDI 38 = 73.4 Hz
+    d.a = 12;
+    CHECK(crossings(tone(d, 48000, 9)) == doctest::Approx(440).epsilon(0.03));   // an octave up
+}

@@ -164,12 +164,17 @@ export function generateLead(rng: Rng, mode: string): NotePattern {
   return { kind: 'notes', length: len, steps };
 }
 
-export function generateSequence(rng: Rng, length: number, range: number, mode: string): NotePattern {
+/** Euclidean rhythm: `pulses` hits spread as evenly as possible over `length` steps. */
+export const euclidHit = (step: number, length: number, pulses: number): boolean => pulses > 0 && (step * pulses) % length < pulses;
+
+/** With `euclid` > 0 the pattern holds exactly that many evenly spread notes (every one plays); otherwise every step is a candidate, as before. */
+export function generateSequence(rng: Rng, length: number, range: number, mode: string, euclid = 0): NotePattern {
   const steps = blank(length);
   let deg = 0;
   for (let s = 0; s < length; s++) {
+    if (euclid > 0 && !euclidHit(s, length, Math.min(euclid, length))) continue;
     const strong = s % 4 === 0;
-    const w = strong ? rng.range(0.6, 1) : rng.range(0.1, 0.9);
+    const w = euclid > 0 ? 1 : strong ? rng.range(0.6, 1) : rng.range(0.1, 0.9);
     if (mode === 'drums') {
       put(steps, s, { w, deg: rng.weighted([[0, strong ? 5 : 1], [1, 1], [2, 1], [3, 3], [4, 1], [5, 2]]), acc: strong });
     } else if (mode === 'rhythmic') {

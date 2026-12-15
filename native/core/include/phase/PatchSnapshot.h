@@ -16,6 +16,7 @@ enum class ModuleType : uint8_t
     output, clock, drums, bass, lead, pad, sequencer, lfo,
     reverb, delay, distortion, lowpass, highpass, compressor, bitcrusher, chorus, flanger,
     fold, eq, duck, tremolo, ringmod, transient,
+    noise, osc, drone,
     unknown
 };
 

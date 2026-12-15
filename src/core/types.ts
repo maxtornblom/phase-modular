@@ -50,7 +50,10 @@ export type ModuleType =
   | 'duck'
   | 'tremolo'
   | 'ringmod'
-  | 'transient';
+  | 'transient'
+  | 'noise'
+  | 'osc'
+  | 'drone';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {

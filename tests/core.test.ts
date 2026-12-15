@@ -164,3 +164,16 @@ describe('wav', () => {
     expect(buf.byteLength).toBe(44 + n * 4);
   });
 });
+
+describe('euclidean sequencer rhythm', () => {
+  it('spreads exactly N hits over the steps, with the classic E(3,8) and E(5,16) shapes', async () => {
+    const { euclidHit, generateSequence } = await import('../src/core/generate/melodic');
+    const hits = (len: number, k: number) => Array.from({ length: len }, (_, s) => (euclidHit(s, len, k) ? 'x' : '.')).join('');
+    expect(hits(8, 3)).toBe('x..x..x.');
+    expect(hits(16, 5).split('x').length - 1).toBe(5);
+    expect(hits(12, 12)).toBe('xxxxxxxxxxxx');
+    const p = generateSequence(new Rng(4), 16, 7, 'melodic', 5);
+    expect(p.steps.filter((s) => s.w > 0).length).toBe(5);
+    expect(p.steps.filter((s) => s.w > 0).every((s) => s.w === 1)).toBe(true);
+  });
+});

@@ -83,3 +83,14 @@ describe('rack files', () => {
     expect(() => addRackFileText('{"hello":1}', 0, 0)).toThrow();
   });
 });
+
+describe('free-running generators', () => {
+  it('noise, osc and drone are cabled to the output when added', () => {
+    for (const type of ['noise', 'osc', 'drone'] as const) {
+      const id = actions.addModule(type, 100, 100);
+      const p = store.get().patch;
+      const out = p.modules.find((m) => m.type === 'output' && !m.rack)!;
+      expect(p.cables.some((c) => c.from.module === id && c.to.module === out.id)).toBe(true);
+    }
+  });
+});

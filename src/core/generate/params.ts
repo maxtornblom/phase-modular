@@ -19,7 +19,7 @@ export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['patter
     case 'lead':
       return generateLead(rng, String(p.mode));
     case 'sequencer':
-      return generateSequence(rng, Number(p.length), Number(p.range), String(p.mode));
+      return generateSequence(rng, Number(p.length), Number(p.range), String(p.mode), p.rhythm === 'euclid' ? Number(p.pulses ?? 5) : 0);
     default:
       return undefined;
   }
@@ -129,6 +129,15 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       break;
     case 'ringmod':
       Object.assign(p, { freq: R(80, 600), mix: R(0.2, 0.6) });
+      break;
+    case 'noise':
+      Object.assign(p, { colour: rng.pick(['white', 'pink', 'brown']), tone: R(1500, 9000), level: R(0.2, 0.45) });
+      break;
+    case 'osc':
+      Object.assign(p, { wave: rng.pick(['sine', 'triangle', 'saw']), freq: R(55, 440), fine: R(-15, 15), level: R(0.25, 0.5) });
+      break;
+    case 'drone':
+      Object.assign(p, { wave: rng.pick(['saw', 'square', 'triangle']), interval: rng.pick(['root', 'root', 'fifth', 'third']), octave: rng.int(-1, 1), detune: R(4, 16), cutoff: R(300, 1600), level: R(0.3, 0.5) });
       break;
     case 'transient':
       Object.assign(p, { attack: R(0.2, 0.8), sustain: R(-0.3, 0.3) });
