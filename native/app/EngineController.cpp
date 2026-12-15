@@ -277,10 +277,10 @@ QString EngineController::audioText() const
     return QString("%1 @ %2 Hz, block %3, xruns %4").arg(QString::fromStdString(audio_->deviceName())).arg(audio_->sampleRate()).arg(audio_->blockSize()).arg(audio_->xruns());
 }
 
-void EngineController::play()
+void EngineController::play(bool resume)
 {
     if (playing_) return;
-    engine_.play();
+    engine_.play(resume);
     playing_ = true;
     owed_ = 0;
     pending_.clear();

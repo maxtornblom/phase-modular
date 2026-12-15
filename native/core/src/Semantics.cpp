@@ -29,7 +29,7 @@ constexpr PortList L(const PortDef (&a)[N]) { return { a, (int) N }; }
 
 constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "pad", "sequencer", "lfo",
                                    "reverb", "delay", "distortion", "lowpass", "highpass", "compressor",
-                                   "bitcrusher", "chorus", "flanger" };
+                                   "bitcrusher", "chorus", "flanger", "fold", "eq", "duck", "tremolo" };
 } // namespace
 
 PortList modulePorts(ModuleType t) noexcept
@@ -52,7 +52,11 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::compressor:
         case ModuleType::bitcrusher:
         case ModuleType::chorus:
-        case ModuleType::flanger: return L(pFx);
+        case ModuleType::flanger:
+        case ModuleType::fold:
+        case ModuleType::eq:
+        case ModuleType::duck:
+        case ModuleType::tremolo: return L(pFx);
         case ModuleType::unknown: break;
     }
     return { nullptr, 0 };

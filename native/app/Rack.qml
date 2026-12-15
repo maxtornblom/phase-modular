@@ -161,6 +161,22 @@ Item {
     }
 
     // Select a module and bring it to the middle of the view.
+    // Zoom in on one module (double-click, or F with it selected); the same again, or F with nothing selected, fits the whole rack.
+    property string zoomedId: ""
+    function zoomToModule(id) {
+        const m = layout.find(x => x.id === id)
+        if (!m) return
+        if (zoomedId === id) { zoomedId = ""; userMoved = false; fit(); return }
+        selectedId = id
+        zoomedId = id
+        const q = pos[id] || m
+        const z = Math.max(zMin, Math.min(zMax, 0.8 * Math.min(width / m.w, (height - topInset) / m.h)))
+        zoom = z
+        panX = width / 2 - (q.x + m.w / 2) * z
+        panY = topInset + (height - topInset) / 2 - (q.y + m.h / 2) * z
+        userMoved = true
+    }
+
     function focusModule(id) {
         const m = layout.find(x => x.id === id)
         if (!m) return
@@ -312,7 +328,7 @@ Item {
 
     Keys.onPressed: (e) => {
         const c = Qt.point(width / 2, height / 2)
-        if (e.key === Qt.Key_F) { userMoved = false; fit() }
+        if (e.key === Qt.Key_F) { if (selectedId !== "") zoomToModule(selectedId); else { zoomedId = ""; userMoved = false; fit() } }
         else if (e.key === Qt.Key_Plus || e.key === Qt.Key_Equal) zoomAt(c, zoom * 1.2)
         else if (e.key === Qt.Key_Minus) zoomAt(c, zoom / 1.2)
         else if (e.key === Qt.Key_C && !(e.modifiers & Qt.ControlModifier)) addNote()

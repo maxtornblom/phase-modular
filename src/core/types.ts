@@ -44,7 +44,11 @@ export type ModuleType =
   | 'compressor'
   | 'bitcrusher'
   | 'chorus'
-  | 'flanger';
+  | 'flanger'
+  | 'fold'
+  | 'eq'
+  | 'duck'
+  | 'tremolo';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {

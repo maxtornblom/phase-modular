@@ -44,5 +44,10 @@ export function createEngineModule(type: ModuleType, id: string, env: EngineEnv)
       return new ChorusModule(id, env);
     case 'flanger':
       return new FlangerModule(id, env);
+    case 'fold':
+    case 'eq':
+    case 'duck':
+    case 'tremolo':
+      throw new Error(`${type} exists only in the native engine`);
   }
 }

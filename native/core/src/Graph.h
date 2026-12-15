@@ -5,6 +5,7 @@
 
 #include "modules/Bass.h"
 #include "modules/Bitcrusher.h"
+#include "modules/ExtraFx.h"
 #include "modules/Clock.h"
 #include "modules/Compressor.h"
 #include "modules/Distortion.h"
@@ -45,6 +46,7 @@ enum class NodeKind : uint8_t
     bitcrusher,
     compressor,
     reverb,
+    extra,   // fold / eq / duck / tremolo (modules/ExtraFx.h)
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
 };
@@ -82,6 +84,8 @@ struct CompiledModule
     std::shared_ptr<BitcrusherState> bitcrusher;
     std::unique_ptr<CompressorParams> compressorParams;
     std::shared_ptr<CompressorState> compressor;
+    std::unique_ptr<ExtraParams> extraParams;
+    std::shared_ptr<ExtraFxState> extra;
     std::unique_ptr<ReverbParams> reverbParams;
     std::shared_ptr<ReverbState> reverb;
     ModInputs mod;                 // mod cables into this module's mod inputs (ModRouting.h)
