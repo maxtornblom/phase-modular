@@ -19,7 +19,7 @@ Item {
     function open() { note = ""; info = engine.eval("phase.exportInfo()"); if (rangeBars < 0 && info.songBars === 0) rangeBars = 16; visible = true }
     function close() { if (!engine.exportBusy) visible = false }
 
-    Rectangle { anchors.fill: parent; color: Theme.scrim; MouseArea { anchors.fill: parent; onClicked: root.close() } }
+    Rectangle { anchors.fill: parent; color: Theme.scrim; MouseArea { anchors.fill: parent; onClicked: root.close(); onWheel: (w) => { w.accepted = true } } }   // scrolling in a dialog must not reach the rack behind it
 
     FileDialog {
         id: saveDialog

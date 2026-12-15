@@ -63,6 +63,7 @@ Window {
 
     TopBar {
         id: topBar
+        enabled: !window.dialogOpen
         engine: engine; menu: menu
         width: parent.width
         visible: engine.hasLogic
@@ -76,6 +77,8 @@ Window {
         onArrangeToggled: window.showPanel("arrange", true)
     }
     property string partMode: topBar.partMode
+    // while a dialog is open the main window behind it ignores the mouse, wheel included (scrolling a dialog must not zoom the rack)
+    readonly property bool dialogOpen: exportDialog.visible || settingsDialog.visible || welcomeDialog.visible || styleManager.visible
 
     BottomBar { anchors.bottom: parent.bottom; width: parent.width; engine: engine; visible: engine.hasLogic }
 
@@ -111,6 +114,7 @@ Window {
 
     Row {
         id: body
+        enabled: !window.dialogOpen
         x: 0; y: engine.hasLogic ? 156 : 56
         width: parent.width; height: parent.height - y - (engine.hasLogic ? 88 : 0)
 

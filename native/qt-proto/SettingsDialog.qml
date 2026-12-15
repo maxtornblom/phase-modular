@@ -17,7 +17,7 @@ Item {
     function setAudio(c) { audio = engine.setAudio(c) }
     function list(a) { return (a || []).map(v => ({ value: v, label: String(v) })) }
 
-    Rectangle { anchors.fill: parent; color: Theme.scrim; MouseArea { anchors.fill: parent; onClicked: root.close() } }
+    Rectangle { anchors.fill: parent; color: Theme.scrim; MouseArea { anchors.fill: parent; onClicked: root.close(); onWheel: (w) => { w.accepted = true } } }   // scrolling in a dialog must not reach the rack behind it
 
     component Row2: Item {
         id: r
