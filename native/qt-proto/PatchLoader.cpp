@@ -123,6 +123,11 @@ LoadedPatch loadPatchJson(const QByteArray& json)
     // drawn cables: every cable of the rack (`rackCables`), not the resolved ones the engine plays
     for (const auto& cv : (p.contains("rackCables") ? p["rackCables"] : p["cables"]).toArray()) r.cables.append(cv.toObject().toVariantMap());
     for (const auto& lv : p["layout"].toArray()) r.layout.append(lv.toObject().toVariantMap());
+    r.values = p["values"].toObject().toVariantMap();
+    r.patterns = p["patterns"].toObject().toVariantMap();
+    r.racks = p["racks"].toArray().toVariantList();
+    r.rackView = p["rackView"].toString("main");
+    r.hasChain = p["hasChain"].toBool(false);
     r.ok = true;
     return r;
 }

@@ -32,15 +32,21 @@ class EngineController : public QObject
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString audio READ audioText NOTIFY changed)
     Q_PROPERTY(QString lastRun READ lastRun NOTIFY changed)
+    Q_PROPERTY(QVariantList racks READ racks NOTIFY racksChanged)
+    Q_PROPERTY(QString rackView READ rackView NOTIFY racksChanged)
+    Q_PROPERTY(bool hasChain READ hasChain NOTIFY racksChanged)
     Q_PROPERTY(bool hasLogic READ hasLogic NOTIFY changed)
     Q_PROPERTY(QString logicPath READ logicPath WRITE setLogicPath)
-    Q_PROPERTY(QVariantList layout READ layout NOTIFY changed)
-    Q_PROPERTY(QVariantList cables READ cables NOTIFY changed)
+    Q_PROPERTY(QVariantList layout READ layout NOTIFY structureChanged)
+    Q_PROPERTY(QVariantList cables READ cables NOTIFY structureChanged)
 
 public:
     explicit EngineController(QObject* parent = nullptr);
     bool load(const QString& path);
 
+    QVariantList racks() const { return racks_; }
+    QString rackView() const { return rackView_; }
+    bool hasChain() const { return hasChain_; }
     bool hasLogic() const { return logic_; }
     QString logicPath() const { return logicPath_; }
     void setLogicPath(const QString& p)
@@ -68,6 +74,15 @@ public:
     /** Evaluates JavaScript in the logic engine and returns the value (lists and objects become QVariant). */
     Q_INVOKABLE QVariant eval(const QString& js) { return js_.evaluate(js).toVariant(); }
 
+    /** A module's stored knob values {param: value}. */
+    Q_INVOKABLE QVariantMap valuesOf(const QString& id) const { return values_.value(id).toMap(); }
+    /** Sets one parameter through the logic (undo/redo included); only that knob's signal fires, nothing is rebuilt. */
+    /** A module's step pattern, {} when it has none. */
+    Q_INVOKABLE QVariantMap patternOf(const QString& id) const { return patterns_.value(id).toMap(); }
+    /** Runs one action by name with arguments, e.g. act("toggleDrumStep", [id, "kick", 4]); then shows the result. */
+    Q_INVOKABLE void act(const QString& fn, const QVariantList& args);
+    Q_INVOKABLE void setParam(const QString& id, const QString& key, const QVariant& value);
+
     Q_INVOKABLE void play();
     Q_INVOKABLE void stop();
 
@@ -81,8 +96,18 @@ public:
 
 signals:
     void changed();
+    /** The modules or cables changed: the QML rack models are rebuilt (not on knob turns or on every tick). */
+    void structureChanged();
+    /** The rack tabs, the rack on screen or the master chain's existence changed. */
+    void racksChanged();
     /** A module did something (a step played, a beat ticked) at the moment it sounds. */
     void activity(const QString& id, double value);
+    /** A knob value changed (a drag, undo, a new random rack that kept the same modules...). */
+    void paramChanged(const QString& id, const QString& key, const QVariant& value);
+    /** A step pattern changed (a step toggled, a new pattern rolled). */
+    void patternChanged(const QString& id, const QVariantMap& pattern);
+    /** A module was moved (a drag, undo of a move): its new rack position. */
+    void positionChanged(const QString& id, double x, double y);
 
 private:
     void pump();
@@ -115,4 +140,11 @@ private:
     QString logicPath_;
     QVariantList layout_;
     QVariantList cables_;
+    QVariantMap values_;
+    QVariantMap patterns_;
+    QVariantMap positions_;
+    QVariantList racks_;
+    QString rackView_ = "main";
+    bool hasChain_ = false; // module id -> {x, y}
+    QByteArray structure_; // layout + cables as last shown; the QML models are only rebuilt when this changes
 };

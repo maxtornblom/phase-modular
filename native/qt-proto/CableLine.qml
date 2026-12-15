@@ -9,6 +9,7 @@ Shape {
     property real x2
     property real y2
     property color lineColor: "#f08a1c"
+    property bool dashed: false
 
     readonly property real dist: Math.hypot(x2 - x1, y2 - y1)
     readonly property real sag: Math.min(140, dist * 0.22) + 18
@@ -31,6 +32,8 @@ Shape {
     ShapePath {
         strokeColor: root.lineColor
         strokeWidth: 3
+        strokeStyle: root.dashed ? ShapePath.DashLine : ShapePath.SolidLine
+        dashPattern: [3, 2.5]
         fillColor: "transparent"
         capStyle: ShapePath.RoundCap
         startX: root.x1; startY: root.y1

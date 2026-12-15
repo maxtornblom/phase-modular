@@ -48,23 +48,44 @@ Window {
         }
     }
 
+    ContextMenu { id: menu }
+
     Shortcut { sequence: "Space"; onActivated: engine.playing ? engine.stop() : engine.play() }
     Shortcut { sequence: "Ctrl+Z"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.undo()") }
     Shortcut { sequence: "Ctrl+Y"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.redo()") }
     Shortcut { sequence: "R"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.randomizeAll()") }
     Shortcut { sequence: "N"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.variation()") }
 
+    Sidebar {
+        id: sidebar
+        visible: engine.hasLogic
+        x: 0; y: 92; width: 190; height: parent.height - 92
+        generators: engine.hasLogic ? engine.eval("phase.generators") : []
+        effects: engine.hasLogic ? engine.eval("phase.effects") : []
+        masterView: engine.rackView === "master"
+        onAdd: (type) => { const c = rack.centre(); engine.act("addModule", [type, c.x - 100, c.y - 60]) }
+    }
+
+    RackTabs {
+        x: sidebar.width + 12; y: 92 + 8
+        engine: engine
+        visible: engine.hasLogic
+        onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
+    }
+
     Rack {
         id: rack
-        anchors { fill: parent; topMargin: engine.hasLogic ? 92 : 56 }
+        anchors { fill: parent; topMargin: engine.hasLogic ? 92 : 56; leftMargin: engine.hasLogic ? 190 : 0 }
         // --zoom=1.3 starts zoomed in on the middle (for screenshots)
         Component.onCompleted: {
             for (const a of Qt.application.arguments)
                 if (a.indexOf("--zoom=") === 0) zoomAt(Qt.point(width / 2, height / 2), parseFloat(a.substring(7)))
         }
-        layout: engine.layout
-        cables: engine.cables
+        allLayout: engine.layout
+        allCables: engine.cables
+        rackView: engine.rackView
         engine: engine
+        onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
     }
 
     Row { // transport and actions

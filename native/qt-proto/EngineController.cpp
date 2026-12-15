@@ -3,6 +3,9 @@
 #include "PatchLoader.h"
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <algorithm>
 
@@ -42,6 +45,26 @@ bool EngineController::loadLogic(const QString& bundlePath)
     return refreshFromLogic();
 }
 
+void EngineController::act(const QString& fn, const QVariantList& args)
+{
+    if (!logic_) return;
+    QJSValue f = js_.evaluate("phase.actions." + fn);
+    QJSValueList list;
+    for (const QVariant& a : args) list.append(js_.toScriptValue(a));
+    const QJSValue r = f.call(list);
+    if (r.isError()) status_ = fn + ": " + r.toString();
+    refreshFromLogic();
+}
+
+void EngineController::setParam(const QString& id, const QString& key, const QVariant& value)
+{
+    if (!logic_) return;
+    QJSValue setParam = js_.evaluate("phase.actions.setParam");
+    const QJSValue r = setParam.call({ id, key, js_.toScriptValue(value) });
+    if (r.isError()) status_ = "setParam: " + r.toString();
+    refreshFromLogic();
+}
+
 QString EngineController::run(const QString& js)
 {
     if (!logic_) return "logic not loaded";
@@ -76,9 +99,54 @@ bool EngineController::show(const LoadedPatch& p)
         return false;
     }
     engine_.setSnapshot(p.snapshot);
-    layout_ = p.layout;
-    cables_ = p.cables;
+    // Rebuild the QML models only when the modules or cables changed; a knob turn only fires paramChanged.
+    // (module positions are not part of the structure: a move updates the QML items in place through positionChanged)
+    QVariantMap positions;
+    QVariantList layoutNoPos;
+    for (const QVariant& lv : p.layout)
+    {
+        QVariantMap m = lv.toMap();
+        positions[m["id"].toString()] = QVariantMap { { "x", m["x"] }, { "y", m["y"] } };
+        m.remove("x");
+        m.remove("y");
+        layoutNoPos.append(m);
+    }
+    const QByteArray structure = QJsonDocument(QJsonObject { { "l", QJsonArray::fromVariantList(layoutNoPos) }, { "c", QJsonArray::fromVariantList(p.cables) } }).toJson(QJsonDocument::Compact);
+    const bool rebuilt = structure != structure_;
+    const QVariantMap before = values_, beforePatterns = patterns_, beforePositions = positions_;
+    positions_ = positions;
+    values_ = p.values;
+    patterns_ = p.patterns;
+    if (rebuilt)
+    {
+        structure_ = structure;
+        layout_ = p.layout;
+        cables_ = p.cables;
+        emit structureChanged();
+    }
+    else
+        for (auto m = values_.cbegin(); m != values_.cend(); ++m)
+        {
+            const QVariantMap now = m.value().toMap(), old = before.value(m.key()).toMap();
+            for (auto k = now.cbegin(); k != now.cend(); ++k)
+                if (old.value(k.key()) != k.value()) emit paramChanged(m.key(), k.key(), k.value());
+        }
+    if (!rebuilt)
+        for (auto m = positions_.cbegin(); m != positions_.cend(); ++m)
+            if (beforePositions.value(m.key()) != m.value())
+                emit positionChanged(m.key(), m.value().toMap()["x"].toDouble(), m.value().toMap()["y"].toDouble());
+    // patterns: tell QML about every module whose pattern differs (also after a rebuild: new delegates read patternOf)
+    if (!rebuilt)
+        for (auto m = patterns_.cbegin(); m != patterns_.cend(); ++m)
+            if (beforePatterns.value(m.key()) != m.value()) emit patternChanged(m.key(), m.value().toMap());
     status_ = QString("%1 modules, %2 cables, %3 BPM").arg(p.snapshot.modules.size()).arg(p.snapshot.cables.size()).arg(p.snapshot.bpm);
+    if (p.racks != racks_ || p.rackView != rackView_ || p.hasChain != hasChain_)
+    {
+        racks_ = p.racks;
+        rackView_ = p.rackView;
+        hasChain_ = p.hasChain;
+        emit racksChanged();
+    }
     emit changed();
     return true;
 }
