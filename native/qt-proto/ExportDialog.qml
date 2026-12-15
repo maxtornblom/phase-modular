@@ -18,7 +18,7 @@ Item {
     function open() { note = ""; info = engine.eval("phase.exportInfo()"); if (rangeBars < 0 && info.songBars === 0) rangeBars = 16; visible = true }
     function close() { if (!engine.exportBusy) visible = false }
 
-    Rectangle { anchors.fill: parent; color: "#aa000000"; MouseArea { anchors.fill: parent; onClicked: root.close() } }
+    Rectangle { anchors.fill: parent; color: Theme.scrim; MouseArea { anchors.fill: parent; onClicked: root.close() } }
 
     FileDialog {
         id: saveDialog
@@ -37,7 +37,7 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         width: 480; height: col.implicitHeight + 40; radius: 12
-        color: "#1b1d21"; border.width: 1; border.color: "#33363d"
+        color: Theme.bg; border.width: 1; border.color: Theme.hover
         MouseArea { anchors.fill: parent }   // clicks inside do not close
 
         Column {
@@ -45,47 +45,47 @@ Item {
             x: 20; y: 20; width: parent.width - 40; spacing: 14
             Row {
                 width: parent.width
-                Text { text: "Export"; color: "#f0f0f0"; font.pixelSize: 18; font.weight: Font.DemiBold; width: parent.width - 24 }
-                Text { text: "×"; color: "#9aa0a8"; font.pixelSize: 22; MouseArea { anchors.fill: parent; enabled: !engine.exportBusy; onClicked: root.close() } }
+                Text { text: "Export"; color: Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold; width: parent.width - 24 }
+                Text { text: "×"; color: Theme.dim; font.pixelSize: 22; MouseArea { anchors.fill: parent; enabled: !engine.exportBusy; onClicked: root.close() } }
             }
             Repeater {
                 model: [{ k: "mix", t: "Mix", s: "One stereo WAV through the master" }, { k: "stems", t: "Part stems", s: "One WAV per part (" + root.info.tracks.length + ")" }, { k: "midi", t: "MIDI", s: "One track per part, drums on channel 10" }]
                 Rectangle {
                     required property var modelData
                     width: col.width; height: 50; radius: 8
-                    color: root.kind === modelData.k ? "#2e3136" : "#25282d"
+                    color: root.kind === modelData.k ? Theme.selected : Theme.surface
                     border.width: root.kind === modelData.k ? 1 : 0; border.color: "#ff5a1f"
                     Column {
                         x: 14; anchors.verticalCenter: parent.verticalCenter
-                        Text { text: modelData.t; color: "#f0f0f0"; font.pixelSize: 14; font.weight: Font.DemiBold }
-                        Text { text: modelData.s; color: "#9aa0a8"; font.pixelSize: 11 }
+                        Text { text: modelData.t; color: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Text { text: modelData.s; color: Theme.dim; font.pixelSize: 11 }
                     }
                     MouseArea { anchors.fill: parent; enabled: !engine.exportBusy; onClicked: root.kind = modelData.k }
                 }
             }
             Row {
                 spacing: 6
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "Range"; color: "#9aa0a8"; font.pixelSize: 12; rightPadding: 8 }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: "Range"; color: Theme.dim; font.pixelSize: 12; rightPadding: 8 }
                 Repeater {
                     model: [4, 8, 16, 32, 64].concat(root.info.songBars > 0 ? [-1] : [])
                     Rectangle {
                         required property var modelData
                         width: rl.implicitWidth + 20; height: 28; radius: 6
-                        color: root.rangeBars === modelData ? "#2e3136" : "#25282d"
+                        color: root.rangeBars === modelData ? Theme.selected : Theme.surface
                         border.width: root.rangeBars === modelData ? 1 : 0; border.color: "#ff5a1f"
-                        Text { id: rl; anchors.centerIn: parent; color: "#d8dbe0"; font.pixelSize: 12; text: modelData < 0 ? "Whole song (" + root.info.songBars + ")" : modelData + " bars" }
+                        Text { id: rl; anchors.centerIn: parent; color: Theme.text2; font.pixelSize: 12; text: modelData < 0 ? "Whole song (" + root.info.songBars + ")" : modelData + " bars" }
                         MouseArea { anchors.fill: parent; enabled: !engine.exportBusy; onClicked: root.rangeBars = modelData }
                     }
                 }
             }
             Text {
-                width: parent.width; wrapMode: Text.WordWrap; color: "#6a6e76"; font.pixelSize: 11
+                width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 11
                 text: root.kind === "midi" ? "MIDI holds every step the patterns play; the live random extras are left out." : root.kind === "stems" ? "Stems leave out the other parts but go through the master; you choose the folder." : ""
                 visible: text !== ""
             }
             Row {
                 width: parent.width; height: 36
-                Text { width: parent.width - 130; anchors.verticalCenter: parent.verticalCenter; color: "#9aa0a8"; font.pixelSize: 12; elide: Text.ElideRight; text: engine.exportBusy || engine.exportStatus !== "" ? engine.exportStatus : root.note }
+                Text { width: parent.width - 130; anchors.verticalCenter: parent.verticalCenter; color: Theme.dim; font.pixelSize: 12; elide: Text.ElideRight; text: engine.exportBusy || engine.exportStatus !== "" ? engine.exportStatus : root.note }
                 Btn {
                     text: engine.exportBusy ? "Cancel" : "Export"; accent: !engine.exportBusy
                     enabled: engine.exportBusy || root.kind !== "stems" || root.info.tracks.length > 0

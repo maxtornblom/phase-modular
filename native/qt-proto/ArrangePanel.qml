@@ -6,7 +6,7 @@ import QtQuick
 Rectangle {
     id: root
     objectName: "arrange"
-    color: "#1b1d21"
+    color: Theme.bg
     focus: true
 
     property var engine
@@ -65,10 +65,10 @@ Rectangle {
     // ---- toolbar ----
     Rectangle {
         id: bar0
-        x: 0; y: 0; width: parent.width; height: 44; color: "#202226"
+        x: 0; y: 0; width: parent.width; height: 44; color: Theme.panel
         Row {
             x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            Text { anchors.verticalCenter: parent.verticalCenter; text: "ARRANGE"; color: "#9aa0a8"; font.pixelSize: 12; font.letterSpacing: 1; font.weight: Font.Bold; rightPadding: 6 }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "ARRANGE"; color: Theme.dim; font.pixelSize: 12; font.letterSpacing: 1; font.weight: Font.Bold; rightPadding: 6 }
             SmallBtn { text: "LOOP"; checked: !root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [false]) }
             SmallBtn { text: "ARRANGE"; checked: root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [true]) }
             Item { width: 8; height: 1 }
@@ -89,13 +89,13 @@ Rectangle {
             Item { width: 8; height: 1 }
             SmallBtn { text: "−"; onClicked: root.px = Math.max(5, root.px / 1.25) }
             SmallBtn { text: "+"; onClicked: root.px = Math.min(60, root.px * 1.25) }
-            Text { anchors.verticalCenter: parent.verticalCenter; color: "#6a6e76"; font.pixelSize: 11; leftPadding: 6; text: root.arr.total > 0 ? root.arr.total + " bars · " + Math.floor(root.seconds() / 60) + ":" + ("0" + root.seconds() % 60).slice(-2) : "" }
+            Text { anchors.verticalCenter: parent.verticalCenter; color: Theme.faint; font.pixelSize: 11; leftPadding: 6; text: root.arr.total > 0 ? root.arr.total + " bars · " + Math.floor(root.seconds() / 60) + ":" + ("0" + root.seconds() % 60).slice(-2) : "" }
         }
     }
 
     Text {
         visible: root.tracks.length === 0
-        anchors.centerIn: parent; text: "The rack has no tracks yet. Random or add a part first."; color: "#6a6e76"; font.pixelSize: 14
+        anchors.centerIn: parent; text: "The rack has no tracks yet. Random or add a part first."; color: Theme.faint; font.pixelSize: 14
     }
 
     // ---- timeline ----
@@ -110,10 +110,10 @@ Rectangle {
                 model: root.tracks
                 Rectangle {
                     required property var modelData
-                    width: root.labelW - 6; height: root.laneH; radius: 5; color: "#202226"
+                    width: root.labelW - 6; height: root.laneH; radius: 5; color: Theme.panel
                     opacity: modelData.off ? 0.5 : 1
                     Rectangle { x: 0; y: 6; width: 3; height: parent.height - 12; radius: 1.5; color: modelData.color }
-                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: "#d8dbe0"; font.pixelSize: 12; width: parent.width - 16; elide: Text.ElideRight }
+                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text2; font.pixelSize: 12; width: parent.width - 16; elide: Text.ElideRight }
                     TapHandler {
                         acceptedButtons: Qt.RightButton
                         onTapped: (p) => { const g = parent.mapToItem(null, p.position.x, p.position.y); root.menuRequested([{ heading: modelData.label }, { label: "Go to source", run: () => root.goToSource(modelData.id) }, { label: "Solo", checked: modelData.solo, run: () => root.engine.act("toggleTrackSolo", [modelData.id]) }, { label: "Off", checked: modelData.off, run: () => root.engine.act("toggleTrackOff", [modelData.id]) }], g.x, g.y) }
@@ -138,7 +138,7 @@ Rectangle {
                 x: 0; y: 0; width: root.contentW; height: root.rulerH
                 Repeater {
                     model: Math.floor(root.visibleBars / 4)
-                    Text { required property int index; x: index * 4 * root.px + 3; y: 2; text: index * 4 + 1; color: "#6a6e76"; font.pixelSize: 10 }
+                    Text { required property int index; x: index * 4 * root.px + 3; y: 2; text: index * 4 + 1; color: Theme.faint; font.pixelSize: 10 }
                 }
                 Rectangle { visible: root.loop !== null; x: root.loop ? root.loop.start * root.px : 0; width: root.loop ? root.loop.len * root.px : 0; height: parent.height
                     color: Qt.rgba(1, 0.35, 0.12, 0.35); Rectangle { width: 2; height: parent.height; color: "#ff5a1f" } Rectangle { x: parent.width - 2; width: 2; height: parent.height; color: "#ff5a1f" } }
@@ -172,8 +172,8 @@ Rectangle {
                         required property int index
                         function startOf() { let at = 0; for (let i = 0; i < index; ++i) at += root.arr.parts[i].bars; return at }
                         x: startOf() * root.px; width: modelData.bars * root.px - 2; height: parent.height - 2; radius: 4
-                        color: "#25282d"
-                        Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: "#8a8f98"; font.pixelSize: 10; width: parent.width - 8; elide: Text.ElideRight }
+                        color: Theme.surface
+                        Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: Theme.dim; font.pixelSize: 10; width: parent.width - 8; elide: Text.ElideRight }
                     }
                 }
             }
@@ -181,7 +181,7 @@ Rectangle {
             // bar grid: a faint line every 4 bars across the lanes
             Repeater {
                 model: Math.floor(root.visibleBars / 4)
-                Rectangle { required property int index; x: index * 4 * root.px; y: root.rulerH + root.sectionH + 2; width: 1; height: root.tracks.length * (root.laneH + root.laneGap); color: "#26292e" }
+                Rectangle { required property int index; x: index * 4 * root.px; y: root.rulerH + root.sectionH + 2; width: 1; height: root.tracks.length * (root.laneH + root.laneGap); color: Theme.panel }
             }
 
             // the lanes
@@ -195,7 +195,7 @@ Rectangle {
                     width: root.contentW; height: root.laneH
                     opacity: root.arr.enabled ? 1 : 0.55
 
-                    Rectangle { anchors.fill: parent; radius: 4; color: "#202226" }
+                    Rectangle { anchors.fill: parent; radius: 4; color: Theme.panel }
 
                     Repeater {
                         model: root.lanes[lane.modelData.id] || []

@@ -4,7 +4,7 @@ import QtQuick
 Rectangle {
     id: root
     property var engine
-    color: "#1b1d21"
+    color: Theme.bg
     signal menuRequested(var items, real sx, real sy)
     signal goToSource(string id)
     signal chainRequested
@@ -38,8 +38,8 @@ Rectangle {
 
             Rectangle { // add a part
                 width: 90; height: row.height; radius: 8; color: "transparent"
-                border.width: 1; border.color: "#3a3d44"
-                Text { anchors.centerIn: parent; text: "+"; color: "#9aa0a8"; font.pixelSize: 28 }
+                border.width: 1; border.color: Theme.pressed
+                Text { anchors.centerIn: parent; text: "+"; color: Theme.dim; font.pixelSize: 28 }
                 MouseArea {
                     anchors.fill: parent
                     onClicked: (m) => { const g = mapToItem(null, m.x, m.y); root.menuRequested([{ heading: "Add a part" }, { label: "Drum Machine", run: () => root.engine.act("rollPart", ["drums", "add"]) }, { label: "Bass", run: () => root.engine.act("rollPart", ["bass", "add"]) }, { label: "Lead Synth", run: () => root.engine.act("rollPart", ["lead", "add"]) }, { label: "Pad", run: () => root.engine.act("rollPart", ["pad", "add"]) }], g.x, g.y) }
@@ -48,7 +48,7 @@ Rectangle {
 
             Rectangle { // the master strip
                 id: ms
-                width: 150; height: row.height; radius: 8; color: "#202226"
+                width: 150; height: row.height; radius: 8; color: Theme.panel
                 property real volume: root.master.volume !== undefined ? Number(root.master.volume) : 0.8
                 property real kick: 0
                 property real hold: 0
@@ -65,15 +65,15 @@ Rectangle {
                 Column {
                     anchors { fill: parent; margins: 12 }
                     spacing: 8
-                    Text { text: "Master"; color: "#f0f0f0"; font.pixelSize: 16; font.weight: Font.DemiBold; height: 36; verticalAlignment: Text.AlignVCenter }
+                    Text { text: "Master"; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold; height: 36; verticalAlignment: Text.AlignVCenter }
                     Row {
                         width: parent.width; height: parent.height - 36 - 42 - 16; spacing: 8
                         Item { width: 4; height: 1 }
                         Column {
                             width: 70; height: parent.height; spacing: 6
-                            Rectangle { width: parent.width; height: 26; radius: 5; color: "#2a2d33"; Text { anchors.centerIn: parent; text: ms.dbText(ms.volume); color: "#e8e8e8"; font.pixelSize: 12 } }
-                            Rectangle { width: parent.width; height: 22; radius: 5; color: "#25282d"; border.width: 1; border.color: ms.hold >= 0.99 ? "#ff4d4d" : "transparent"
-                                Text { anchors.centerIn: parent; text: ms.dbText(ms.hold); color: ms.hold >= 0.99 ? "#ff4d4d" : "#9aa0a8"; font.pixelSize: 11 } }
+                            Rectangle { width: parent.width; height: 26; radius: 5; color: Theme.surface2; Text { anchors.centerIn: parent; text: ms.dbText(ms.volume); color: Theme.text; font.pixelSize: 12 } }
+                            Rectangle { width: parent.width; height: 22; radius: 5; color: Theme.surface; border.width: 1; border.color: ms.hold >= 0.99 ? "#ff4d4d" : "transparent"
+                                Text { anchors.centerIn: parent; text: ms.dbText(ms.hold); color: ms.hold >= 0.99 ? "#ff4d4d" : Theme.dim; font.pixelSize: 11 } }
                             Fader {
                                 width: parent.width; height: parent.height - 60
                                 value: ms.volume; meterLevel: ms.kick
@@ -82,8 +82,8 @@ Rectangle {
                         }
                     }
                     Rectangle {
-                        width: parent.width; height: 34; radius: 8; color: "#2a2d33"
-                        Text { anchors.centerIn: parent; text: "Chain"; color: "#e8e8e8"; font.pixelSize: 13 }
+                        width: parent.width; height: 34; radius: 8; color: Theme.surface2
+                        Text { anchors.centerIn: parent; text: "Chain"; color: Theme.text; font.pixelSize: 13 }
                         MouseArea { anchors.fill: parent; onClicked: root.chainRequested() }
                     }
                 }

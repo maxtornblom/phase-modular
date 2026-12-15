@@ -310,8 +310,8 @@ Item {
             Rectangle {
                 required property var modelData
                 width: Math.max(34, label.implicitWidth + 16); height: 30; radius: 8
-                color: modelData.f ? "#2a2d33" : "transparent"
-                Text { id: label; anchors.centerIn: parent; text: modelData.t; color: "#c8ccd2"; font.pixelSize: 14 }
+                color: modelData.f ? Theme.surface2 : "transparent"
+                Text { id: label; anchors.centerIn: parent; text: modelData.t; color: Theme.text2; font.pixelSize: 14 }
                 MouseArea { anchors.fill: parent; enabled: modelData.f !== null; onClicked: modelData.f() }
             }
         }

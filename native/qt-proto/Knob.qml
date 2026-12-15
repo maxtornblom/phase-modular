@@ -12,7 +12,7 @@ Item {
     property bool exp: false
     property bool isInt: false
     property string unit: ""
-    property color color: "#dddddd"
+    property color color: Theme.text2
     signal moved(real v)
     signal pressedDown
 
@@ -47,7 +47,7 @@ Item {
     Shape {
         preferredRendererType: Shape.CurveRenderer
         ShapePath { // track
-            strokeColor: "#33363d"; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+            strokeColor: Theme.hover; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
             PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: 14; radiusY: 14; startAngle: 135; sweepAngle: 270 }
         }
         ShapePath { // value
@@ -57,7 +57,7 @@ Item {
     }
     Rectangle { // cap
         x: root.cx - 10; y: root.cy - 10; width: 20; height: 20; radius: 10
-        color: "#1d1f23"
+        color: Theme.well
     }
     Item { // pointer
         x: root.cx; y: root.cy
@@ -68,7 +68,7 @@ Item {
         y: 40; width: root.width
         horizontalAlignment: Text.AlignHCenter
         text: root.active ? root.fmt(root.value) : root.label
-        color: root.active ? "#f0f0f0" : "#7d8089"
+        color: root.active ? Theme.text : Theme.faint
         font.pixelSize: 9
         font.letterSpacing: 0.5
         elide: Text.ElideRight

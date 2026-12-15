@@ -55,8 +55,8 @@ Item {
         visible: item !== null
         x: gx + 10; y: gy + 6; z: 90
         width: label.width + 28; height: 28; radius: 6
-        color: "#2e3136"; border.width: 1; border.color: item ? item.color : "#fff"
+        color: Theme.selected; border.width: 1; border.color: item ? item.color : "#fff"
         opacity: 0.9
-        Text { id: label; anchors.centerIn: parent; text: ghost.item ? ghost.item.label : ""; color: "#f0f0f0"; font.pixelSize: 12 }
+        Text { id: label; anchors.centerIn: parent; text: ghost.item ? ghost.item.label : ""; color: Theme.text; font.pixelSize: 12 }
     }
 }

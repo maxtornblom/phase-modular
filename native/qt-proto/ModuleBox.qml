@@ -28,10 +28,10 @@ Rectangle {
     width: info.w
     height: info.h
     radius: 6
-    color: "#23262b"
+    color: Theme.panel
     readonly property bool selected: root.rack && root.rack.selectedId === info.id
     border.width: selected ? 2 : 1
-    border.color: selected ? Qt.rgba(1, 0.35, 0.12, 0.75) : (info.locked ? Qt.darker(info.color, 1.8) : "#3a3d44")
+    border.color: selected ? Qt.rgba(1, 0.35, 0.12, 0.75) : (info.locked ? Qt.darker(info.color, 1.8) : Theme.pressed)
 
     readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55" })
 
@@ -92,7 +92,7 @@ Rectangle {
             Rectangle {
                 required property int index
                 width: (root.width - 24 - 15 * 2) / 16; height: 8; radius: 2
-                color: root.value >= 0 && index === root.value % 16 ? root.info.color : "#33363d"
+                color: root.value >= 0 && index === root.value % 16 ? root.info.color : Theme.hover
             }
         }
     }
@@ -105,7 +105,7 @@ Rectangle {
             Rectangle {
                 required property int index
                 width: 8; height: 8; radius: 4
-                color: root.value === index ? root.info.color : "#33363d"
+                color: root.value === index ? root.info.color : Theme.hover
             }
         }
     }
@@ -113,7 +113,7 @@ Rectangle {
     Text {
         anchors { right: parent.right; rightMargin: 12; top: parent.top; topMargin: 8 }
         text: info.label.toLowerCase()
-        color: "#f0f0f0"
+        color: Theme.text
         font.pixelSize: 14
         font.weight: Font.DemiBold
     }
@@ -203,10 +203,10 @@ Rectangle {
                     readonly property var opts: cell.modelData.options
                     readonly property int cur: { for (let i = 0; i < opts.length; ++i) if (opts[i].value === root.vals[cell.modelData.id]) return i; return 0 }
                     Rectangle {
-                        x: 3; y: 8; width: 48; height: 22; radius: 4; color: "#2a2d33"; border.width: 1; border.color: "#3a3d44"
-                        Text { anchors.centerIn: parent; width: 44; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: parent.parent.opts.length ? parent.parent.opts[parent.parent.cur].label : ""; color: "#e8e8e8"; font.pixelSize: 10 }
+                        x: 3; y: 8; width: 48; height: 22; radius: 4; color: Theme.surface2; border.width: 1; border.color: Theme.pressed
+                        Text { anchors.centerIn: parent; width: 44; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: parent.parent.opts.length ? parent.parent.opts[parent.parent.cur].label : ""; color: Theme.text; font.pixelSize: 10 }
                     }
-                    Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: "#7d8089"; font.pixelSize: 9; font.letterSpacing: 0.5 }
+                    Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: Theme.faint; font.pixelSize: 9; font.letterSpacing: 0.5 }
                     MouseArea { // click opens the list of options
                         anchors.fill: parent
                         onClicked: (m) => {
@@ -226,10 +226,10 @@ Rectangle {
                     readonly property bool on: root.vals[cell.modelData.id] === true
                     Rectangle {
                         x: 13; y: 12; width: 28; height: 16; radius: 8
-                        color: parent.on ? root.info.color : "#33363d"
-                        Rectangle { x: parent.parent.on ? 14 : 2; y: 2; width: 12; height: 12; radius: 6; color: "#f0f0f0"; Behavior on x { NumberAnimation { duration: 90 } } }
+                        color: parent.on ? root.info.color : Theme.hover
+                        Rectangle { x: parent.parent.on ? 14 : 2; y: 2; width: 12; height: 12; radius: 6; color: Theme.text; Behavior on x { NumberAnimation { duration: 90 } } }
                     }
-                    Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: "#7d8089"; font.pixelSize: 9; font.letterSpacing: 0.5 }
+                    Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: Theme.faint; font.pixelSize: 9; font.letterSpacing: 0.5 }
                     MouseArea { anchors.fill: parent; onClicked: { root.rack.selectedId = root.info.id; root.engine.setParam(root.info.id, cell.modelData.id, !parent.on) } }
                 }
             }

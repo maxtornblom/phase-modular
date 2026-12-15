@@ -11,7 +11,7 @@ Rectangle {
     signal goToSource(string id)
 
     width: 230
-    color: hover.hovered || track.solo ? "#202226" : "transparent"
+    color: hover.hovered || track.solo ? Theme.panel : "transparent"
     radius: 8
     opacity: track.off ? 0.55 : 1
 
@@ -57,14 +57,14 @@ Rectangle {
             width: parent.width; height: 36
             Column {
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                Text { text: root.track.label; color: "#f0f0f0"; font.pixelSize: 16; font.weight: Font.DemiBold; elide: Text.ElideRight; width: root.width - 70
+                Text { text: root.track.label; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold; elide: Text.ElideRight; width: root.width - 70
                     MouseArea { anchors.fill: parent; onDoubleClicked: root.goToSource(root.track.id) } }
-                Text { visible: root.track.rack !== ""; text: root.track.rack; color: "#6a6e76"; font.pixelSize: 10; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.5 }
+                Text { visible: root.track.rack !== ""; text: root.track.rack; color: Theme.faint; font.pixelSize: 10; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.5 }
             }
             Rectangle {
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                width: 24; height: 24; radius: 12; color: xm.containsMouse ? "#33363d" : "transparent"
-                Text { anchors.centerIn: parent; text: "×"; color: "#9aa0a8"; font.pixelSize: 16 }
+                width: 24; height: 24; radius: 12; color: xm.containsMouse ? Theme.hover : "transparent"
+                Text { anchors.centerIn: parent; text: "×"; color: Theme.dim; font.pixelSize: 16 }
                 MouseArea { id: xm; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.act("removeModule", [root.track.id]) }
             }
         }
@@ -77,10 +77,10 @@ Rectangle {
                 width: parent.width - 78; spacing: 6
                 Rectangle {
                     width: parent.width; height: 34; radius: 8
-                    color: "#2a2d33"
+                    color: Theme.surface2
                     border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.06)
-                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: root.track.label; color: "#f0f0f0"; font.pixelSize: 13; elide: Text.ElideRight; width: parent.width - 34 }
-                    Rectangle { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } width: 10; height: 10; radius: 5; color: root.track.off ? "#6a6e76" : "#ff4d4d" }
+                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: root.track.label; color: Theme.text; font.pixelSize: 13; elide: Text.ElideRight; width: parent.width - 34 }
+                    Rectangle { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } width: 10; height: 10; radius: 5; color: root.track.off ? Theme.faint : "#ff4d4d" }
                     MouseArea { anchors.fill: parent; onClicked: root.goToSource(root.track.id) }
                     Rectangle { // part colour
                         x: 0; y: 6; width: 3; height: parent.height - 12; radius: 1.5; color: root.track.color
@@ -90,11 +90,11 @@ Rectangle {
                     model: root.track.variants
                     Rectangle {
                         required property var modelData
-                        width: parent.width; height: 30; radius: 6; color: "#25282d"
-                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: "⇄ " + modelData.name; color: "#c8ccd2"; font.pixelSize: 11 }
+                        width: parent.width; height: 30; radius: 6; color: Theme.surface
+                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: "⇄ " + modelData.name; color: Theme.text2; font.pixelSize: 11 }
                         Canvas { // the fade shape
                             anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } width: 30; height: 10
-                            onPaint: { const g = getContext("2d"); g.clearRect(0, 0, width, height); g.strokeStyle = "#6a6e76"; g.lineWidth = 1.4; g.beginPath(); g.moveTo(1, 9); g.lineTo(7, 2); g.lineTo(23, 2); g.lineTo(29, 9); g.stroke() }
+                            onPaint: { const g = getContext("2d"); g.clearRect(0, 0, width, height); g.strokeStyle = Theme.faint; g.lineWidth = 1.4; g.beginPath(); g.moveTo(1, 9); g.lineTo(7, 2); g.lineTo(23, 2); g.lineTo(29, 9); g.stroke() }
                         }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
@@ -104,8 +104,8 @@ Rectangle {
                 }
                 Rectangle { // + Variation
                     width: parent.width; height: 30; radius: 6; color: "transparent"
-                    border.width: 1; border.color: "#3a3d44"
-                    Text { anchors.centerIn: parent; text: "+ Variation"; color: "#9aa0a8"; font.pixelSize: 11 }
+                    border.width: 1; border.color: Theme.pressed
+                    Text { anchors.centerIn: parent; text: "+ Variation"; color: Theme.dim; font.pixelSize: 11 }
                     MouseArea { anchors.fill: parent; onClicked: root.engine.act("addVariant", [root.track.id]) }
                 }
             }
@@ -113,8 +113,8 @@ Rectangle {
             Column { // right: dB box and the fader
                 width: 68; height: parent.height; spacing: 6
                 Rectangle {
-                    width: parent.width; height: 26; radius: 5; color: "#2a2d33"
-                    Text { anchors.centerIn: parent; text: root.dbText(root.level); color: "#e8e8e8"; font.pixelSize: 12 }
+                    width: parent.width; height: 26; radius: 5; color: Theme.surface2
+                    Text { anchors.centerIn: parent; text: root.dbText(root.level); color: Theme.text; font.pixelSize: 12 }
                 }
                 Fader {
                     width: parent.width; height: parent.height - 32
@@ -128,15 +128,15 @@ Rectangle {
             width: parent.width; height: 34; spacing: 8
             Rectangle {
                 width: parent.width - 42; height: 34; radius: 8
-                color: root.track.off ? "#2a2d33" : "#ff5a1f"
+                color: root.track.off ? Theme.surface2 : "#ff5a1f"
                 objectName: "mx-on"
-                Text { anchors.centerIn: parent; text: root.number; color: "white"; font.pixelSize: 15; font.weight: Font.DemiBold }
+                Text { anchors.centerIn: parent; text: root.number; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
                 MouseArea { anchors.fill: parent; onClicked: root.engine.act("toggleTrackOff", [root.track.id]) }
             }
             Rectangle {
                 width: 34; height: 34; radius: 8
-                color: root.track.solo ? "#ff5a1f" : "#2a2d33"
-                Text { anchors.centerIn: parent; text: "S"; color: root.track.solo ? "white" : "#c8ccd2"; font.pixelSize: 13; font.weight: Font.Bold }
+                color: root.track.solo ? "#ff5a1f" : Theme.surface2
+                Text { anchors.centerIn: parent; text: "S"; color: root.track.solo ? "white" : Theme.text2; font.pixelSize: 13; font.weight: Font.Bold }
                 MouseArea { anchors.fill: parent; onClicked: (m) => root.engine.act("toggleTrackSolo", [root.track.id, (m.modifiers & Qt.ControlModifier) !== 0]) }
             }
         }

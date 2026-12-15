@@ -21,10 +21,10 @@ Item {
                 required property var modelData
                 required property int index
                 width: 34; height: 22; radius: 4
-                color: index === root.current ? Qt.rgba(root.color.r, root.color.g, root.color.b, 0.35) : "#2a2d33"
+                color: index === root.current ? Qt.rgba(root.color.r, root.color.g, root.color.b, 0.35) : Theme.surface2
                 border.width: index === root.current ? 1 : 0; border.color: root.color
                 opacity: root.locked ? 0.6 : 1
-                Text { anchors.centerIn: parent; text: modelData; color: "#e8e8e8"; font.pixelSize: 11 }
+                Text { anchors.centerIn: parent; text: modelData; color: Theme.text; font.pixelSize: 11 }
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -34,8 +34,8 @@ Item {
             }
         }
         Rectangle {
-            width: 30; height: 22; radius: 4; color: "#2a2d33"; opacity: root.locked ? 0.6 : 1
-            Text { anchors.centerIn: parent; text: root.bars + "b"; color: "#9aa0a8"; font.pixelSize: 11 }
+            width: 30; height: 22; radius: 4; color: Theme.surface2; opacity: root.locked ? 0.6 : 1
+            Text { anchors.centerIn: parent; text: root.bars + "b"; color: Theme.dim; font.pixelSize: 11 }
             MouseArea { anchors.fill: parent; enabled: !root.locked; onClicked: root.engine.act("cycleBarsPerChord", []) }
         }
     }
