@@ -1,0 +1,27 @@
+import QtQuick
+
+// A labelled drop-down: click to pick from `options` ([{value, label}]); the list is drawn by the shared ContextMenu.
+Rectangle {
+    id: root
+    property string label: ""
+    property var options: []
+    property var current
+    property var menu
+    signal picked(var value)
+    readonly property string shown: { for (const o of options) if (o.value === current) return o.label; return "" }
+
+    width: Math.max(72, txt.implicitWidth + 36); height: 36; radius: 8
+    color: mouse.containsMouse ? "#33363d" : "#25282d"
+
+    Text { x: 10; y: 4; text: root.label; color: "#6a6e76"; font.pixelSize: 9; font.weight: Font.DemiBold }
+    Text { id: txt; x: 10; y: 15; text: root.shown; color: "#f0f0f0"; font.pixelSize: 15; font.weight: Font.DemiBold }
+    Text { anchors.right: parent.right; anchors.rightMargin: 8; y: 15; text: "▾"; color: "#6a6e76"; font.pixelSize: 12 }
+    MouseArea {
+        id: mouse
+        anchors.fill: parent; hoverEnabled: true
+        onClicked: {
+            const g = root.mapToItem(null, 0, root.height + 2)
+            root.menu.open(g.x, g.y, root.options.map(o => ({ label: o.label, checked: o.value === root.current, run: () => root.picked(o.value) })))
+        }
+    }
+}

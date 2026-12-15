@@ -1,7 +1,7 @@
 // Entry point of the logic bundle that runs inside the Qt app's JavaScript engine (no DOM, no React): the patch
 // store with undo/redo, every action, and the conversion to the engine's JSON. Bundled by scripts/bundle-logic.mjs.
 import { GENRES } from '../core/genres';
-import { degreeLabel } from '../core/theory';
+import { NOTE_NAMES, SCALES, degreeLabel } from '../core/theory';
 import { EFFECT_TYPES, SOURCE_TYPES, SPECS } from '../core/moduleSpecs';
 import { clipEnd, lanesOf, placeClip, splitAt } from '../core/arrangement';
 import { isVariantModule } from '../engine-client/scenes';
@@ -76,7 +76,7 @@ const snapshotJson = () => {
   const off = p.mixer?.off ?? [];
   const solo = p.mixer?.solo ?? [];
   const racks = [{ id: 'main', name: 'Rack 1' }, ...(p.racks ?? [])].map((r) => ({ ...r, off: off.indexOf(`rack:${r.id}`) >= 0, solo: solo.indexOf(`rack:${r.id}`) >= 0 }));
-  return JSON.stringify({ ...patchView(p), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
+  return JSON.stringify({ ...patchView(p), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
 };
 
 /** The patch as the .json file / autosave text, and loading such text again (one undo step). */
@@ -97,6 +97,8 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   snapshotJson,
   serialize,
   loadJson,
+  noteNames: NOTE_NAMES,
+  scales: Object.entries(SCALES).map(([id, s]) => ({ id, label: s.label })),
   genres: GENRES.map((g) => ({ id: g.id, label: g.label })),
   generators: moduleList(SOURCE_TYPES),
   effects: moduleList(EFFECT_TYPES),

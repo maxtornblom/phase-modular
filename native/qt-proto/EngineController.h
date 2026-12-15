@@ -38,6 +38,7 @@ class EngineController : public QObject
     Q_PROPERTY(QString lastRun READ lastRun NOTIFY changed)
     Q_PROPERTY(QVariantList racks READ racks NOTIFY racksChanged)
     Q_PROPERTY(QString rackView READ rackView NOTIFY racksChanged)
+    Q_PROPERTY(QVariantMap globals READ globals NOTIFY globalsChanged)
     Q_PROPERTY(QVariantMap harmony READ harmony NOTIFY harmonyChanged)
     Q_PROPERTY(QVariantMap arrange READ arrange NOTIFY arrangeChanged)
     Q_PROPERTY(QVariantMap mixer READ mixer NOTIFY mixerChanged)
@@ -56,6 +57,7 @@ public:
     QVariantList racks() const { return racks_; }
     QString rackView() const { return rackView_; }
     QVariantMap harmony() const { return harmony_; }
+    QVariantMap globals() const { return globals_; }
     /** Live meter of a module (compressor: gain reduction in dB, LFO: -1..1); 0 for modules without one. */
     Q_INVOKABLE double meter(const QString& id) const { return meters_.value(id, 0.0); }
     QVariantMap arrange() const { return arrange_; }
@@ -131,6 +133,8 @@ signals:
     void racksChanged();
     /** The chord progression or bars per chord changed. */
     void harmonyChanged();
+    /** BPM, swing, groove, key, scale or genre changed. */
+    void globalsChanged();
     /** The Mixer strips changed (a part added or removed, on/off, solo, variations). */
     void mixerChanged();
     /** The Arrange clips, sections, loop or playback mode changed. */
@@ -187,6 +191,7 @@ private:
     QVariantMap positions_;
     QVariantList racks_;
     QVariantMap harmony_;
+    QVariantMap globals_;
     QHash<QString, double> meters_;
     QVariantMap arrange_;
     QVariantMap mixer_;

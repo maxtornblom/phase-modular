@@ -37,7 +37,7 @@ Window {
 
     Row { // genre chips: Random in that style
         id: genres
-        x: 16; y: 54; height: 28; spacing: 6
+        x: 16; y: 90; height: 28; spacing: 6
         visible: engine.hasLogic
         Repeater {
             model: engine.hasLogic ? engine.eval("phase.genres") : []
@@ -68,11 +68,47 @@ Window {
 
     ContextMenu { id: menu }
 
+    Row { // global musical settings: tempo, feel, key, scale, chords
+        id: globalsRow
+        x: 16; y: 48; height: 36; spacing: 8
+        visible: engine.hasLogic
+        readonly property var g: engine.globals
+        DragNumber { label: "BPM"; value: globalsRow.g.bpm || 120; from: 80; to: 180; dflt: 128; onMoved: (v) => engine.act("setGlobal", [{ bpm: v }]) }
+        DragNumber { label: "SWING"; value: (globalsRow.g.swing || 0) * 100; suffix: "%"; dflt: 0; onMoved: (v) => engine.act("setGlobal", [{ swing: v / 100 }]) }
+        DragNumber { label: "GROOVE"; value: (globalsRow.g.groove || 0) * 100; suffix: "%"; dflt: 0; onMoved: (v) => engine.act("setGlobal", [{ groove: v / 100 }]) }
+        Choice {
+            label: "KEY"; menu: menu; current: globalsRow.g.key
+            options: engine.hasLogic ? engine.eval("phase.noteNames").map((n, i) => ({ value: i, label: n })) : []
+            onPicked: (v) => engine.act("setGlobal", [{ key: v }])
+        }
+        Choice {
+            label: "SCALE"; menu: menu; current: globalsRow.g.scale
+            options: engine.hasLogic ? engine.eval("phase.scales").map(x => ({ value: x.id, label: x.label })) : []
+            onPicked: (v) => engine.act("setGlobal", [{ scale: v }])
+        }
+        Rectangle { // the chord progression: click for a new one, the lock keeps key, scale and chords through Random
+            id: chords
+            readonly property var h: engine.harmony
+            width: chordText.implicitWidth + 60; height: 36; radius: 8
+            color: chordMouse.containsMouse ? "#33363d" : "#25282d"
+            Text { x: 10; y: 4; text: "CHORDS"; color: "#6a6e76"; font.pixelSize: 9; font.weight: Font.DemiBold }
+            Text { id: chordText; x: 10; y: 15; text: (chords.h.labels && chords.h.labels.length ? chords.h.labels.join(" · ") : "—") + "  /" + (chords.h.barsPerChord || 2) + "bar"; color: chords.h.locked ? "#6a6e76" : "#f0f0f0"; font.pixelSize: 14; font.weight: Font.DemiBold }
+            MouseArea { id: chordMouse; anchors.fill: parent; anchors.rightMargin: 34; hoverEnabled: true; onClicked: if (!chords.h.locked) engine.act("regenerateHarmony", []) }
+            Rectangle {
+                anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                width: 24; height: 24; radius: 6
+                color: chords.h.locked ? "#ff5a1f" : lockMouse.containsMouse ? "#3a3d44" : "transparent"
+                Text { anchors.centerIn: parent; text: chords.h.locked ? "🔒" : "🔓"; font.pixelSize: 12 }
+                MouseArea { id: lockMouse; anchors.fill: parent; hoverEnabled: true; onClicked: engine.act("toggleHarmonyLock", []) }
+            }
+        }
+    }
+
     // Parts: one button per kind of sound. The mode decides what a click does: replace the part, add another, or keep only it.
     property string partMode: "replace"
     Row {
         id: parts
-        x: 16; y: 90; height: 28; spacing: 6
+        x: 16; y: 124; height: 28; spacing: 6
         visible: engine.hasLogic
         Text { anchors.verticalCenter: parent.verticalCenter; text: "Parts"; color: "#6a6e76"; font.pixelSize: 11; rightPadding: 4 }
         Repeater {
@@ -144,7 +180,7 @@ Window {
 
     Row {
         id: body
-        x: 0; y: engine.hasLogic ? 124 : 56
+        x: 0; y: engine.hasLogic ? 158 : 56
         width: parent.width; height: parent.height - y
 
         Rail {

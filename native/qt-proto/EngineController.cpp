@@ -233,6 +233,11 @@ bool EngineController::show(const LoadedPatch& p)
         master_ = p.master;
         emit masterChanged();
     }
+    if (p.globals != globals_)
+    {
+        globals_ = p.globals;
+        emit globalsChanged();
+    }
     if (p.harmony != harmony_)
     {
         harmony_ = p.harmony;
