@@ -58,7 +58,7 @@ Item {
                 required property var modelData
                 width: list.width - 10; height: 34; radius: 6
                 color: root.selected === modelData.id ? Theme.selected : rowMouse.containsMouse ? Theme.surface2 : "transparent"
-                MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.selected = modelData.id }
+                MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.selected = modelData.id }
                 Rectangle { // shown / hidden
                     x: 8; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; radius: 4
                     color: modelData.hidden ? Theme.hover : "#ff5a1f"

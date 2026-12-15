@@ -44,6 +44,8 @@ Item {
                 border.width: cell.s && cell.s.acc ? 1 : 0
                 border.color: root.color
             }
+            HoverHandler { id: hc; cursorShape: Qt.PointingHandCursor }
+            Rectangle { anchors.fill: parent; radius: 2; color: Theme.text; opacity: hc.hovered ? 0.14 : 0 }
             MouseArea { anchors.fill: parent; onClicked: root.toggled(cell.index) }
         }
     }

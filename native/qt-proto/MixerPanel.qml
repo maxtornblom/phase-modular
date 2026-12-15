@@ -37,9 +37,10 @@ Rectangle {
             }
 
             Rectangle { // add a part
-                width: 90; height: row.height; radius: 8; color: "transparent"
-                border.width: 1; border.color: Theme.pressed
-                Text { anchors.centerIn: parent; text: "+"; color: Theme.dim; font.pixelSize: 28 }
+                width: 90; height: row.height; radius: 8; color: hAdd.hovered ? Theme.surface2 : "transparent"
+                border.width: 1; border.color: hAdd.hovered ? Theme.border : Theme.pressed
+                HoverHandler { id: hAdd; cursorShape: Qt.PointingHandCursor }
+                Text { anchors.centerIn: parent; text: "+"; color: hAdd.hovered ? Theme.text : Theme.dim; font.pixelSize: 28 }
                 MouseArea {
                     anchors.fill: parent
                     onClicked: (m) => { const g = mapToItem(null, m.x, m.y); root.menuRequested([{ heading: "Add a part" }, { label: "Drum Machine", run: () => root.engine.act("rollPart", ["drums", "add"]) }, { label: "Bass", run: () => root.engine.act("rollPart", ["bass", "add"]) }, { label: "Lead Synth", run: () => root.engine.act("rollPart", ["lead", "add"]) }, { label: "Pad", run: () => root.engine.act("rollPart", ["pad", "add"]) }], g.x, g.y) }
@@ -85,7 +86,8 @@ Rectangle {
                 }
             }
             Rectangle {
-                width: parent.width; height: 34; radius: 8; color: Theme.surface2
+                width: parent.width; height: 34; radius: 8; color: hCh.hovered ? Theme.hover : Theme.surface2
+                HoverHandler { id: hCh; cursorShape: Qt.PointingHandCursor }
                 Text { anchors.centerIn: parent; text: "Chain"; color: Theme.text; font.pixelSize: 13 }
                 MouseArea { anchors.fill: parent; onClicked: root.chainRequested() }
             }

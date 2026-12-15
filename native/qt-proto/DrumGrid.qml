@@ -42,6 +42,8 @@ Item {
             width: root.cellW - 2; height: 12; radius: 2
             color: w > 0 ? root.color : (step % 4 === 0 ? Theme.pressed : Theme.selected)
             opacity: w > 0 ? 0.25 + 0.75 * w : 1
+            HoverHandler { id: hc; cursorShape: Qt.PointingHandCursor }
+            Rectangle { anchors.fill: parent; radius: 2; color: "white"; opacity: hc.hovered ? 0.22 : 0 }
             MouseArea { anchors.fill: parent; onClicked: root.toggled(root.lanes[parent.lane], parent.step) }
         }
     }

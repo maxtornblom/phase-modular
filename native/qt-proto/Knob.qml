@@ -53,13 +53,14 @@ Item {
             PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: 14; radiusY: 14; startAngle: 135; sweepAngle: 270 }
         }
         ShapePath { // value
-            strokeColor: root.color; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+            strokeColor: area.containsMouse || root.active ? Qt.lighter(root.color, 1.25) : root.color; strokeWidth: area.containsMouse || root.active ? 3.6 : 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
             PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: 14; radiusY: 14; startAngle: 135; sweepAngle: 270 * root.n }
         }
     }
     Rectangle { // cap
         x: root.cx - 10; y: root.cy - 10; width: 20; height: 20; radius: 10
-        color: Theme.well
+        color: area.containsMouse || root.active ? Theme.surface : Theme.well
+        border.width: area.containsMouse || root.active ? 1 : 0; border.color: Theme.border
     }
     Item { // pointer
         x: root.cx; y: root.cy
@@ -69,8 +70,8 @@ Item {
     Text {
         y: 40; width: root.width
         horizontalAlignment: Text.AlignHCenter
-        text: root.active ? root.fmt(root.value) : root.label
-        color: root.active ? Theme.text : Theme.faint
+        text: root.active || area.containsMouse ? root.fmt(root.value) : root.label
+        color: root.active || area.containsMouse ? Theme.text : Theme.faint
         font.pixelSize: 9
         font.letterSpacing: 0.5
         elide: Text.ElideRight
@@ -80,6 +81,7 @@ Item {
         id: area
         anchors.fill: parent
         hoverEnabled: true
+        cursorShape: Qt.SizeVerCursor
         ToolTip.visible: containsMouse && !pressed && root.help !== ""
         ToolTip.delay: 700
         ToolTip.text: root.label + ": " + root.fmt(root.value) + "\n" + root.help + "\nDrag or scroll to change, double-click to reset"

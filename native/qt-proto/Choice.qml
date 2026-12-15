@@ -18,7 +18,7 @@ Rectangle {
     Text { anchors.right: parent.right; anchors.rightMargin: 8; y: root.label === "" ? 9 : 15; text: "▾"; color: Theme.faint; font.pixelSize: 12 }
     MouseArea {
         id: mouse
-        anchors.fill: parent; hoverEnabled: true
+        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
         onClicked: {
             const g = root.mapToItem(null, 0, root.height + 2)
             root.menu.open(g.x, g.y, root.options.map(o => ({ label: o.label, checked: o.value === root.current, run: () => root.picked(o.value) })))

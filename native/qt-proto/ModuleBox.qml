@@ -238,7 +238,8 @@ Rectangle {
                     readonly property bool on: root.vals[cell.modelData.id] === true
                     Rectangle {
                         x: 13; y: 12; width: 28; height: 16; radius: 8
-                        color: parent.on ? root.info.color : Theme.hover
+                        color: parent.on ? (hTg.hovered ? Qt.lighter(root.info.color, 1.15) : root.info.color) : (hTg.hovered ? Theme.border : Theme.hover)
+                        HoverHandler { id: hTg; cursorShape: Qt.PointingHandCursor }
                         Rectangle { x: parent.parent.on ? 14 : 2; y: 2; width: 12; height: 12; radius: 6; color: Theme.text; Behavior on x { NumberAnimation { duration: 90 } } }
                     }
                     Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: Theme.faint; font.pixelSize: 9; font.letterSpacing: 0.5 }

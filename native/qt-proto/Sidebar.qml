@@ -69,7 +69,7 @@ Rectangle {
                             MouseArea {
                                 id: m
                                 anchors.fill: parent
-                                hoverEnabled: true
+                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 property point press
                                 property bool moved: false
                                 onPressed: (e) => { press = mapToItem(null, e.x, e.y); moved = false }
@@ -99,7 +99,7 @@ Rectangle {
                     Rectangle {
                         y: 6; width: 92; height: 24; radius: 6; color: sr.containsMouse ? Theme.hover : Theme.surface2
                         Text { anchors.centerIn: parent; text: "Save this rack"; color: Theme.text; font.pixelSize: 10 }
-                        MouseArea { id: sr; anchors.fill: parent; hoverEnabled: true; onClicked: { root.engine.call("snippets.saveRack", ["Rack " + (root.snippets.length + 1)]); Prefs.snippetsRev++ } }
+                        MouseArea { id: sr; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.engine.call("snippets.saveRack", ["Rack " + (root.snippets.length + 1)]); Prefs.snippetsRev++ } }
                     }
                 }
                 Text { visible: root.snippets.length === 0; text: "Right-click a module: Save part."; color: Theme.faint; font.pixelSize: 11; wrapMode: Text.WordWrap; width: col.width }
@@ -110,11 +110,11 @@ Rectangle {
                         width: col.width; height: 28; radius: 6
                         color: sm.containsMouse ? Theme.selected : "transparent"
                         Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: (modelData.kind === "rack" ? "▦ " : "◆ ") + modelData.name; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 40 }
-                        MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; onClicked: root.addSnippet(modelData.name) }
+                        MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.addSnippet(modelData.name) }
                         Text {
                             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                             text: "×"; color: sx.containsMouse ? "#ff6b6b" : Theme.faint; font.pixelSize: 16
-                            MouseArea { id: sx; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; onClicked: { root.engine.call("snippets.remove", [modelData.name]); Prefs.snippetsRev++ } }
+                            MouseArea { id: sx; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.engine.call("snippets.remove", [modelData.name]); Prefs.snippetsRev++ } }
                         }
                     }
                 }
@@ -131,7 +131,7 @@ Rectangle {
                         width: col.width; height: 28; radius: 6
                         color: gm.containsMouse ? Theme.selected : "transparent"
                         Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 16 }
-                        MouseArea { id: gm; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.act("loadFactoryPreset", [modelData.id]) }
+                        MouseArea { id: gm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("loadFactoryPreset", [modelData.id]) }
                     }
                 }
                 Text { text: "MY PRESETS"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4 }
@@ -151,7 +151,7 @@ Rectangle {
                     Rectangle {
                         width: 44; height: 28; radius: 6; color: sv.containsMouse ? Theme.hover : Theme.surface2
                         Text { anchors.centerIn: parent; text: "Save"; color: Theme.text; font.pixelSize: 11 }
-                        MouseArea { id: sv; anchors.fill: parent; hoverEnabled: true; onClicked: { root.userPresets = root.engine.call("presets.save", [root.presetName]); root.presetName = ""; nameIn.focus = false } }
+                        MouseArea { id: sv; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.userPresets = root.engine.call("presets.save", [root.presetName]); root.presetName = ""; nameIn.focus = false } }
                     }
                 }
                 Text { visible: root.userPresets.length === 0; text: "Nothing stored yet."; color: Theme.faint; font.pixelSize: 11; topPadding: 6 }
@@ -162,11 +162,11 @@ Rectangle {
                         width: col.width; height: 28; radius: 6
                         color: um.containsMouse ? Theme.selected : "transparent"
                         Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 40 }
-                        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.act("presets.load", [modelData]) }
+                        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("presets.load", [modelData]) }
                         Text {
                             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                             text: "×"; color: xm.containsMouse ? "#ff6b6b" : Theme.faint; font.pixelSize: 16
-                            MouseArea { id: xm; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; onClicked: root.userPresets = root.engine.call("presets.remove", [modelData]) }
+                            MouseArea { id: xm; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.userPresets = root.engine.call("presets.remove", [modelData]) }
                         }
                     }
                 }

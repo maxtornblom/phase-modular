@@ -40,7 +40,7 @@ Rectangle {
                 }
                 MouseArea {
                     id: m
-                    anchors.fill: parent; hoverEnabled: true
+                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: (e) => { if (modelData.id === "sidebar") root.toggleSidebar(); else root.pick(modelData.id, (e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier)) !== 0) }
                 }
             }
