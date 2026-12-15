@@ -5,6 +5,12 @@ Rectangle {
     id: root
     property var generators: []
     property var effects: []
+    property var engine
+    property var userPresets: []
+    property string presetName: ""
+    function refreshPresets() { userPresets = engine && engine.hasLogic ? engine.eval("phase.presets.list()") : [] }
+    onVisibleChanged: if (visible) refreshPresets()
+    Component.onCompleted: refreshPresets()
     property bool masterView: false   // the master chain only takes effects
     signal add(string type)                                   // a click: add in the middle of the rack
     signal dropped(string type, real width, real sx, real sy)  // a drag released at this window position
@@ -59,6 +65,58 @@ Rectangle {
                                     else root.add(modelData.type)
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            Column { // factory machines and the user's stored racks
+                width: col.width
+                visible: !root.masterView
+                Text { text: "GENRE PRESETS"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4 }
+                Repeater {
+                    model: root.engine && root.engine.hasLogic ? root.engine.eval("phase.genres") : []
+                    Rectangle {
+                        required property var modelData
+                        width: col.width; height: 28; radius: 6
+                        color: gm.containsMouse ? Theme.selected : "transparent"
+                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 16 }
+                        MouseArea { id: gm; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.act("loadFactoryPreset", [modelData.id]) }
+                    }
+                }
+                Text { text: "MY PRESETS"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4 }
+                Row {
+                    spacing: 4
+                    Rectangle {
+                        width: col.width - 52; height: 28; radius: 6; color: Theme.surface; border.width: 1; border.color: nameIn.activeFocus ? "#ff5a1f" : Theme.hover
+                        TextInput {
+                            id: nameIn
+                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.text; font.pixelSize: 12; clip: true
+                            text: root.presetName; onTextEdited: root.presetName = text
+                            onAccepted: { root.userPresets = root.engine.call("presets.save", [text]); root.presetName = ""; focus = false }
+                            Text { visible: !parent.text && !parent.activeFocus; text: "Name"; color: Theme.faint; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
+                        }
+                    }
+                    Rectangle {
+                        width: 44; height: 28; radius: 6; color: sv.containsMouse ? Theme.hover : Theme.surface2
+                        Text { anchors.centerIn: parent; text: "Save"; color: Theme.text; font.pixelSize: 11 }
+                        MouseArea { id: sv; anchors.fill: parent; hoverEnabled: true; onClicked: { root.userPresets = root.engine.call("presets.save", [root.presetName]); root.presetName = ""; nameIn.focus = false } }
+                    }
+                }
+                Text { visible: root.userPresets.length === 0; text: "Nothing stored yet."; color: Theme.faint; font.pixelSize: 11; topPadding: 6 }
+                Repeater {
+                    model: root.userPresets
+                    Rectangle {
+                        required property var modelData
+                        width: col.width; height: 28; radius: 6
+                        color: um.containsMouse ? Theme.selected : "transparent"
+                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 40 }
+                        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.call("presets.load", [modelData]) }
+                        Text {
+                            anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                            text: "×"; color: xm.containsMouse ? "#ff6b6b" : Theme.faint; font.pixelSize: 16
+                            MouseArea { id: xm; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; onClicked: root.userPresets = root.engine.call("presets.remove", [modelData]) }
                         }
                     }
                 }

@@ -156,7 +156,7 @@ Rectangle {
     }
 
     LiveMeter {
-        visible: root.info.type === "lfo" || root.info.type === "compressor"
+        visible: Prefs.showMeters && (root.info.type === "lfo" || root.info.type === "compressor")
         x: 12; y: 42; width: root.width - 24
         engine: root.engine; moduleId: root.info.id
         mode: root.info.type === "lfo" ? "bipolar" : "reduction"

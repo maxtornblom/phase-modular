@@ -3,7 +3,7 @@
 import { GENRES } from '../core/genres';
 import { PARAM_HELP, PORT_HELP } from '../core/help';
 import { estimateHeight } from '../core/patch';
-import { listPresets, loadPreset } from '../state/library';
+import { deletePreset, listPresets, loadPreset, savePreset } from '../state/library';
 import type { Patch } from '../core/types';
 import { patchToMidi } from '../core/midi';
 import { NOTE_NAMES, SCALES, degreeLabel } from '../core/theory';
@@ -151,6 +151,23 @@ const setWelcomeAtStartup = (on: boolean) => {
   }
 };
 
+/** "My presets": racks stored under a name (localStorage); the genre presets are the factory machines. */
+const presets = {
+  list: () => listPresets().map((e) => e.name),
+  save: (name: string) => {
+    savePreset(name.trim() || 'Patch ' + (listPresets().length + 1), store.get().patch);
+    return presets.list();
+  },
+  remove: (name: string) => {
+    deletePreset(name);
+    return presets.list();
+  },
+  load: (name: string) => {
+    const e = listPresets().filter((x) => x.name === name)[0];
+    if (e) actions.loadPatch(loadPreset(e));
+  },
+};
+
 const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPECS[t as keyof typeof SPECS].label, color: SPECS[t as keyof typeof SPECS].color, width: SPECS[t as keyof typeof SPECS].width }));
 
 (globalThis as unknown as { phase: unknown }).phase = {
@@ -160,6 +177,7 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   arrangement: { placeClip, splitAt, clipEnd },
   toEnginePatch,
   snapshotJson,
+  presets,
   help: { params: PARAM_HELP, ports: PORT_HELP },
   welcome: { list: welcomeList, load: welcomeLoad, atStartup: welcomeAtStartup, setAtStartup: setWelcomeAtStartup },
   settings: { get: getSettings, set: setSettings, reset: resetSettings },

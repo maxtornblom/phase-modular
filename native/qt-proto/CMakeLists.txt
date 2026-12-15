@@ -22,11 +22,11 @@ set(PHASE_CORE_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(../core ${CMAKE_BINARY_DIR}/core)
 
 qt_add_executable(phase_qt_proto main.cpp EngineExport.cpp)
-set_source_files_properties(Help.qml Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(Prefs.qml Help.qml Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(phase_qt_proto
     URI PhaseProto
     VERSION 1.0
-    QML_FILES Theme.qml Help.qml Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
+    QML_FILES Prefs.qml Theme.qml Help.qml Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
         DragNumber.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml
         Choice.qml Knob.qml DrumGrid.qml StepStrip.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
     SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp)

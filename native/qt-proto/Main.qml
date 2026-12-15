@@ -67,6 +67,9 @@ Window {
     }
 
     ContextMenu { id: menu }
+    Binding { target: Prefs; property: "knobSensitivity"; value: engine.settings.knobSensitivity || 1 }
+    Binding { target: Prefs; property: "straightCables"; value: engine.settings.cableStyle === "straight" }
+    Binding { target: Prefs; property: "showMeters"; value: engine.settings.showMeters !== false }
     ExportDialog { id: exportDialog; engine: engine }
     SettingsDialog { id: settingsDialog; engine: engine; menu: menu }
     WelcomeDialog { id: welcomeDialog; engine: engine; onOpenFileRequested: openDialog.open() }

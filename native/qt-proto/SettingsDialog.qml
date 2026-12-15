@@ -100,6 +100,20 @@ Item {
                     Switch2 { on: root.s.randomizeRespectsHarmonyLock === true; onToggled: (v) => root.engine.setSetting("randomizeRespectsHarmonyLock", v) }
                 }
 
+                Section { text: "INTERFACE" }
+                Row2 {
+                    label: "Knob sensitivity"
+                    DragNumber { label: "SPEED"; value: (root.s.knobSensitivity || 1) * 100; from: 25; to: 400; suffix: "%"; dflt: 100; onMoved: (v) => root.engine.setSetting("knobSensitivity", v / 100) }
+                }
+                Row2 {
+                    label: "Cable style"
+                    Choice { menu: root.menu; current: root.s.cableStyle || "curved"; options: [{ value: "curved", label: "Curved" }, { value: "straight", label: "Straight" }]; onPicked: (v) => root.engine.setSetting("cableStyle", v) }
+                }
+                Row2 {
+                    label: "Show activity meters"
+                    Switch2 { on: root.s.showMeters !== false; onToggled: (v) => root.engine.setSetting("showMeters", v) }
+                }
+
                 Section { text: "FILES" }
                 Row2 {
                     label: "Autosave the patch and restore it on launch"
