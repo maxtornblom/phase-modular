@@ -300,6 +300,14 @@ int main(int argc, char* argv[])
             QCoreApplication::sendEvent(w, &wheel);
             QTest::qWait(100);
             QTextStream(stdout) << "wheel on knob: value " << v1 << " -> " << knob->property("value").toDouble() << ", zoom " << zoom0 << " -> " << rack->property("zoom").toDouble() << " (must not change)\n";
+            {   // wheel on empty background zooms the rack around the pointer
+                const QPoint empty = rack->mapToScene(QPointF(rack->width() - 40, 60)).toPoint();
+                const double z0 = rack->property("zoom").toDouble();
+                QWheelEvent zoomWheel(QPointF(empty), QPointF(w->mapToGlobal(empty)), {}, QPoint(0, 120), Qt::NoButton, {}, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(w, &zoomWheel);
+                QTest::qWait(100);
+                QTextStream(stdout) << "wheel on empty rack: zoom " << z0 << " -> " << rack->property("zoom").toDouble() << " (must grow)\n";
+            }
             // drag on empty background pans the rack
             const QPoint empty = rack->mapToScene(QPointF(24, rack->height() - 70)).toPoint(); // open rack space, bottom left
             QTest::mousePress(w, Qt::LeftButton, {}, empty);

@@ -299,7 +299,6 @@ Item {
     }
 
     WheelHandler {
-        acceptedModifiers: Qt.NoModifier | Qt.ControlModifier
         onWheel: (e) => {
             if (Math.abs(e.angleDelta.x) > Math.abs(e.angleDelta.y)) {
                 root.panX -= e.angleDelta.x * 0.5
