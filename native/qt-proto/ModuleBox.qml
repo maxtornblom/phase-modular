@@ -54,6 +54,7 @@ Rectangle {
         items.push({ sep: true })
         items.push({ label: "Lock (Random leaves it alone)", checked: locked, run: () => e.act("toggleLock", [id]) })
         items.push({ label: "Duplicate", hint: "Ctrl+D", run: () => e.act("duplicateModule", [id]) })
+        items.push({ label: "Save part", run: () => { e.call("snippets.savePart", [id, info.label]); Prefs.snippetsRev++ } })
         items.push({ label: "Pull out all cables", run: () => e.act("unplugModule", [id]) })
         items.push({ sep: true })
         items.push({ label: "Delete", hint: "Del", danger: true, run: () => { if (root.rack.selectedId === id) root.rack.selectedId = ""; e.act("removeModule", [id]) } })

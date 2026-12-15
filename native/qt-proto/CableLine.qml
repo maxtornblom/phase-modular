@@ -13,7 +13,8 @@ Shape {
     property bool highlight: false
 
     readonly property real dist: Math.hypot(x2 - x1, y2 - y1)
-    readonly property real sag: Math.min(140, dist * 0.22) + 18
+    property int lane: 0
+    readonly property real sag: Math.min(140, dist * 0.22) + 18 + (Prefs.tidyCables ? (lane % 6) * 16 : 0)
     readonly property real dx: Math.max(30, Math.abs(x2 - x1) * 0.35)
 
     preferredRendererType: Shape.CurveRenderer

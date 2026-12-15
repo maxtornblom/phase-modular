@@ -8,9 +8,13 @@ Rectangle {
     property var engine
     property var userPresets: []
     property string presetName: ""
+    property var snippets: []
+    function refreshSnippets() { snippets = engine && engine.hasLogic ? engine.eval("phase.snippets.list()") : [] }
+    Connections { target: Prefs; function onSnippetsRevChanged() { root.refreshSnippets() } }
     function refreshPresets() { userPresets = engine && engine.hasLogic ? engine.eval("phase.presets.list()") : [] }
-    onVisibleChanged: if (visible) refreshPresets()
-    Component.onCompleted: refreshPresets()
+    onVisibleChanged: if (visible) { refreshPresets(); refreshSnippets() }
+    Component.onCompleted: { refreshPresets(); refreshSnippets() }
+    signal addSnippet(string name)
     property bool masterView: false   // the master chain only takes effects
     signal add(string type)                                   // a click: add in the middle of the rack
     signal dropped(string type, real width, real sx, real sy)  // a drag released at this window position
@@ -70,6 +74,35 @@ Rectangle {
                 }
             }
 
+            Column { // saved parts and racks
+                width: col.width
+                Row {
+                    height: 34
+                    Text { text: "SAVED"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4; width: col.width - 92 }
+                    Rectangle {
+                        y: 6; width: 92; height: 24; radius: 6; color: sr.containsMouse ? Theme.hover : Theme.surface2
+                        Text { anchors.centerIn: parent; text: "Save this rack"; color: Theme.text; font.pixelSize: 10 }
+                        MouseArea { id: sr; anchors.fill: parent; hoverEnabled: true; onClicked: { root.engine.call("snippets.saveRack", ["Rack " + (root.snippets.length + 1)]); Prefs.snippetsRev++ } }
+                    }
+                }
+                Text { visible: root.snippets.length === 0; text: "Right-click a module: Save part."; color: Theme.faint; font.pixelSize: 11; wrapMode: Text.WordWrap; width: col.width }
+                Repeater {
+                    model: root.snippets
+                    Rectangle {
+                        required property var modelData
+                        width: col.width; height: 28; radius: 6
+                        color: sm.containsMouse ? Theme.selected : "transparent"
+                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: (modelData.kind === "rack" ? "▦ " : "◆ ") + modelData.name; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 40 }
+                        MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; onClicked: root.addSnippet(modelData.name) }
+                        Text {
+                            anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                            text: "×"; color: sx.containsMouse ? "#ff6b6b" : Theme.faint; font.pixelSize: 16
+                            MouseArea { id: sx; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; onClicked: { root.engine.call("snippets.remove", [modelData.name]); Prefs.snippetsRev++ } }
+                        }
+                    }
+                }
+            }
+
             Column { // factory machines and the user's stored racks
                 width: col.width
                 visible: !root.masterView
@@ -112,7 +145,7 @@ Rectangle {
                         width: col.width; height: 28; radius: 6
                         color: um.containsMouse ? Theme.selected : "transparent"
                         Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 40 }
-                        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.call("presets.load", [modelData]) }
+                        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; onClicked: root.engine.act("presets.load", [modelData]) }
                         Text {
                             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                             text: "×"; color: xm.containsMouse ? "#ff6b6b" : Theme.faint; font.pixelSize: 16

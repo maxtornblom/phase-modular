@@ -53,7 +53,7 @@ function inRack(p: Patch, rack: RackView, fn: (sub: Patch) => Patch): Patch {
   };
   const modules = [...p.modules.filter((m) => !mine(m)), ...r.modules.map(tag)];
   const cables = [...p.cables.filter((c) => !ids.has(c.from.module) && !ids.has(c.to.module)), ...r.cables];
-  return { ...r, racks: p.racks, mixer: p.mixer, song: pruneSong(p.song, new Set(modules.map((m) => m.id))), modules, cables };
+  return { ...r, racks: p.racks, notes: p.notes, mixer: p.mixer, song: pruneSong(p.song, new Set(modules.map((m) => m.id))), modules, cables };
 }
 
 /** True for the modules of the master chain rack (MASTER IN, MASTER OUT and the effects between). */
@@ -373,7 +373,7 @@ export function removeRack(id: string) {
     const modules = p.modules.filter((m) => !gone.has(m.id));
     const key = `rack:${id}`;
     const mixer = p.mixer ? { off: p.mixer.off.filter((x) => x !== key && !gone.has(x)), solo: p.mixer.solo.filter((x) => x !== key && !gone.has(x)) } : undefined;
-    return { ...p, racks: p.racks.filter((r) => r.id !== id), modules, cables: p.cables.filter((c) => !gone.has(c.from.module) && !gone.has(c.to.module)), song: pruneSong(p.song, new Set(modules.map((m) => m.id))), mixer };
+    return { ...p, racks: p.racks.filter((r) => r.id !== id), modules, cables: p.cables.filter((c) => !gone.has(c.from.module) && !gone.has(c.to.module)), song: pruneSong(p.song, new Set(modules.map((m) => m.id))), mixer, notes: p.notes?.filter((n) => n.rack !== id) };
   });
   if (getRackView() === id) showRack('main');
 }

@@ -107,7 +107,7 @@ Item {
                 }
                 Row2 {
                     label: "Cable style"
-                    Choice { menu: root.menu; current: root.s.cableStyle || "curved"; options: [{ value: "curved", label: "Curved" }, { value: "straight", label: "Straight" }]; onPicked: (v) => root.engine.setSetting("cableStyle", v) }
+                    Choice { menu: root.menu; current: root.s.cableStyle || "curved"; options: [{ value: "curved", label: "Curved" }, { value: "straight", label: "Straight" }, { value: "tidy", label: "Tidy lanes" }]; onPicked: (v) => root.engine.setSetting("cableStyle", v) }
                 }
                 Row2 {
                     label: "Show activity meters"

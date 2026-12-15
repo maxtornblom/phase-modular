@@ -236,6 +236,11 @@ bool EngineController::show(const LoadedPatch& p)
         master_ = p.master;
         emit masterChanged();
     }
+    if (p.notes != rackNotes_)
+    {
+        rackNotes_ = p.notes;
+        emit notesChanged();
+    }
     if (p.globals != globals_)
     {
         globals_ = p.globals;

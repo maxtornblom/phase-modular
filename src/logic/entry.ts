@@ -17,6 +17,8 @@ import { toEnginePatch } from '../engine-client/protocol';
 import { VARIANT_TYPES } from '../engine-client/scenes';
 import * as actions from '../state/actions';
 import { exportStyles, importStyles, initStyles, removeCustomStyle, saveCustomStyle, setStyleHidden, styleList } from '../state/styles';
+import { addNote, moveNote, removeNote, setNoteText } from '../state/notes';
+import { addSnippet, listSnippets, removeSnippet, saveRack, savePart } from '../state/snippets';
 import { getSettings, initSettings, resetSettings, setSettings } from '../state/settings';
 import { store } from '../state/store';
 import { getRackView } from '../ui/rackView';
@@ -83,7 +85,7 @@ const snapshotJson = (soloId?: string) => {
   const off = p.mixer?.off ?? [];
   const solo = p.mixer?.solo ?? [];
   const racks = [{ id: 'main', name: 'Rack 1' }, ...(p.racks ?? [])].map((r) => ({ ...r, off: off.indexOf(`rack:${r.id}`) >= 0, solo: solo.indexOf(`rack:${r.id}`) >= 0 }));
-  return JSON.stringify({ ...patchView(p), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
+  return JSON.stringify({ ...patchView(p), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, notes: (p.notes ?? []).filter((n) => (n.rack ?? 'main') === getRackView()), globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
 };
 
 /** What the Export dialog needs: bars of the song, the parts (stems), and a name for the files. */
@@ -179,6 +181,8 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   arrangement: { placeClip, splitAt, clipEnd },
   toEnginePatch,
   snapshotJson,
+  notes: { add: addNote, setText: setNoteText, move: moveNote, remove: removeNote },
+  snippets: { list: () => listSnippets().map((s) => ({ name: s.name, kind: s.kind })), savePart: (id: string, name: string) => (savePart(id, name), undefined), saveRack: (name: string) => (saveRack(name), undefined), remove: (name: string) => (removeSnippet(name), undefined), add: addSnippet },
   styles: { list: styleList, setHidden: setStyleHidden, save: saveCustomStyle, remove: removeCustomStyle, exportText: exportStyles, importText: importStyles },
   presets,
   help: { params: PARAM_HELP, ports: PORT_HELP },

@@ -132,7 +132,15 @@ int main(int argc, char* argv[])
                 const bool restored = c.restoreAutosave();
                 QTextStream(stdout) << "autosave restore: " << restored << ", modules " << c.layout().size() << "\n";
             }
-            const int code = c.step() > 0 && c.events() > 0 ? 0 : 1;
+            // notes and saved parts/racks through the logic
+            c.act("notes.add", { 100, 100, "hello" });
+            const int noteCount = c.notes().size();
+            c.call("snippets.saveRack", { "check rack" });
+            const int before = c.layout().size();
+            c.act("snippets.add", { "check rack", 40, 40 });
+            QTextStream(stdout) << "notes: " << noteCount << " note(s); saved rack added: modules " << before << " -> " << c.layout().size() << "\n";
+            c.call("snippets.remove", { "check rack" });
+            const int code = c.step() > 0 && c.events() > 0 && noteCount == 1 && c.layout().size() > before ? 0 : 1;
             if (!c.hasLogic()) return app.exit(code);
             // export: a 2-bar mix, the stems and a MIDI file, written to a temp folder
             QDir dir(QDir::temp().filePath("phase-qt-export"));

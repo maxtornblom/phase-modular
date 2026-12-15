@@ -1,0 +1,88 @@
+// Saved parts and racks: modules with their cables, kept by name (localStorage) and added to any rack later.
+import { SPECS } from '../core/moduleSpecs';
+import { newId } from '../core/patch';
+import type { Cable, ModuleState } from '../core/types';
+import { getRackView, rackOf } from '../ui/rackView';
+import { store } from './store';
+
+const KEY = 'phase.snippets.v1';
+export interface Snippet {
+  name: string;
+  kind: 'part' | 'rack';
+  modules: ModuleState[];
+  cables: Cable[];
+}
+
+const FIXED = ['output', 'masterin', 'masterout']; // every rack has its own; never copied
+
+export function listSnippets(): Snippet[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]') as Snippet[];
+    return Array.isArray(raw) ? raw.filter((s) => s && typeof s.name === 'string' && Array.isArray(s.modules)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function put(list: Snippet[]) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(list));
+  } catch {
+    /* storage unavailable */
+  }
+  return list;
+}
+
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/** Store one module (with its sound and pattern) under `name`. */
+export function savePart(id: string, name: string): Snippet[] {
+  const m = store.get().patch.modules.find((x) => x.id === id);
+  if (!m || FIXED.indexOf(m.type) >= 0) return listSnippets();
+  const { rack: _r, ...mod } = m;
+  const entry: Snippet = { name: name.trim() || m.type, kind: 'part', modules: [clone({ ...mod, locked: false })], cables: [] };
+  return put([entry, ...listSnippets().filter((s) => s.name !== entry.name)]);
+}
+
+/** Store every module of the rack on screen and the cables between them. */
+export function saveRack(name: string): Snippet[] {
+  const view = getRackView() === 'master' ? 'master' : getRackView();
+  const mods = store.get().patch.modules.filter((m) => rackOf(m) === view && FIXED.indexOf(m.type) < 0);
+  const ids = new Set(mods.map((m) => m.id));
+  if (!mods.length) return listSnippets();
+  const cables = store.get().patch.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module));
+  const entry: Snippet = { name: name.trim() || 'Rack', kind: 'rack', modules: mods.map((m) => { const { rack: _r, ...mod } = m; return clone(mod as ModuleState); }), cables: clone(cables) };
+  return put([entry, ...listSnippets().filter((s) => s.name !== entry.name)]);
+}
+
+export function removeSnippet(name: string): Snippet[] {
+  return put(listSnippets().filter((s) => s.name !== name));
+}
+
+/** Add a saved part or rack to the rack on screen, its top left corner at (x, y): fresh ids, one undo step. A saved clock is dropped when the rack has one (its cables go to that clock). */
+export function addSnippet(name: string, x: number, y: number) {
+  const s = listSnippets().find((e) => e.name === name);
+  if (!s) return;
+  const rack = getRackView();
+  const p = store.get().patch;
+  const existingClock = p.modules.find((m) => m.type === 'clock' && rackOf(m) === rack);
+  const x0 = Math.min(...s.modules.map((m) => m.x));
+  const y0 = Math.min(...s.modules.map((m) => m.y));
+  const map = new Map<string, string>();
+  const modules: ModuleState[] = [];
+  for (const m of clone(s.modules)) {
+    if (m.type === 'clock' && existingClock) {
+      map.set(m.id, existingClock.id);
+      continue;
+    }
+    const id = newId(m.type);
+    map.set(m.id, id);
+    modules.push({ ...m, id, x: Math.round(x + m.x - x0), y: Math.round(y + m.y - y0), ...(rack !== 'main' ? { rack } : {}) });
+  }
+  const cables: Cable[] = s.cables.map((c) => ({ id: newId('c'), from: { module: map.get(c.from.module) ?? c.from.module, port: c.from.port }, to: { module: map.get(c.to.module) ?? c.to.module, port: c.to.port } }));
+  // a lone part gets clocked from the rack's clock, like a module added from the list
+  if (s.kind === 'part' && existingClock && modules[0] && modules[0].type !== 'clock' && SPECS[modules[0].type].ports.some((pt) => pt.id === 'clk' && pt.dir === 'in')) {
+    cables.push({ id: newId('c'), from: { module: existingClock.id, port: 'out' }, to: { module: modules[0].id, port: 'clk' } });
+  }
+  store.updatePatch((cur) => ({ ...cur, modules: [...cur.modules, ...modules], cables: [...cur.cables, ...cables] }));
+}

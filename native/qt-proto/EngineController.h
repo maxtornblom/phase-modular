@@ -43,6 +43,7 @@ class EngineController : public QObject
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY exportChanged)
     Q_PROPERTY(bool exportBusy READ exportBusy NOTIFY exportChanged)
+    Q_PROPERTY(QVariantList notes READ notes NOTIFY notesChanged)
     Q_PROPERTY(QVariantMap globals READ globals NOTIFY globalsChanged)
     Q_PROPERTY(QVariantMap harmony READ harmony NOTIFY harmonyChanged)
     Q_PROPERTY(QVariantMap arrange READ arrange NOTIFY arrangeChanged)
@@ -64,6 +65,7 @@ public:
     QString rackView() const { return rackView_; }
     QVariantMap harmony() const { return harmony_; }
     QVariantMap globals() const { return globals_; }
+    QVariantList notes() const { return rackNotes_; }
     /** Live meter of a module (compressor: gain reduction in dB, LFO: -1..1); 0 for modules without one. */
     Q_INVOKABLE double meter(const QString& id) const { return meters_.value(id, 0.0); }
     QVariantMap arrange() const { return arrange_; }
@@ -166,6 +168,8 @@ signals:
     void settingsChanged();
     /** BPM, swing, groove, key, scale or genre changed. */
     void globalsChanged();
+    /** The notes on the rack on screen changed. */
+    void notesChanged();
     /** The Mixer strips changed (a part added or removed, on/off, solo, variations). */
     void mixerChanged();
     /** The Arrange clips, sections, loop or playback mode changed. */
@@ -230,6 +234,7 @@ private:
     std::thread exportThread_;
     void runExport(std::vector<std::pair<QString, phase::PatchSnapshot>> jobs, int bars, int bits);
     QVariantMap globals_;
+    QVariantList rackNotes_;
     QHash<QString, double> meters_;
     QVariantMap arrange_;
     QVariantMap mixer_;
