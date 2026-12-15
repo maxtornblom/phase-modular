@@ -160,6 +160,17 @@ Item {
         return { x: (p.x - panX) / zoom, y: (p.y - panY) / zoom }
     }
 
+    // Select a module and bring it to the middle of the view.
+    function focusModule(id) {
+        const m = layout.find(x => x.id === id)
+        if (!m) return
+        selectedId = id
+        const q = pos[id] || m
+        panX = width / 2 - (q.x + m.w / 2) * zoom
+        panY = (height + topInset) / 2 - (q.y + m.h / 2) * zoom
+        userMoved = true
+    }
+
     // The middle of the visible rack in world coordinates (where a module added from the list lands).
     function centre() { return { x: (width / 2 - panX) / zoom, y: (height / 2 - panY) / zoom } }
 

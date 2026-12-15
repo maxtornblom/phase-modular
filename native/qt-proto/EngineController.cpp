@@ -111,10 +111,20 @@ bool EngineController::loadLogic(const QString& bundlePath)
     return refreshFromLogic();
 }
 
+QVariant EngineController::call(const QString& path, const QVariantList& args)
+{
+    if (!logic_) return {};
+    QJSValue f = js_.evaluate("phase." + path);
+    QJSValueList list;
+    for (const QVariant& a : args) list.append(js_.toScriptValue(a));
+    const QJSValue r = f.call(list);
+    return r.isError() ? QVariant() : r.toVariant();
+}
+
 void EngineController::act(const QString& fn, const QVariantList& args)
 {
     if (!logic_) return;
-    QJSValue f = js_.evaluate("phase.actions." + fn);
+    QJSValue f = js_.evaluate(fn.contains('.') ? "phase." + fn : "phase.actions." + fn); // "song.commitLanes" or a plain action name
     QJSValueList list;
     for (const QVariant& a : args) list.append(js_.toScriptValue(a));
     const QJSValue r = f.call(list);
@@ -208,6 +218,21 @@ bool EngineController::show(const LoadedPatch& p)
         for (auto m = patterns_.cbegin(); m != patterns_.cend(); ++m)
             if (beforePatterns.value(m.key()) != m.value()) emit patternChanged(m.key(), m.value().toMap());
     status_ = QString("%1 modules, %2 cables, %3 BPM").arg(p.snapshot.modules.size()).arg(p.snapshot.cables.size()).arg(p.snapshot.bpm);
+    if (p.arrange != arrange_)
+    {
+        arrange_ = p.arrange;
+        emit arrangeChanged();
+    }
+    if (p.mixer != mixer_)
+    {
+        mixer_ = p.mixer;
+        emit mixerChanged();
+    }
+    if (p.master != master_)
+    {
+        master_ = p.master;
+        emit masterChanged();
+    }
     if (p.harmony != harmony_)
     {
         harmony_ = p.harmony;
@@ -286,7 +311,8 @@ void EngineController::pump()
     {
         // the audio device thread renders; this timer only reads events and meters for the UI
         deliverActivity();
-        level_ = std::max((double) engine_.meters().masterPeak, level_ * 0.9);
+        peak_ = engine_.meters().masterPeak;
+        level_ = std::max(peak_, level_ * 0.9);
         engine_.collectGarbage();
         emit changed();
         return;

@@ -127,6 +127,9 @@ LoadedPatch loadPatchJson(const QByteArray& json)
     r.patterns = p["patterns"].toObject().toVariantMap();
     r.racks = p["racks"].toArray().toVariantList();
     r.rackView = p["rackView"].toString("main");
+    r.mixer = p["mixer"].toObject().toVariantMap();
+    r.arrange = p["arrange"].toObject().toVariantMap();
+    r.master = p["master"].toObject().toVariantMap();
     r.harmony = p["harmony"].toObject().toVariantMap();
     r.hasChain = p["hasChain"].toBool(false);
     r.ok = true;

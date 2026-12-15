@@ -39,6 +39,10 @@ class EngineController : public QObject
     Q_PROPERTY(QVariantList racks READ racks NOTIFY racksChanged)
     Q_PROPERTY(QString rackView READ rackView NOTIFY racksChanged)
     Q_PROPERTY(QVariantMap harmony READ harmony NOTIFY harmonyChanged)
+    Q_PROPERTY(QVariantMap arrange READ arrange NOTIFY arrangeChanged)
+    Q_PROPERTY(QVariantMap mixer READ mixer NOTIFY mixerChanged)
+    Q_PROPERTY(QVariantMap master READ master NOTIFY masterChanged)
+    Q_PROPERTY(double peak READ peak NOTIFY changed)
     Q_PROPERTY(bool hasChain READ hasChain NOTIFY racksChanged)
     Q_PROPERTY(bool hasLogic READ hasLogic NOTIFY logicLoaded)
     Q_PROPERTY(QString logicPath READ logicPath WRITE setLogicPath)
@@ -54,6 +58,12 @@ public:
     QVariantMap harmony() const { return harmony_; }
     /** Live meter of a module (compressor: gain reduction in dB, LFO: -1..1); 0 for modules without one. */
     Q_INVOKABLE double meter(const QString& id) const { return meters_.value(id, 0.0); }
+    QVariantMap arrange() const { return arrange_; }
+    /** Calls a pure function of the logic bundle, e.g. call("arrangement.placeClip", [clips, clip]), and returns its result. */
+    Q_INVOKABLE QVariant call(const QString& path, const QVariantList& args);
+    QVariantMap mixer() const { return mixer_; }
+    QVariantMap master() const { return master_; }
+    double peak() const { return peak_; }
     bool hasChain() const { return hasChain_; }
     bool hasLogic() const { return logic_; }
     QString logicPath() const { return logicPath_; }
@@ -121,6 +131,12 @@ signals:
     void racksChanged();
     /** The chord progression or bars per chord changed. */
     void harmonyChanged();
+    /** The Mixer strips changed (a part added or removed, on/off, solo, variations). */
+    void mixerChanged();
+    /** The Arrange clips, sections, loop or playback mode changed. */
+    void arrangeChanged();
+    /** The master volume or master bus values changed. */
+    void masterChanged();
     /** A module did something (a step played, a beat ticked) at the moment it sounds. */
     void activity(const QString& id, double value);
     /** A knob value changed (a drag, undo, a new random rack that kept the same modules...). */
@@ -172,6 +188,10 @@ private:
     QVariantList racks_;
     QVariantMap harmony_;
     QHash<QString, double> meters_;
+    QVariantMap arrange_;
+    QVariantMap mixer_;
+    QVariantMap master_;
+    double peak_ = 0;
     QString rackView_ = "main";
     bool hasChain_ = false; // module id -> {x, y}
     QByteArray structure_; // layout + cables as last shown; the QML models are only rebuilt when this changes
