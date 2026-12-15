@@ -14,7 +14,7 @@ export interface AppSettings {
   randomizeRespectsHarmonyLock: boolean;
   /** 0.25..4 */
   knobSensitivity: number;
-  cableStyle: 'curved' | 'straight';
+  cableStyle: 'curved' | 'straight' | 'tidy';
   showMeters: boolean;
   uiScale: 0.8 | 0.9 | 1 | 1.1 | 1.25 | 1.5;
   autosave: boolean;
@@ -59,7 +59,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     partBars: oneOf<AppSettings['partBars']>(r.partBars, [4, 8, 16, 32], d.partBars),
     randomizeRespectsHarmonyLock: bool(r.randomizeRespectsHarmonyLock, d.randomizeRespectsHarmonyLock),
     knobSensitivity: num(r.knobSensitivity, 0.25, 4, d.knobSensitivity),
-    cableStyle: oneOf<AppSettings['cableStyle']>(r.cableStyle, ['curved', 'straight'], d.cableStyle),
+    cableStyle: oneOf<AppSettings['cableStyle']>(r.cableStyle, ['curved', 'straight', 'tidy'], d.cableStyle),
     showMeters: bool(r.showMeters, d.showMeters),
     uiScale: oneOf<AppSettings['uiScale']>(r.uiScale, [0.8, 0.9, 1, 1.1, 1.25, 1.5], d.uiScale),
     autosave: bool(r.autosave, d.autosave),

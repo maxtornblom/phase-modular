@@ -1,7 +1,7 @@
 // Patch construction, ids, validation and (de)serialization.
 import { SPECS, defaultParams } from './moduleSpecs';
 import { defaultSong, normalizeSong } from './song';
-import type { Cable, ModuleState, ModuleType, Patch, Rack, Variant } from './types';
+import type { Cable, ModuleState, ModuleType, Patch, Rack, RackNote, Variant } from './types';
 
 let counter = 0;
 export function newId(prefix: string): string {
@@ -93,9 +93,18 @@ export function parsePatch(json: string): Patch {
     modules,
     cables,
     ...(racks.length ? { racks } : {}),
+    ...parseNotes(p.notes),
     song: normalizeSong(p.song, ids),
     ...parseMixer(p.mixer, ids),
   };
+}
+
+function parseNotes(raw: unknown): { notes: RackNote[] } | Record<string, never> {
+  if (!Array.isArray(raw)) return {};
+  const notes = raw
+    .filter((n): n is RackNote => isObj(n) && typeof n.id === 'string' && n.id !== '' && Number.isFinite(Number(n.x)) && Number.isFinite(Number(n.y)))
+    .map((n) => ({ id: n.id, x: Math.round(Number(n.x)), y: Math.round(Number(n.y)), text: typeof n.text === 'string' ? n.text.slice(0, 500) : '', ...(typeof n.rack === 'string' && n.rack ? { rack: n.rack } : {}) }));
+  return notes.length ? { notes } : {};
 }
 
 function parseRacks(raw: unknown): Rack[] {

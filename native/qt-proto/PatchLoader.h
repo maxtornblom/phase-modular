@@ -16,6 +16,7 @@ struct LoadedPatch
     QVariantMap harmony;  // {labels: ["i", "iv", ...], barsPerChord, locked}
     QVariantMap arrange;  // the Arrange view: tracks, lanes, sections, loop
     QVariantMap mixer;    // {tracks: [...]} the Mixer strips
+    QVariantList notes;   // [{id, x, y, text}] notes pinned on the rack on screen
     QVariantMap globals;  // {bpm, swing, groove, key, scale, genre}
     QVariantMap master;   // {volume, lowcut, highcut, drive, glue}
     QString rackView;     // 'main', 'master' or a rack id

@@ -18,7 +18,7 @@ export const SIGNAL_COLORS: Record<SignalType, string> = {
   clock: '#7bd389',
 };
 
-export function cablePath(x1: number, y1: number, x2: number, y2: number, style: 'curved' | 'straight' = 'curved'): string {
+export function cablePath(x1: number, y1: number, x2: number, y2: number, style: 'curved' | 'straight' | 'tidy' = 'curved'): string {
   if (style === 'straight') return `M ${x1} ${y1} L ${x2} ${y2}`;
   const dist = Math.hypot(x2 - x1, y2 - y1);
   const sag = Math.min(140, dist * 0.22) + 18;

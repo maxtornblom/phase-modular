@@ -125,7 +125,7 @@ Item {
                             }
                             Text { x: 12; y: 84; width: parent.width - 24; text: modelData.name; color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
                             Text { x: 12; y: 104; width: parent.width - 24; text: modelData.sub; color: Theme.dim; font.pixelSize: 10; elide: Text.ElideRight }
-                            MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; onClicked: root.go(() => engine.call("welcome.load", [root.tab, index])) }
+                            MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; onClicked: root.go(() => engine.act("welcome.load", [root.tab, index])) }
                         }
                     }
                 }

@@ -172,6 +172,8 @@ Item {
     }
 
     // The middle of the visible rack in world coordinates (where a module added from the list lands).
+    readonly property var notes: engine ? engine.notes : []
+    function addNote() { const c = centre(); engine.act("notes.add", [c.x - 90, c.y - 40]) }
     function centre() { return { x: (width / 2 - panX) / zoom, y: (height / 2 - panY) / zoom } }
 
     function fit() {
@@ -208,6 +210,11 @@ Item {
         transformOrigin: Item.TopLeft
 
         Repeater {
+            model: root.notes
+            NoteItem { required property var modelData; note: modelData; engine: root.engine; z: 20 }
+        }
+
+        Repeater {
             model: root.layout
             ModuleBox { required property var modelData; info: modelData; engine: root.engine; rack: root; pos: root.pos[modelData.id] }
         }
@@ -227,6 +234,8 @@ Item {
             model: root.cables
             CableLine {
                 required property var modelData
+                required property int index
+                lane: index
                 readonly property var a: root.jack(modelData.from.module, modelData.from.port)
                 readonly property var b: root.jack(modelData.to.module, modelData.to.port)
                 visible: a !== null && b !== null
@@ -290,6 +299,7 @@ Item {
         if (e.key === Qt.Key_F) { userMoved = false; fit() }
         else if (e.key === Qt.Key_Plus || e.key === Qt.Key_Equal) zoomAt(c, zoom * 1.2)
         else if (e.key === Qt.Key_Minus) zoomAt(c, zoom / 1.2)
+        else if (e.key === Qt.Key_C && !(e.modifiers & Qt.ControlModifier)) addNote()
         else if (e.key === Qt.Key_Escape && pending) cancelled = true
         else if ((e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) && selectedId !== "") { engine.act("removeModule", [selectedId]); selectedId = "" }
         else if (e.key === Qt.Key_D && (e.modifiers & Qt.ControlModifier) && selectedId !== "") engine.act("duplicateModule", [selectedId])
@@ -305,7 +315,8 @@ Item {
                 { t: "−", f: () => root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom / 1.2) },
                 { t: Math.round(root.zoom * 100) + "%", f: null },
                 { t: "+", f: () => root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom * 1.2) },
-                { t: "Fit", f: () => { root.userMoved = false; root.fit() } }
+                { t: "Fit", f: () => { root.userMoved = false; root.fit() } },
+                { t: "Note", f: () => root.addNote() }
             ]
             Rectangle {
                 required property var modelData

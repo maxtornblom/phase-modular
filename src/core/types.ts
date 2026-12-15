@@ -185,6 +185,15 @@ export interface Rack {
   name: string;
 }
 
+/** A note pinned on a rack's canvas (comment). `rack` absent = the first rack. */
+export interface RackNote {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  rack?: string;
+}
+
 export interface Patch {
   version: 1;
   song: Song;
@@ -200,6 +209,8 @@ export interface Patch {
   cables: Cable[];
   /** Extra racks beside the first: each its own Output and clock, all on the one transport */
   racks?: Rack[];
+  /** Notes pinned on the rack canvases */
+  notes?: RackNote[];
   view: ViewState;
   /** Mixer switches: tracks (and racks, as `rack:<id>`, `rack:main` for the first) turned off, and soloed ones (when any, only those play). Not part of the sound itself. */
   mixer?: { off: string[]; solo: string[] };
