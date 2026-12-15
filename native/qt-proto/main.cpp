@@ -138,14 +138,15 @@ int main(int argc, char* argv[])
             dir.removeRecursively();
             dir.mkpath(".");
             c.act("randomizeAll", { "acid" });
-            c.exportMix(QUrl::fromLocalFile(dir.filePath("mix.wav")), 2);
+            c.exportMix(QUrl::fromLocalFile(dir.filePath("mix.wav")), 2, 24);
             auto* poll = new QTimer(&app);
             auto stage = std::make_shared<int>(0);
             QObject::connect(poll, &QTimer::timeout, &app, [&c, &app, poll, dir, code, stage]() mutable {
                 if (c.exportBusy()) return;
                 if (*stage == 0)
                 {
-                    QTextStream(stdout) << "export mix: " << c.exportStatus() << ", " << QFileInfo(dir.filePath("mix.wav")).size() << " bytes\n";
+                    QFile wf(dir.filePath("mix.wav")); wf.open(QIODevice::ReadOnly); const QByteArray head = wf.read(48);
+                    QTextStream(stdout) << "export mix: " << c.exportStatus() << ", " << QFileInfo(dir.filePath("mix.wav")).size() << " bytes, " << (int) (quint8) head[34] << "-bit\n";
                     *stage = 1;
                     c.exportStems(QUrl::fromLocalFile(dir.path()), 1);
                     return;
