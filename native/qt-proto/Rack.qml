@@ -299,6 +299,7 @@ Item {
     }
 
     WheelHandler {
+        acceptedDevices: PointerDevice.AllDevices   // wheel events from some systems (Wayland) are not reported as Mouse/TouchPad
         onWheel: (e) => {
             if (Math.abs(e.angleDelta.x) > Math.abs(e.angleDelta.y)) {
                 root.panX -= e.angleDelta.x * 0.5

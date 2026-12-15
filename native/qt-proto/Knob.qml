@@ -96,6 +96,7 @@ Item {
         onDoubleClicked: root.moved(root.def)
     }
     WheelHandler {
+        acceptedDevices: PointerDevice.AllDevices   // wheel events from some systems (Wayland) are not reported as Mouse/TouchPad
         onWheel: (e) => {
             const step = root.isInt ? 1 / Math.max(1, root.maximum - root.minimum) : (e.modifiers & Qt.ShiftModifier) ? 0.005 : 0.025
             root.emitNorm(root.n + (e.angleDelta.y > 0 ? step : -step))
