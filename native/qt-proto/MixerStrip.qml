@@ -11,8 +11,9 @@ Rectangle {
     signal goToSource(string id)
 
     width: 230
-    color: hover.hovered || track.solo ? Theme.panel : "transparent"
+    color: "transparent"
     radius: 8
+    Rectangle { anchors.right: parent.right; y: 10; width: 1; height: parent.height - 20; color: Theme.line }
     opacity: track.off ? 0.55 : 1
 
     HoverHandler { id: hover }
@@ -56,8 +57,8 @@ Rectangle {
         Item { // head
             width: parent.width; height: 36
             Column {
-                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                Text { text: root.track.label; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold; elide: Text.ElideRight; width: root.width - 70
+                anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.verticalCenter }
+                Text { text: root.track.label; color: Theme.text; font.pixelSize: 17; font.weight: Font.Bold; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter; width: root.width - 70
                     MouseArea { anchors.fill: parent; onDoubleClicked: root.goToSource(root.track.id) } }
                 Text { visible: root.track.rack !== ""; text: root.track.rack; color: Theme.faint; font.pixelSize: 10; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.5 }
             }
@@ -77,14 +78,12 @@ Rectangle {
                 width: parent.width - 78; spacing: 6
                 Rectangle {
                     width: parent.width; height: 34; radius: 8
-                    color: Theme.surface2
-                    border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.06)
-                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: root.track.label; color: Theme.text; font.pixelSize: 13; elide: Text.ElideRight; width: parent.width - 34 }
+                    color: Qt.rgba(Qt.color(root.track.color).r, Qt.color(root.track.color).g, Qt.color(root.track.color).b, 0.4)
+                    border.width: 0
+                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: root.track.label; color: Theme.text; font.pixelSize: 13; font.weight: Font.Bold; elide: Text.ElideRight; width: parent.width - 34 }
                     Rectangle { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } width: 10; height: 10; radius: 5; color: root.track.off ? Theme.faint : "#ff4d4d" }
                     MouseArea { anchors.fill: parent; onClicked: root.goToSource(root.track.id) }
-                    Rectangle { // part colour
-                        x: 0; y: 6; width: 3; height: parent.height - 12; radius: 1.5; color: root.track.color
-                    }
+
                 }
                 Repeater {
                     model: root.track.variants
