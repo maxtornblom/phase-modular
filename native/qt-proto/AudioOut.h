@@ -24,6 +24,7 @@ public:
     int blockSize() const { return block_.load(); }
     int xruns() const;
     std::string deviceName() const;
+    juce::AudioDeviceManager& manager() { return devices_; }
 
 private:
     void audioDeviceAboutToStart(juce::AudioIODevice*) override;

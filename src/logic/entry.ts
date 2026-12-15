@@ -12,7 +12,7 @@ import { parsePatch, serializePatch } from '../core/patch';
 import { toEnginePatch } from '../engine-client/protocol';
 import { VARIANT_TYPES } from '../engine-client/scenes';
 import * as actions from '../state/actions';
-import { initSettings } from '../state/settings';
+import { getSettings, initSettings, resetSettings, setSettings } from '../state/settings';
 import { store } from '../state/store';
 import { getRackView } from '../ui/rackView';
 import { patchView } from './view';
@@ -110,6 +110,7 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   arrangement: { placeClip, splitAt, clipEnd },
   toEnginePatch,
   snapshotJson,
+  settings: { get: getSettings, set: setSettings, reset: resetSettings },
   exportInfo,
   midiBytes,
   serialize,

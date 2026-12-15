@@ -40,6 +40,7 @@ class EngineController : public QObject
     Q_PROPERTY(QString lastRun READ lastRun NOTIFY changed)
     Q_PROPERTY(QVariantList racks READ racks NOTIFY racksChanged)
     Q_PROPERTY(QString rackView READ rackView NOTIFY racksChanged)
+    Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY exportChanged)
     Q_PROPERTY(bool exportBusy READ exportBusy NOTIFY exportChanged)
     Q_PROPERTY(QVariantMap globals READ globals NOTIFY globalsChanged)
@@ -125,6 +126,14 @@ public:
     QString exportStatus() const { return exportStatus_; }
     bool exportBusy() const { return exportBusy_; }
 
+    /** App settings (the TypeScript settings store, kept in QSettings through the localStorage shim). */
+    QVariantMap settings() const { return settings_; }
+    Q_INVOKABLE void setSetting(const QString& key, const QVariant& value);
+    Q_INVOKABLE void resetSettings();
+    /** Audio devices: {types: [{driver, devices}], driver, device, sampleRate, bufferSize, sampleRates, bufferSizes, latencyMs, error}. */
+    Q_INVOKABLE QVariantMap audioInfo();
+    Q_INVOKABLE QVariantMap setAudio(const QVariantMap& choice);
+
     Q_INVOKABLE void play();
     Q_INVOKABLE void stop();
 
@@ -148,6 +157,8 @@ signals:
     void harmonyChanged();
     /** The export progress text or busy flag changed. */
     void exportChanged();
+    /** An app setting changed. */
+    void settingsChanged();
     /** BPM, swing, groove, key, scale or genre changed. */
     void globalsChanged();
     /** The Mixer strips changed (a part added or removed, on/off, solo, variations). */
@@ -206,6 +217,8 @@ private:
     QVariantMap positions_;
     QVariantList racks_;
     QVariantMap harmony_;
+    QVariantMap settings_;
+    void refreshSettings();
     QString exportStatus_;
     bool exportBusy_ = false;
     std::atomic<bool> exportCancel_{false};
