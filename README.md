@@ -102,5 +102,5 @@ JUCE is AGPLv3 or commercially licensed; PHASE is released under AGPL-3.0 (see `
 
 ## Contributors
 
-- [Max Törnblom](https://github.com/maxtornblom) — author
-- [Claude](https://github.com/claude) (Anthropic) — AI pair programmer: the Qt interface, the new modules and much of the engine and logic work
+- [Max Törnblom](https://github.com/maxtornblom) — the boss: idea, direction and every decision
+- [Claude](https://github.com/claude) (Anthropic) — hired hand: wrote the Qt interface, the new modules and much of the engine and logic work
