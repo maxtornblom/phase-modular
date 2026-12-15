@@ -1,0 +1,43 @@
+import QtQuick
+import QtQuick.Shapes
+
+// One cable between two jacks, drawn as a GPU curve. Same hanging curve as the web app (cablePath in Cables.tsx).
+Shape {
+    id: root
+    property real x1
+    property real y1
+    property real x2
+    property real y2
+    property color lineColor: "#f08a1c"
+
+    readonly property real dist: Math.hypot(x2 - x1, y2 - y1)
+    readonly property real sag: Math.min(140, dist * 0.22) + 18
+    readonly property real dx: Math.max(30, Math.abs(x2 - x1) * 0.35)
+
+    preferredRendererType: Shape.CurveRenderer
+    // Shape sizes itself to its path, so these coordinates are in the parent's (world) space.
+    ShapePath { // dark underlay for contrast
+        strokeColor: "#8c000000"
+        strokeWidth: 5
+        fillColor: "transparent"
+        capStyle: ShapePath.RoundCap
+        startX: root.x1; startY: root.y1 + 2
+        PathCubic {
+            control1X: root.x1 + root.dx; control1Y: root.y1 + root.sag + 2
+            control2X: root.x2 - root.dx; control2Y: root.y2 + root.sag + 2
+            x: root.x2; y: root.y2 + 2
+        }
+    }
+    ShapePath {
+        strokeColor: root.lineColor
+        strokeWidth: 3
+        fillColor: "transparent"
+        capStyle: ShapePath.RoundCap
+        startX: root.x1; startY: root.y1
+        PathCubic {
+            control1X: root.x1 + root.dx; control1Y: root.y1 + root.sag
+            control2X: root.x2 - root.dx; control2Y: root.y2 + root.sag
+            x: root.x2; y: root.y2
+        }
+    }
+}

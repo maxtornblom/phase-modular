@@ -1,0 +1,30 @@
+# Phase 0 prototype of a native Qt Quick UI for PHASE (see NATIVE_UI_PLAN.md). Standalone: it does not touch the
+# JUCE app. Configure/build:  cmake -S native/qt-proto -B native/build/qt-proto -G Ninja && cmake --build native/build/qt-proto
+cmake_minimum_required(VERSION 3.22)
+project(phase_qt_proto LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 REQUIRED COMPONENTS Quick)
+qt_standard_project_setup(REQUIRES 6.5)
+
+# JUCE's audio device layer only (no windows). Reuses the checkout the main app already fetched.
+include(FetchContent)
+set(FETCHCONTENT_SOURCE_DIR_JUCE "${CMAKE_CURRENT_SOURCE_DIR}/../build/juce-src" CACHE PATH "")
+FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.18-security GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(juce)
+add_compile_definitions(JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_JACK=1 JUCE_ALSA=1 JUCE_REPORT_APP_USAGE=0 JUCE_STANDALONE_APPLICATION=1)
+
+# The engine is plain C++ with no JUCE: it links straight into the Qt app.
+set(PHASE_CORE_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(../core ${CMAKE_BINARY_DIR}/core)
+
+qt_add_executable(phase_qt_proto main.cpp)
+qt_add_qml_module(phase_qt_proto
+    URI PhaseProto
+    VERSION 1.0
+    QML_FILES Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
+    SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp)
+target_link_libraries(phase_qt_proto PRIVATE Qt6::Quick phase_core juce::juce_audio_devices juce::juce_recommended_config_flags)

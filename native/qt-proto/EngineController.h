@@ -1,0 +1,118 @@
+// Owns the engine for the prototype. Step 2: no audio device yet, a timer pulls blocks in real time so the
+// transport, activity events and meters run; step 3 replaces the timer with the audio device callback.
+#pragma once
+
+#include "AudioOut.h"
+
+#include <phase/Engine.h>
+
+#include <QElapsedTimer>
+#include <QJSEngine>
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+#include <QTimer>
+#include <QVariantList>
+
+#include "PatchLoader.h"
+
+#include <deque>
+#include <memory>
+#include <vector>
+
+class EngineController : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_NAMED_ELEMENT(Engine)
+    Q_PROPERTY(QString patchPath READ patchPath WRITE setPatchPath)
+    Q_PROPERTY(bool playing READ playing NOTIFY changed)
+    Q_PROPERTY(int step READ step NOTIFY changed)
+    Q_PROPERTY(double level READ level NOTIFY changed)
+    Q_PROPERTY(int events READ events NOTIFY changed)
+    Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QString audio READ audioText NOTIFY changed)
+    Q_PROPERTY(QString lastRun READ lastRun NOTIFY changed)
+    Q_PROPERTY(bool hasLogic READ hasLogic NOTIFY changed)
+    Q_PROPERTY(QString logicPath READ logicPath WRITE setLogicPath)
+    Q_PROPERTY(QVariantList layout READ layout NOTIFY changed)
+    Q_PROPERTY(QVariantList cables READ cables NOTIFY changed)
+
+public:
+    explicit EngineController(QObject* parent = nullptr);
+    bool load(const QString& path);
+
+    bool hasLogic() const { return logic_; }
+    QString logicPath() const { return logicPath_; }
+    void setLogicPath(const QString& p)
+    {
+        logicPath_ = p;
+        if (!p.isEmpty()) loadLogic(p);
+    }
+    QString patchPath() const { return path_; }
+    void setPatchPath(const QString& p)
+    {
+        path_ = p;
+        if (!p.isEmpty()) load(p);
+    }
+
+    /** Opens the default audio output; without it the controller pulls blocks on a timer (silent, for --check). */
+    Q_INVOKABLE bool openAudio();
+    QString audioText() const;
+    QString lastRun() const { return lastRun_; }
+
+    /** Loads the TypeScript logic bundle (scripts/bundle-logic.mjs) into the JavaScript engine and shows its patch. */
+    Q_INVOKABLE bool loadLogic(const QString& bundlePath);
+    /** Runs JavaScript in the logic engine (an action such as "phase.actions.randomizeAll('acid')"), then shows the
+     *  patch it produced. Returns an error text, empty on success. */
+    Q_INVOKABLE QString run(const QString& js);
+    /** Evaluates JavaScript in the logic engine and returns the value (lists and objects become QVariant). */
+    Q_INVOKABLE QVariant eval(const QString& js) { return js_.evaluate(js).toVariant(); }
+
+    Q_INVOKABLE void play();
+    Q_INVOKABLE void stop();
+
+    bool playing() const { return playing_; }
+    int step() const { return (int) engine_.transport().step; }
+    double level() const { return level_; }
+    int events() const { return events_; }
+    QString status() const { return status_; }
+    QVariantList layout() const { return layout_; }
+    QVariantList cables() const { return cables_; }
+
+signals:
+    void changed();
+    /** A module did something (a step played, a beat ticked) at the moment it sounds. */
+    void activity(const QString& id, double value);
+
+private:
+    void pump();
+    bool show(const LoadedPatch& p);
+    bool refreshFromLogic();
+
+    QJSEngine js_;
+    QString lastRun_;
+    bool logic_ = false;
+    void deliverActivity();
+
+    std::deque<phase::ActivityOut> pending_; // events scheduled ahead of the audio; released when their time comes
+
+    phase::Engine engine_;
+    std::unique_ptr<AudioOut> audio_;
+    QString audioError_;
+    QTimer timer_;
+    QElapsedTimer clock_;
+    double sampleRate_ = 48000;
+    int block_ = 256;
+    double owed_ = 0; // frames the engine still has to render to catch up with real time
+    qint64 last_ = 0;
+    std::vector<float> left_, right_;
+    std::vector<phase::NoteOut> notes_;
+    bool playing_ = false;
+    double level_ = 0;
+    int events_ = 0;
+    QString status_ = "no patch";
+    QString path_;
+    QString logicPath_;
+    QVariantList layout_;
+    QVariantList cables_;
+};

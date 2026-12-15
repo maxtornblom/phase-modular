@@ -1,0 +1,128 @@
+#include "PatchLoader.h"
+
+#include <phase/Semantics.h>
+
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QVariantMap>
+
+#include <algorithm>
+
+using namespace phase;
+
+namespace
+{
+constexpr const char* kLaneNames[kDrumLanes] = { "kick", "snare", "clap", "chh", "ohh", "perc" };
+
+void readNotePattern(const QJsonObject& p, NotePattern& out)
+{
+    out.length = std::clamp(p["length"].toInt(16), 1, kMaxSteps);
+    const auto steps = p["steps"].toArray();
+    for (int i = 0; i < steps.size() && i < kMaxSteps; ++i)
+    {
+        const auto s = steps[i].toObject();
+        Step st;
+        st.w = (float) s["w"].toDouble(0);
+        st.deg = s["deg"].toInt(0);
+        st.oct = s["oct"].toInt(0);
+        st.len = s["len"].toInt(1);
+        st.acc = s["acc"].toBool(false);
+        st.slide = s["slide"].toBool(false);
+        out.steps.push_back(st);
+    }
+}
+
+void readDrumPattern(const QJsonObject& p, DrumPattern& out)
+{
+    out.length = std::clamp(p["length"].toInt(16), 1, kMaxSteps);
+    const auto lanes = p["lanes"].toObject();
+    for (int l = 0; l < kDrumLanes; ++l)
+    {
+        const auto lane = lanes[kLaneNames[l]].toObject();
+        auto& dst = out.lanes[(size_t) l];
+        const auto w = lane["w"].toArray();
+        const auto v = lane["v"].toArray();
+        for (int i = 0; i < w.size() && i < kMaxSteps; ++i) dst.w[(size_t) i] = (float) w[i].toDouble(0);
+        for (int i = 0; i < v.size() && i < kMaxSteps; ++i) dst.v[(size_t) i] = (float) v[i].toDouble(0);
+    }
+}
+
+bool readModule(const QJsonObject& m, ModuleSnapshot& ms)
+{
+    ms.id = m["id"].toString().toStdString();
+    if (ms.id.empty()) return false;
+    ms.type = moduleTypeFromName(m["type"].toString().toStdString());
+    const auto params = m["params"].toObject();
+    for (auto it = params.begin(); it != params.end(); ++it)
+    {
+        const std::string k = it.key().toStdString();
+        if (it->isBool()) ms.params.emplace_back(k, ParamValue { it->toBool() });
+        else if (it->isDouble()) ms.params.emplace_back(k, ParamValue { it->toDouble() });
+        else if (it->isString()) ms.params.emplace_back(k, ParamValue { it->toString().toStdString() });
+    }
+    const auto pat = m["pattern"].toObject();
+    const auto kind = pat["kind"].toString();
+    if (kind == "notes") { NotePattern np; readNotePattern(pat, np); ms.pattern = std::move(np); }
+    else if (kind == "drums") { DrumPattern dp; readDrumPattern(pat, dp); ms.pattern = std::move(dp); }
+    return true;
+}
+} // namespace
+
+LoadedPatch loadPatchFile(const QString& path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+    {
+        LoadedPatch r;
+        r.error = "cannot open " + path;
+        return r;
+    }
+    return loadPatchJson(f.readAll());
+}
+
+LoadedPatch loadPatchJson(const QByteArray& json)
+{
+    LoadedPatch r;
+    QJsonParseError pe;
+    const auto doc = QJsonDocument::fromJson(json, &pe);
+    if (!doc.isObject()) { r.error = "bad JSON: " + pe.errorString(); return r; }
+    const auto p = doc.object();
+    auto& s = r.snapshot;
+    s.bpm = std::clamp(p["bpm"].toDouble(128), 20.0, 400.0);
+    s.swing = p["swing"].toDouble(0);
+    s.groove = p["groove"].toDouble(0);
+    s.key = p["key"].toInt(9);
+    s.scale = p["scale"].toString("minor").toStdString();
+    const auto harmony = p["harmony"].toObject();
+    s.progression.clear();
+    for (const auto& d : harmony["progression"].toArray()) s.progression.push_back(d.toInt(0));
+    if (s.progression.empty()) s.progression.push_back(0);
+    s.barsPerChord = std::max(1, harmony["barsPerChord"].toInt(2));
+    const auto master = p["master"].toObject();
+    s.master.volume = master["volume"].toDouble(0.8);
+    s.master.lowcut = master["lowcut"].toDouble(25);
+    s.master.highcut = master["highcut"].toDouble(18000);
+    s.master.drive = master["drive"].toDouble(0.1);
+    s.master.glue = master["glue"].toDouble(0.4);
+    for (const auto& mv : p["modules"].toArray())
+    {
+        ModuleSnapshot ms;
+        if (readModule(mv.toObject(), ms)) s.modules.push_back(std::move(ms));
+    }
+    for (const auto& cv : p["cables"].toArray())
+    {
+        const auto c = cv.toObject();
+        CableSnapshot cs;
+        cs.id = c["id"].toString().toStdString();
+        cs.from = { c["from"].toObject()["module"].toString().toStdString(), c["from"].toObject()["port"].toString().toStdString() };
+        cs.to = { c["to"].toObject()["module"].toString().toStdString(), c["to"].toObject()["port"].toString().toStdString() };
+        s.cables.push_back(std::move(cs));
+    }
+    // drawn cables: every cable of the rack (`rackCables`), not the resolved ones the engine plays
+    for (const auto& cv : (p.contains("rackCables") ? p["rackCables"] : p["cables"]).toArray()) r.cables.append(cv.toObject().toVariantMap());
+    for (const auto& lv : p["layout"].toArray()) r.layout.append(lv.toObject().toVariantMap());
+    r.ok = true;
+    return r;
+}
