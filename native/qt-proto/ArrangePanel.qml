@@ -211,6 +211,14 @@ Rectangle {
                             border.color: selected ? "#ffffff" : Qt.rgba(Qt.color(lane.modelData.color).r, Qt.color(lane.modelData.color).g, Qt.color(lane.modelData.color).b, 0.9)
                             clip: true
                             Text { visible: modelData.variant !== undefined && modelData.variant !== null; x: 6; anchors.verticalCenter: parent.verticalCenter; text: root.variantName(lane.modelData.id, modelData.variant); color: "#ffffff"; font.pixelSize: 10; font.weight: Font.DemiBold }
+                            Rectangle { // fades: the clip darkens towards the silent end
+                                visible: (modelData.fadeIn || 0) > 0; x: 0; width: Math.min(modelData.fadeIn || 0, modelData.len) * root.px; height: parent.height
+                                gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#cc000000" } GradientStop { position: 1; color: "transparent" } }
+                            }
+                            Rectangle {
+                                visible: (modelData.fadeOut || 0) > 0; width: Math.min(modelData.fadeOut || 0, modelData.len) * root.px; height: parent.height; x: parent.width - width
+                                gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: "#cc000000" } }
+                            }
                             Rectangle { visible: modelData.glide > 0; x: 0; y: parent.height - 4; width: Math.min(modelData.glide, modelData.len) * root.px; height: 3; color: "#ffffff"; opacity: 0.7 }
                         }
                     }
@@ -276,6 +284,10 @@ Rectangle {
                                 items.push({ label: "Back to original", checked: !c.variant, disabled: !c.variant, run: () => root.engine.act("song.setClipsVariant", [refs, null]) })
                                 items.push({ sep: true })
                                 for (const gb of [0, 1, 2, 4, 8]) items.push({ label: gb ? "Glide in over " + gb + (gb === 1 ? " bar" : " bars") : "No glide (cut)", checked: (c.glide || 0) === gb, disabled: !vary, run: () => root.engine.act("song.setClipsGlide", [refs, gb]) })
+                                items.push({ sep: true })
+                                for (const fb of [0, 1, 2, 4, 8]) items.push({ label: fb ? "Fade in over " + fb + (fb === 1 ? " bar" : " bars") : "No fade in", checked: (c.fadeIn || 0) === fb, run: () => root.engine.act("song.setClipsFade", [refs, { fadeIn: fb }]) })
+                                for (const fb of [0, 1, 2, 4, 8]) items.push({ label: fb ? "Fade out over " + fb + (fb === 1 ? " bar" : " bars") : "No fade out", checked: (c.fadeOut || 0) === fb, run: () => root.engine.act("song.setClipsFade", [refs, { fadeOut: fb }]) })
+                                for (const cv of [["linear", "Fade curve: linear"], ["slow", "Fade curve: slow start"], ["fast", "Fade curve: fast start"]]) items.push({ label: cv[1], checked: (c.fadeCurve || "linear") === cv[0], run: () => root.engine.act("song.setClipsFade", [refs, { curve: cv[0] }]) })
                                 items.push({ sep: true })
                                 items.push({ label: "Go to source", run: () => root.goToSource(lane.modelData.id) })
                                 items.push({ label: "Delete clip", danger: true, run: () => root.apply((t, clips) => clips.filter(x => !(t === track && root.sel[root.keyOf(t, x)]))) })

@@ -60,6 +60,20 @@ function parseGlides(raw: unknown, moduleIds: Set<string>): SongPart['glides'] {
   return Object.keys(out).length ? out : undefined;
 }
 
+function parseFades(raw: unknown, moduleIds: Set<string>): SongPart['fades'] {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const out: NonNullable<SongPart['fades']> = {};
+  for (const [id, g] of Object.entries(raw as Record<string, unknown>)) {
+    const o = g as { dir?: unknown; offset?: unknown; total?: unknown; curve?: unknown };
+    if (!moduleIds.has(id) || typeof o !== 'object' || o === null) continue;
+    const offset = Number(o.offset);
+    const total = Number(o.total);
+    if ((o.dir === 'in' || o.dir === 'out') && Number.isFinite(offset) && Number.isFinite(total) && total >= 1 && offset >= 0)
+      out[id] = { dir: o.dir, offset: Math.round(offset), total: Math.round(total), curve: o.curve === 'slow' || o.curve === 'fast' ? o.curve : 'linear' };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Never throws. Valid input comes back structurally identical (same key order). */
 export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
   try {
@@ -86,6 +100,8 @@ export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
         if (variants) part.variants = variants;
         const glides = parseGlides(o.glides, moduleIds);
         if (glides) part.glides = glides;
+        const fades = parseFades(o.fades, moduleIds);
+        if (fades) part.fades = fades;
         parts.push(part);
       }
     }
@@ -118,10 +134,11 @@ export function pruneSong(song: Song, moduleIds: Set<string>): Song {
   const next: Song = {
     ...song,
     parts: song.parts.map((p) => {
-      const { variants, glides, ...rest } = p;
+      const { variants, glides, fades, ...rest } = p;
       const v = keep(variants);
       const g = keep(glides);
-      return { ...rest, muted: p.muted.filter((id) => moduleIds.has(id)), ...(v ? { variants: v } : {}), ...(g ? { glides: g } : {}) };
+      const f = keep(fades);
+      return { ...rest, muted: p.muted.filter((id) => moduleIds.has(id)), ...(v ? { variants: v } : {}), ...(g ? { glides: g } : {}), ...(f ? { fades: f } : {}) };
     }),
   };
   if (song.lanes) next.lanes = Object.fromEntries(Object.entries(song.lanes).filter(([id]) => moduleIds.has(id)));

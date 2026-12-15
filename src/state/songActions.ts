@@ -130,6 +130,17 @@ export function setClipsVariant(items: ClipRef[], variant: string | null) {
   });
 }
 
+/** Fade these clips' level in from silence over `fadeIn` bars and out to silence over `fadeOut` bars (0 = off); undefined keeps what is there. */
+export function setClipsFade(items: ClipRef[], fade: { fadeIn?: number; fadeOut?: number; curve?: 'linear' | 'slow' | 'fast' }) {
+  editClips(items, (clip) => {
+    const next: Clip = { ...clip };
+    if (fade.fadeIn !== undefined) next.fadeIn = Math.min(fade.fadeIn, clip.len);
+    if (fade.fadeOut !== undefined) next.fadeOut = fade.fadeOut;
+    if (fade.curve) next.fadeCurve = fade.curve;
+    return { clip: next };
+  });
+}
+
 /** Glide the knobs from the previous clip's state into these clips over `bars` bars (0 = off). */
 export function setClipsGlide(items: ClipRef[], bars: number) {
   editClips(items, (clip) => {

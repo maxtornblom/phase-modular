@@ -3,7 +3,8 @@ import { lanesToSong } from '../src/core/arrangement';
 import { createModule, createEmptyPatch } from '../src/core/patch';
 import type { Patch } from '../src/core/types';
 import { toEnginePatch } from '../src/engine-client/protocol';
-import { blendVariants, buildScenes } from '../src/engine-client/scenes';
+import { loopSong } from '../src/core/arrangement';
+import { blendVariants, buildScenes, fadeGain } from '../src/engine-client/scenes';
 
 function rack(): Patch {
   const p = createEmptyPatch();
@@ -49,6 +50,32 @@ describe('variation scenes', () => {
     // the part after the glide plays the plain variant scene
     const after = p.song.parts.find((x) => !x.glides && x.variants)!;
     expect(built.scenes[built.parts.get(after.id)!.scene - 1].modules[0].params.cutoff).toBe(2000);
+  });
+
+  it('a fade-in becomes a ramp of scenes whose level rises, a fade-out one that falls', () => {
+    const p = rack();
+    const bass = p.modules.find((m) => m.type === 'bass')!;
+    p.song = lanesToSong({ [bass.id]: [{ start: 0, len: 6, fadeIn: 2, fadeOut: 2 }] }, [bass.id], { enabled: true, parts: [] }, () => true);
+    expect(p.song.parts.map((x) => [x.bars, x.fades?.[bass.id]?.dir])).toEqual([[2, 'in'], [2, undefined], [2, 'out']]);
+    const built = buildScenes(p);
+    const levels = (i: number) => built.parts.get(p.song.parts[i].id)!.ramp!.map((r) => Number(built.scenes[r.scene - 1]?.modules[0].params.level ?? 0.8));
+    const up = levels(0);
+    expect(up).toHaveLength(8);
+    expect(up).toEqual([...up].sort((a, b) => a - b));
+    expect(up[0]).toBeLessThan(0.2);
+    const down = levels(2);
+    expect(down).toEqual([...down].sort((a, b) => b - a));
+    expect(down[7]).toBe(0);
+    expect(built.parts.get(p.song.parts[1].id)!.ramp).toBeUndefined(); // the middle plays at full level
+  });
+
+  it('fade curves and the loop region keep the fade in step', () => {
+    expect(fadeGain('in', 'linear', 0.5)).toBe(0.5);
+    expect(fadeGain('in', 'slow', 0.5)).toBe(0.25);
+    expect(fadeGain('in', 'fast', 0.5)).toBe(0.75);
+    expect(fadeGain('out', 'linear', 0.25)).toBe(0.75);
+    const song = lanesToSong({ t: [{ start: 0, len: 4, fadeIn: 4 }] }, ['t'], { enabled: true, parts: [], loop: { start: 2, len: 2 } });
+    expect(loopSong(song).parts[0].fades!.t.offset).toBe(2);
   });
 
   it('blends numbers and switches choices at the midpoint', () => {

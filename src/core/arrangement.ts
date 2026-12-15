@@ -27,6 +27,13 @@ export function normalizeClips(clips: Clip[]): Clip[] {
     if (g >= 1) c.glide = g;
     else delete c.glide;
     if (!c.variant) delete c.variant;
+    const fi = Math.max(0, Math.round(c.fadeIn ?? 0));
+    const fo = Math.max(0, Math.min(Math.round(c.fadeOut ?? 0), c.len - fi));
+    if (fi >= 1) c.fadeIn = Math.min(fi, c.len);
+    else delete c.fadeIn;
+    if (fo >= 1) c.fadeOut = fo;
+    else delete c.fadeOut;
+    if (!c.fadeIn && !c.fadeOut) delete c.fadeCurve;
   }
   return out;
 }
@@ -51,7 +58,7 @@ export const clipAt = (clips: Clip[], bar: number): Clip | undefined => clips.fi
 export function splitAt(clips: Clip[], bar: number): Clip[] {
   const c = clipAt(clips, bar);
   if (!c || bar <= c.start) return clips;
-  return normalizeClips([...clips.filter((x) => x !== c), { ...c, len: bar - c.start }, { ...c, start: bar, len: clipEnd(c) - bar, glide: undefined }]);
+  return normalizeClips([...clips.filter((x) => x !== c), { ...c, len: bar - c.start, fadeOut: undefined }, { ...c, start: bar, len: clipEnd(c) - bar, glide: undefined, fadeIn: undefined }]);
 }
 
 /** Lanes of an old-style song: consecutive sections in which a track is not muted become one clip. */
@@ -95,6 +102,8 @@ export function lanesToSong(lanes: Lanes, trackIds: string[], prev: Song, validV
       cuts.add(c.start);
       cuts.add(clipEnd(c));
       if (c.glide) cuts.add(c.start + c.glide);
+      if (c.fadeIn) cuts.add(c.start + c.fadeIn);
+      if (c.fadeOut) cuts.add(clipEnd(c) - c.fadeOut);
     }
   const sorted = [...cuts].filter((b) => b <= total).sort((a, b) => a - b);
 
@@ -109,6 +118,7 @@ export function lanesToSong(lanes: Lanes, trackIds: string[], prev: Song, validV
     const muted = trackIds.filter((id) => !(lanes[id] ?? []).some((c) => c.start <= from && clipEnd(c) >= to));
     const variants: NonNullable<SongPart['variants']> = {};
     const glides: NonNullable<SongPart['glides']> = {};
+    const fades: NonNullable<SongPart['fades']> = {};
     for (const id of trackIds) {
       const clips = lanes[id] ?? [];
       const c = clips.find((x) => x.start <= from && clipEnd(x) >= to);
@@ -120,6 +130,9 @@ export function lanesToSong(lanes: Lanes, trackIds: string[], prev: Song, validV
         const from_ = before?.variant && validVariant(id, before.variant) ? before.variant : null;
         if (from_ !== to_) glides[id] = { from: from_, offset: from - c.start, total: c.glide };
       }
+      const curve = c.fadeCurve ?? 'linear';
+      if (c.fadeIn && from >= c.start && to <= c.start + c.fadeIn) fades[id] = { dir: 'in', offset: from - c.start, total: c.fadeIn, curve };
+      else if (c.fadeOut && from >= clipEnd(c) - c.fadeOut) fades[id] = { dir: 'out', offset: from - (clipEnd(c) - c.fadeOut), total: c.fadeOut, curve };
     }
     const old = prevStarts.get(from);
     for (let s = from; s < to; s += MAX_SECTION_BARS) {
@@ -127,7 +140,9 @@ export function lanesToSong(lanes: Lanes, trackIds: string[], prev: Song, validV
       const part: SongPart = { id: old && s === from ? old.id : newId('part'), name: old && s === from ? old.name : `Part ${parts.length + 1}`, bars, muted: [...muted] };
       if (Object.keys(variants).length) part.variants = { ...variants };
       if (Object.keys(glides).length) part.glides = JSON.parse(JSON.stringify(glides));
+      if (Object.keys(fades).length) part.fades = JSON.parse(JSON.stringify(fades));
       if (s !== from && part.glides) for (const g of Object.values(part.glides)) g.offset += s - from;
+      if (s !== from && part.fades) for (const g of Object.values(part.fades)) g.offset += s - from;
       parts.push(part);
     }
   }
@@ -151,6 +166,7 @@ export function loopSong(song: Song): Song {
     if (b > a) {
       const next: SongPart = { ...part, bars: b - a };
       if (part.glides && a > at) next.glides = Object.fromEntries(Object.entries(part.glides).map(([id, g]) => [id, { ...g, offset: g.offset + (a - at) }]));
+      if (part.fades && a > at) next.fades = Object.fromEntries(Object.entries(part.fades).map(([id, g]) => [id, { ...g, offset: g.offset + (a - at) }]));
       parts.push(next);
     }
     at += part.bars;

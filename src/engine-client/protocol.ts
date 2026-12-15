@@ -27,7 +27,7 @@ export interface EnginePatch {
   scale: string;
   harmony: { progression: number[]; barsPerChord: number };
   master: MasterState;
-  song: { enabled: boolean; parts: (Omit<SongPart, 'variants' | 'glides'> & Partial<EnginePartScenes>)[] };
+  song: { enabled: boolean; parts: (Omit<SongPart, 'variants' | 'glides' | 'fades'> & Partial<EnginePartScenes>)[] };
   /** Variation scenes (index + 1): only the modules that differ from `modules` */
   scenes?: EngineScene[];
   modules: EngineModuleState[];

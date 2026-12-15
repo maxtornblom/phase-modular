@@ -22,6 +22,7 @@
 #include <QTextStream>
 #include <memory>
 #include <QDir>
+#include <cmath>
 #include <QFileInfo>
 #include <QElapsedTimer>
 #include <sys/resource.h>
@@ -150,6 +151,22 @@ int main(int argc, char* argv[])
                     *stage = 1;
                     c.exportStems(QUrl::fromLocalFile(dir.path()), 1);
                     return;
+                }
+                if (*stage == 1)
+                {
+                    // a 4-bar fade-in on the first clip of every part: the first bar must be quieter than the fifth
+                    *stage = 2;
+                    c.run("phase.song.autoArrangeSong()");
+                    c.run("(function(){var l=JSON.parse(phase.snapshotJson()).arrange.lanes;var refs=[];Object.keys(l).forEach(function(t){refs.push({track:t,start:l[t][0].start});});phase.song.setClipsFade(refs,{fadeIn:4});phase.song.setSongEnabled(true);})()");
+                    c.exportMix(QUrl::fromLocalFile(dir.filePath("fade.wav")), -1, 16);
+                    return;
+                }
+                {
+                    QFile wf(dir.filePath("fade.wav")); wf.open(QIODevice::ReadOnly);
+                    const QByteArray d = wf.readAll().mid(44);
+                    auto rms = [&](int bar) { const int per = (int) (48000 * 4 * (60.0 / std::max(1, c.globals()["bpm"].toInt())) * 2); double s = 0; int n = 0; const qint16* p = (const qint16*) d.constData(); const int total = (int) d.size() / 2; for (int i = bar * per; i < (bar + 1) * per && i < total; ++i, ++n) s += (double) p[i] * p[i]; return n ? std::sqrt(s / n) : 0.0; };
+                    QTextStream(stdout) << "fade-in: bar 1 rms " << rms(0) << ", bar 4 rms " << rms(3) << "\n";
+                    if (!(rms(0) < rms(3))) { QTextStream(stdout) << "FADE FAILED\n"; return app.exit(4); }
                 }
                 const QStringList wavs = dir.entryList({"phase-*.wav"});
                 const QString err = c.exportMidi(QUrl::fromLocalFile(dir.filePath("song.mid")), 2);
