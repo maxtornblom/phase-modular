@@ -16,6 +16,7 @@ import { parsePatch, serializePatch } from '../core/patch';
 import { toEnginePatch } from '../engine-client/protocol';
 import { VARIANT_TYPES } from '../engine-client/scenes';
 import * as actions from '../state/actions';
+import { exportStyles, importStyles, initStyles, removeCustomStyle, saveCustomStyle, setStyleHidden, styleList } from '../state/styles';
 import { getSettings, initSettings, resetSettings, setSettings } from '../state/settings';
 import { store } from '../state/store';
 import { getRackView } from '../ui/rackView';
@@ -104,6 +105,7 @@ const loadJson = (text: string) => actions.loadPatch(parsePatch(text));
 
 // settings come from localStorage, which the Qt app provides (see EngineController::installStorage)
 initSettings({ ephemeral: false });
+initStyles();
 
 /** Welcome screen: recent racks (the saved presets) and one demo per genre, each with a tiny box drawing of the rack. */
 type Card = { name: string; sub: string; thumb: { w: number; h: number; boxes: { x: number; y: number; w: number; h: number; color: string }[] }; patch: Patch };
@@ -177,6 +179,7 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   arrangement: { placeClip, splitAt, clipEnd },
   toEnginePatch,
   snapshotJson,
+  styles: { list: styleList, setHidden: setStyleHidden, save: saveCustomStyle, remove: removeCustomStyle, exportText: exportStyles, importText: importStyles },
   presets,
   help: { params: PARAM_HELP, ports: PORT_HELP },
   welcome: { list: welcomeList, load: welcomeLoad, atStartup: welcomeAtStartup, setAtStartup: setWelcomeAtStartup },
@@ -187,7 +190,7 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   loadJson,
   noteNames: NOTE_NAMES,
   scales: Object.entries(SCALES).map(([id, s]) => ({ id, label: s.label })),
-  genres: GENRES.map((g) => ({ id: g.id, label: g.label })),
+  genres: () => GENRES.map((g) => ({ id: g.id, label: g.label })),
   generators: moduleList(SOURCE_TYPES),
   effects: moduleList(EFFECT_TYPES),
 };

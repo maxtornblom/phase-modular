@@ -29,11 +29,28 @@ export interface Genre {
   kickDecay: Range;
   /** use resonant LFO sweeps on the bass (acid) */
   sweep: number;
+  /** custom styles: the built-in style whose special rules this one keeps */
+  family?: string;
+}
+
+/** A style the user made: a built-in style with its own name and some ranges changed. */
+export interface CustomStyle {
+  id: string;
+  label: string;
+  base: string;
+  bpm?: Range;
+  swing?: Range;
+  groove?: Range;
+  density?: Range;
+}
+export interface StyleConfig {
+  hidden: string[];
+  custom: CustomStyle[];
 }
 
 const minorish = ['minor', 'dorian', 'phrygian', 'minorPent'];
 
-export const GENRES: Genre[] = [
+export const BUILTIN_GENRES: Genre[] = [
   {
     id: 'minimal', label: 'Minimal Techno', bpm: [124, 130], swing: [0.05, 0.25], groove: [0.1, 0.3],
     scales: ['minor', 'dorian', 'minorPent'], drumStyles: ['minimal', 'four', 'rolling'], bassStyles: ['minimal', 'offbeat', 'sub'],
@@ -188,6 +205,45 @@ export const GENRES: Genre[] = [
   },
 ];
 
+/** The styles on offer (built-in minus hidden, plus the user's own). Changed in place by applyStyleConfig. */
+export const GENRES: Genre[] = [...BUILTIN_GENRES];
+let everyGenre: Genre[] = [...BUILTIN_GENRES];
+
+const range = (r: unknown): Range | undefined => (Array.isArray(r) && r.length === 2 && r.every((x) => typeof x === 'number' && Number.isFinite(x)) ? [Math.min(r[0], r[1]), Math.max(r[0], r[1])] : undefined);
+
+/** Never throws; bad entries are dropped. */
+export function normalizeStyleConfig(raw: unknown): StyleConfig {
+  const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const ids = new Set(BUILTIN_GENRES.map((b) => b.id));
+  const custom: CustomStyle[] = [];
+  for (const c of Array.isArray(r.custom) ? (r.custom as Record<string, unknown>[]) : []) {
+    if (typeof c !== 'object' || c === null || typeof c.id !== 'string' || !c.id || ids.has(c.id) || typeof c.base !== 'string' || !BUILTIN_GENRES.some((b) => b.id === c.base)) continue;
+    ids.add(c.id);
+    const style: CustomStyle = { id: c.id, label: typeof c.label === 'string' && c.label.trim() ? c.label.trim().slice(0, 32) : 'My style', base: c.base };
+    for (const k of ['bpm', 'swing', 'groove', 'density'] as const) {
+      const v = range(c[k]);
+      if (v) style[k] = v;
+    }
+    custom.push(style);
+  }
+  const hidden = Array.isArray(r.hidden) ? (r.hidden as unknown[]).filter((h): h is string => typeof h === 'string' && ids.has(h)) : [];
+  return { hidden, custom };
+}
+
+/** Make `cfg` the style list: custom styles join the built-in ones and hidden ones leave GENRES (they still load from old patches). */
+export function applyStyleConfig(cfg: StyleConfig) {
+  const made = cfg.custom.map((c): Genre => {
+    const base = BUILTIN_GENRES.find((b) => b.id === c.base)!;
+    return { ...base, id: c.id, label: c.label, family: base.family ?? base.id, bpm: c.bpm ?? base.bpm, swing: c.swing ?? base.swing, groove: c.groove ?? base.groove, density: c.density ?? base.density };
+  });
+  everyGenre = [...BUILTIN_GENRES, ...made];
+  const shown = everyGenre.filter((g) => !cfg.hidden.includes(g.id));
+  GENRES.length = 0;
+  GENRES.push(...(shown.length ? shown : [BUILTIN_GENRES[0]]));
+}
+
+export const allGenres = (): Genre[] => everyGenre;
+
 export function getGenre(id: string): Genre {
-  return GENRES.find((g) => g.id === id) ?? GENRES[0];
+  return everyGenre.find((g) => g.id === id) ?? GENRES[0];
 }

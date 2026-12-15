@@ -89,7 +89,7 @@ Item {
                 Section { text: "GENERATION" }
                 Row2 {
                     label: "Startup genre"
-                    Choice { menu: root.menu; current: root.s.startupGenre; options: root.engine.hasLogic ? root.engine.eval("phase.genres").map(g => ({ value: g.id, label: g.label })) : []; onPicked: (v) => root.engine.setSetting("startupGenre", v) }
+                    Choice { menu: root.menu; current: root.s.startupGenre; options: root.engine.hasLogic ? root.engine.eval("phase.genres()").map(g => ({ value: g.id, label: g.label })) : []; onPicked: (v) => root.engine.setSetting("startupGenre", v) }
                 }
                 Row2 {
                     label: "Bars per new arrangement part"

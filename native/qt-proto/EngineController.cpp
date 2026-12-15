@@ -427,3 +427,17 @@ QString EngineController::defaultLogic() const
         if (QFile::exists(p)) return QDir::cleanPath(p);
     return {};
 }
+
+QString EngineController::readTextFile(const QUrl& file) const
+{
+    QFile f(file.toLocalFile());
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+QString EngineController::writeTextFile(const QUrl& file, const QString& text) const
+{
+    QFile f(file.toLocalFile());
+    if (!f.open(QIODevice::WriteOnly)) return "Could not write " + f.fileName();
+    f.write(text.toUtf8());
+    return {};
+}

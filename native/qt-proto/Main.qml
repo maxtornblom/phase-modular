@@ -39,8 +39,13 @@ Window {
         id: genres
         x: 16; y: 90; height: 28; spacing: 6
         visible: engine.hasLogic
+            Rectangle { // the style manager opens before the style chips
+                width: 28; height: 28; radius: 14; color: smMouse.containsMouse ? Theme.hover : Theme.surface
+                Text { anchors.centerIn: parent; text: "⚙"; color: Theme.text2; font.pixelSize: 14 }
+                MouseArea { id: smMouse; anchors.fill: parent; hoverEnabled: true; onClicked: styleManager.open() }
+            }
         Repeater {
-            model: engine.hasLogic ? engine.eval("phase.genres") : []
+            model: engine.hasLogic && Prefs.stylesRev >= 0 ? engine.eval("phase.genres()") : []
             Rectangle {
                 required property var modelData
                 width: chip.implicitWidth + 18; height: 28; radius: 14
@@ -72,8 +77,9 @@ Window {
     Binding { target: Prefs; property: "showMeters"; value: engine.settings.showMeters !== false }
     ExportDialog { id: exportDialog; engine: engine }
     SettingsDialog { id: settingsDialog; engine: engine; menu: menu }
+    StyleManager { id: styleManager; engine: engine }
     WelcomeDialog { id: welcomeDialog; engine: engine; onOpenFileRequested: openDialog.open() }
-    Component.onCompleted: { if (engine.hasLogic) Help.load(engine); Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open) }   // --dialog=export shows it at start (screenshots)
+    Component.onCompleted: { if (engine.hasLogic) Help.load(engine); Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open) }   // --dialog=export shows it at start (screenshots)
 
     Row { // global musical settings: tempo, feel, key, scale, chords
         id: globalsRow
