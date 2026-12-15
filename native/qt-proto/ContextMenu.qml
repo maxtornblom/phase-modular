@@ -20,7 +20,7 @@ Item {
     }
     function close() { visible = false }
 
-    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: root.close() } // click away closes
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: root.close(); onWheel: (w) => { w.accepted = true } } // click away closes
 
     Rectangle {
         x: root.mx; y: root.my

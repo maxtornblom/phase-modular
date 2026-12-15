@@ -19,7 +19,7 @@ Item {
     function close() { visible = false }
     function call(fn, args) { const r = engine.call("styles." + fn, args); refresh(); return r }
 
-    Rectangle { anchors.fill: parent; color: Theme.scrim; MouseArea { anchors.fill: parent; onClicked: root.close() } }
+    Rectangle { anchors.fill: parent; color: Theme.scrim; MouseArea { anchors.fill: parent; onClicked: root.close(); onWheel: (w) => { w.accepted = true } } }   // scrolling in a dialog must not reach the rack behind it
 
     FileDialog {
         id: importDialog

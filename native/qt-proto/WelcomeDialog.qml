@@ -22,7 +22,7 @@ Item {
     function close() { visible = false }
     function go(fn) { fn(); close() }
 
-    Rectangle { anchors.fill: parent; color: "#cc000000"; MouseArea { anchors.fill: parent; onClicked: root.close() } }
+    Rectangle { anchors.fill: parent; color: "#cc000000"; MouseArea { anchors.fill: parent; onClicked: root.close(); onWheel: (w) => { w.accepted = true } } }   // scrolling in a dialog must not reach the rack behind it
 
     Rectangle {
         anchors.centerIn: parent
@@ -49,7 +49,7 @@ Item {
                 width: parent.width; height: 32
                 Rectangle { width: 70; height: 26; radius: 5; color: "#ff5a1f"; Text { anchors.centerIn: parent; text: "PHASE"; color: "white"; font.weight: Font.Bold; font.pixelSize: 13; font.letterSpacing: 1 } }
                 Item { width: parent.width - 70 - 24; height: 1 }
-                Text { text: "×"; color: Theme.dim; font.pixelSize: 24; MouseArea { anchors.fill: parent; onClicked: root.close() } }
+                Text { text: "×"; color: Theme.dim; font.pixelSize: 24; MouseArea { anchors.fill: parent; onClicked: root.close(); onWheel: (w) => { w.accepted = true } } }   // scrolling in a dialog must not reach the rack behind it
             }
             Row {
                 id: actions

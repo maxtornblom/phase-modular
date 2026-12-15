@@ -281,6 +281,20 @@ int main(int argc, char* argv[])
             QTextStream(stdout) << "draw tool at the end of lane 0: clips " << n1 << " -> " << clipsOf(t0).size() << "\n";
             app.exit(0);
         });
+    if (args.contains("--dialog-wheel-test"))   // with --dialog=settings: scrolling over the dialog must not zoom the rack behind it
+        QTimer::singleShot(1000, &app, [&engine, &app] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* rack = w ? findItem(w->contentItem(), "rack") : nullptr;
+            if (!w || !rack) { app.exit(1); return; }
+            const QPoint pt = rack->mapToScene(QPointF(rack->width() - 40, 60)).toPoint();   // on the dimmed background
+            const double z0 = rack->property("zoom").toDouble();
+            QWheelEvent ev(QPointF(pt), QPointF(w->mapToGlobal(pt)), {}, QPoint(0, 120), Qt::NoButton, {}, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(w, &ev);
+            QTest::qWait(100);
+            const double z1 = rack->property("zoom").toDouble();
+            QTextStream(stdout) << "wheel with a dialog open: zoom " << z0 << " -> " << z1 << (z0 == z1 ? " (unchanged)" : " (CHANGED)") << "\n";
+            app.exit(z0 == z1 ? 0 : 1);
+        });
     if (args.contains("--drag-test"))
         QTimer::singleShot(1000, &app, [&engine, &app] {
             auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
