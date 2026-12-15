@@ -2,7 +2,7 @@
 import { SPECS } from '../core/moduleSpecs';
 import { newId } from '../core/patch';
 import type { Cable, ModuleState } from '../core/types';
-import { getRackView, rackOf } from '../ui/rackView';
+import { getRackView, rackOf } from './rackView';
 import { store } from './store';
 
 const KEY = 'phase.snippets.v1';

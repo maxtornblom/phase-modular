@@ -5,7 +5,7 @@ import { patchView } from '../src/logic/view';
 import { factoryPatch } from '../src/state/actions';
 
 const genre = process.argv[2] ?? 'detroit';
-const out = process.argv[3] ?? `native/qt-proto/data/${genre}.json`;
+const out = process.argv[3] ?? `native/app/data/${genre}.json`;
 const p = factoryPatch(genre);
 writeFileSync(out, JSON.stringify(patchView(p)));
 console.log(`wrote ${out}: ${p.modules.length} modules, ${p.cables.length} cables`);

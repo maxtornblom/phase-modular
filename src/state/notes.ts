@@ -1,6 +1,6 @@
 // Notes (comments) pinned on a rack canvas. They never reach the engine.
 import { newId } from '../core/patch';
-import { getRackView } from '../ui/rackView';
+import { getRackView } from './rackView';
 import { store } from './store';
 
 const here = () => (getRackView() === 'main' ? undefined : getRackView());

@@ -8,7 +8,7 @@ import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
 import { Rng } from '../core/rng';
 import { pruneSong, remapSongIds } from '../core/song';
 import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Rack, Variant, ViewState } from '../core/types';
-import { getRackView, rackOf, setRackView, type RackView } from '../ui/rackView';
+import { getRackView, rackOf, setRackView, type RackView } from './rackView';
 import { getSettings } from './settings';
 import { store, type UpdateOpts } from './store';
 

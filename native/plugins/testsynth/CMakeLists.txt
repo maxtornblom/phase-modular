@@ -1,8 +1,8 @@
 # PhaseTestSynth: minimal 8-voice saw + ADSR VST3 used to prove plugin hosting. Work package D.
-# The app's directory-wide JUCE config (web browser on, VST3 hosting on) is for the host; this plugin
+# The app's directory-wide JUCE config (VST3 hosting on) is for the host; this plugin
 # is a separate binary with its own JUCE copy, so strip those macros here and let juce_add_plugin set its own.
 get_directory_property(_phase_defs COMPILE_DEFINITIONS)
-list(REMOVE_ITEM _phase_defs JUCE_WEB_BROWSER=1 JUCE_PLUGINHOST_VST3=1 JUCE_JACK=1 JUCE_ALSA=1)
+list(REMOVE_ITEM _phase_defs JUCE_WEB_BROWSER=0 JUCE_PLUGINHOST_VST3=1 JUCE_JACK=1 JUCE_ALSA=1)
 set_directory_properties(PROPERTIES COMPILE_DEFINITIONS "${_phase_defs}")
 
 juce_add_plugin(PhaseTestSynth

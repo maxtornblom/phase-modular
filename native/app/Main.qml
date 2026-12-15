@@ -2,13 +2,13 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Dialogs
-import PhaseProto
+import Phase
 
 Window {
     width: 1400
     height: 860
     visible: true
-    title: "PHASE Qt prototype"
+    title: "PHASE"
     color: Theme.bg
     id: window
 

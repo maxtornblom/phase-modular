@@ -2,39 +2,22 @@
   "name": "phase-modular",
   "productName": "PHASE",
   "version": "0.1.0",
-  "description": "Generative modular techno machine",
+  "description": "Generative modular techno machine (native C++20 engine + Qt Quick UI)",
   "author": "PHASE",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/native.mjs dev",
-    "dev:web": "vite",
     "build": "node scripts/native.mjs build",
-    "build:ui": "tsc --noEmit && vite build",
-    "start": "node scripts/native.mjs start --release",
-    "test": "vitest run",
+    "start": "node scripts/native.mjs start",
+    "dev": "node scripts/native.mjs start",
+    "test": "vitest run && tsc --noEmit",
     "test:native": "node scripts/native.mjs test",
-    "selftest": "node scripts/native.mjs selftest",
-    "dist": "node scripts/native.mjs package",
-    "dist:linux": "node scripts/native.mjs package",
-    "dist:win": "node scripts/native.mjs package",
-    "native:configure": "cmake -S native --preset debug",
-    "native:build": "cmake --build native/build/debug --target PhaseNative -j12",
-    "native:dev": "node scripts/native.mjs dev"
-  },
-  "dependencies": {
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "package": "node scripts/native.mjs package",
+    "logic": "node scripts/bundle-logic.mjs native/app/data/logic.js"
   },
   "devDependencies": {
-    "@types/react": "^18.3.32",
-    "@types/react-dom": "^18.3.7",
-    "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "^0.21.5",
     "typescript": "^5.9.3",
-    "vite": "^5.4.21",
     "vitest": "^2.1.9"
-  },
-  "allowScripts": {
-    "esbuild@0.21.5": true
   }
 }

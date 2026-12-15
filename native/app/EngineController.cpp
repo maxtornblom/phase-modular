@@ -452,7 +452,7 @@ bool EngineController::masterTelemetry(std::array<int, 128>& scope, std::array<i
     if (!audio_ || !audio_->running()) return false;
     std::array<float, phase::MasterAnalyser::kFftSize> td {};
     audio_->copyRecent(td.data(), (int) td.size());
-    phase::codec::MasterTelemetry t;
+    phase::MasterTelemetry t;
     analyser_.analyse(td.data(), audio_->sampleRate(), t);
     scope = t.scope;
     spectrum = t.spectrum;

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { addRack, duplicateRack, loadPatch, removeRack, rollPart, toggleTrackSolo, randomizeAll } from '../src/state/actions';
 import { createEmptyPatch, parsePatch, serializePatch } from '../src/core/patch';
 import { toEnginePatch } from '../src/engine-client/protocol';
-import { setRackView } from '../src/ui/rackView';
+import { setRackView } from '../src/state/rackView';
 import { store } from '../src/state/store';
 
 const patch = () => store.get().patch;

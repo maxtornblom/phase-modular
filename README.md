@@ -2,7 +2,7 @@
 
 ![PHASE modular screenshot](docs/screenshot.png)
 
-Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine on JUCE 8 with VST3 hosting, and the React UI inside a web view.
+Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine and a Qt Quick (QML) interface that draws on the GPU. The musical logic (generators, genres, arrangement, undo) is TypeScript, run inside the app by Qt's JavaScript engine.
 
 ---
 
@@ -13,9 +13,11 @@ Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, l
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
 - **Genres** — 19 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
-- **Record** — record any number of bars to a lossless WAV file
+- **Export** — mix, per-part stems or MIDI; 16 or 24 bit WAV, rendered faster than real time
 - **Arrange** — build a track from parts (name, bars) with per-part mutes for drums, bass, lead and pad; AUTO-ARRANGE builds one from the rack; RECORD can capture the whole arrangement
-- **Settings** — audio (output level, scheduler lookahead), generation defaults (startup genre, part length, harmony lock on RANDOMIZE), interface (knob sensitivity, cable style, meters, UI scale) and autosave
+- **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on RANDOMIZE), interface (knob sensitivity, cable style, meters), light and dark theme, autosave
+- **Mixer** — a strip per part with dB fader and meter, variations, on/off and solo, and a master chain you can patch like any rack
+- **Rack tabs, notes, saved parts and racks, style manager** — several racks on one clock, notes pinned on the canvas, your own styles
 - **Save / load patches** — JSON patch files preserve the full rack state
 
 ## Genres
@@ -54,47 +56,45 @@ Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, l
 
 ## Getting started
 
-Requires Node 20+, CMake 3.22+, Ninja and a C++20 compiler (GCC 12+/Clang 15+). On Linux install the JUCE build dependencies first:
+Requires Node 20+, CMake 3.22+, Ninja, a C++20 compiler (GCC 12+/Clang 15+) and Qt 6.5+ with the Quick and Quick Controls modules (`qt6-declarative`, `qt6-base`, `qt6-svg`, `qt6-shadertools` on Arch; Qt installer or `aqtinstall` elsewhere). The first build fetches JUCE (used for the audio device only).
 
 ```bash
-# Debian/Ubuntu
-sudo apt install ninja-build libasound2-dev libjack-jackd2-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
-  libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libgl1-mesa-dev
-
 git clone https://github.com/maxtornblom/phase-modular.git
 cd phase-modular
 npm install
-npm run dev          # builds the native app (first run fetches JUCE) and opens it against the Vite dev server
+npm run start        # bundles the logic, builds the app (Release) and runs it
 ```
 
 ## Scripts
 
 | Command | Description |
 |---------|-------------|
-| `npm run dev` | Native app against the Vite dev server (hot reload) |
-| `npm run build` | Build the web UI and the native app (debug) |
-| `npm run start` | Build and run the native app in release mode with the embedded UI |
-| `npm test` | Vitest unit suite (generation core, protocol) |
-| `npm run test:native` | Native core tests, allocation guard and the VST3 hosting test (ctest) |
-| `npm run selftest` | Run the in-app end-to-end self-test on the native engine |
-| `npm run dist` | Release build archived to `native/build/release/packages/phase-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows) |
-| `npm run dev:web` / `build:ui` | Web UI only (Vite dev server / type-check + build) |
+| `npm run start` | Build the app and run it |
+| `npm run build` | Bundle the TypeScript logic and build the app into `native/build/app` |
+| `npm test` | Vitest unit suite (generation, arrangement, undo, protocol...) and a TypeScript check |
+| `scripts/qt-tests.sh` | Headless UI tests: engine, files, export, and simulated mouse/keyboard on the rack, mixer and arrange |
+| `npm run test:native` | Engine tests (doctest, allocation guard) and the VST3 hosting test, through ctest |
+| `npm run package` | Release build archived as `dist/phase-linux.tar.gz` (AppImage too when `linuxdeploy` is installed) |
 
-CI (`.github/workflows/ci.yml`) runs the unit tests, builds and tests the native app on Linux, uploads the package, and attaches it to a GitHub release when a `v*` tag is pushed. The Windows build is not in CI for now (it compiled once in CI and the CMake/WebView2 changes are kept, but the app is untested on Windows).
+Useful flags for the app: `--logic=<file>` (another logic bundle), `--fresh` (start from a new random rack), `--panels=racks,mixer,arrange`, `--check` (headless engine check), `--shot=<png>` (screenshot), `--theme=light`.
 
-## Native engine
+CI (`.github/workflows/ci.yml`) runs the unit tests and the engine tests, and builds the app. Windows and macOS builds are not set up yet.
 
-`native/core` is the audio engine (no JUCE dependency, doctest suite, allocation-guarded audio thread), `native/app` the JUCE shell, bridge and plugin host, `native/plugins` a test synth. The UI talks to the engine through the `EngineClient` interface in `src/engine-client`. Every module, effect and the master bus is ported; the native render matches the old Web Audio engine to within about 1 dB of level on all 19 genre presets.
+## Architecture
 
-- **VST3 hosting** — load a plugin, route a module's notes to it, open its editor. Plugin audio is mixed in after the engine.
-- **Faster-than-realtime export** — WAV export renders offline with progress and cancel.
+- `native/core` — the audio engine (plain C++20, no JUCE, doctest suite, allocation-guarded audio thread). Every module, effect and the master bus is ported; the render matches the old Web Audio engine to within about 1 dB of level on all 19 genre presets.
+- `native/app` — the Qt Quick app: QML panels (rack, mixer, arrange), the controller that owns the engine and the JavaScript logic, JUCE's audio device layer, export and the level display.
+- `src/core`, `src/state`, `src/engine-client`, `src/logic` — the TypeScript logic, bundled by `scripts/bundle-logic.mjs` into one script the app loads at start. `src/engine` is the reference Web Audio engine the parity tests compare against.
+- `native/hosting`, `native/plugins` — VST3 hosting library and a test synth (not yet wired into the app).
+- **Faster-than-realtime export** — WAV export (16 or 24 bit) renders offline with progress and cancel; stems and MIDI too.
 
-Useful flags for `PHASE Native`: `--webui-dir=dist` (serve a built UI), `--bridge-selftest[=ui]`, `--load-plugin=<path to .vst3>` with `--route=<module id or type>`, `--no-audio`, `--ephemeral`.
+The UI used to be React in a web view; it was replaced by the native one (history before that change keeps the old code). See `NATIVE_UI_PLAN.md` for how the move was done.
 
-JUCE is AGPLv3 or commercially licensed; the license for distributed native binaries is not settled yet.
+JUCE is AGPLv3 or commercially licensed; PHASE is released under AGPL-3.0 (see `LICENSE`).
 
 ## Stack
 
-- **C++20 + JUCE 8** — native audio engine, VST3 host and app shell; all synthesis, no samples
-- **Vite 5 + React 18 + TypeScript** — UI, shown in the JUCE web view
-- **Vitest** and **doctest** — unit tests for the generation core and the native engine
+- **C++20 + Qt 6 Quick** — engine and UI, GPU-drawn, no web view
+- **JUCE 8** — audio device layer and VST3 hosting
+- **TypeScript** — musical logic, bundled with esbuild and run in Qt's JavaScript engine
+- **Vitest** and **doctest** — unit tests for the logic and the native engine
