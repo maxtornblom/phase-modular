@@ -98,6 +98,33 @@ void ExtraFxState::process(const ExtraParams& p, float* buf, int n, const TimeGr
             }
             break;
         }
+        case ExtraKind::ringmod:
+        {
+            const double hz = std::clamp(p.a, 20.0, 4000.0), mix = std::clamp(p.b, 0.0, 1.0);
+            for (int i = 0; i < n; ++i)
+            {
+                const double x = buf[i], carrier = std::sin(2 * kPi * hz * grid.at(f0 + i));
+                buf[i] = (float) (x * (1 - mix) + x * carrier * mix);
+            }
+            break;
+        }
+        case ExtraKind::transient:
+        {
+            // Two envelope followers (fast and slow): where the fast one runs ahead the signal is attacking, where it
+            // falls behind it is decaying. The attack and sustain knobs scale those two parts up or down.
+            const double atk = std::clamp(p.a, -1.0, 1.0), sus = std::clamp(p.b, -1.0, 1.0);
+            const double kf = std::exp(-1.0 / (0.001 * grid.sr)), ks = std::exp(-1.0 / (0.06 * grid.sr));
+            for (int i = 0; i < n; ++i)
+            {
+                const double x = std::abs((double) buf[i]);
+                envFast = x > envFast ? x : kf * envFast + (1 - kf) * x;
+                envSlow = ks * envSlow + (1 - ks) * x;
+                const double r = (envFast + 1e-5) / (envSlow + 1e-5);
+                const double g = r >= 1 ? std::pow(r, atk * 0.5) : std::pow(1 / r, sus * 0.5);
+                buf[i] = (float) (buf[i] * std::clamp(g, 0.1, 4.0));
+            }
+            break;
+        }
         case ExtraKind::tremolo:
         {
             const double rate = std::clamp(p.a, 0.1, 30.0), depth = std::clamp(p.b, 0.0, 1.0);

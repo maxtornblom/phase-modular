@@ -448,6 +448,28 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [knob('rate', 'RATE', 0.5, 20, 5, { curve: 'exp', unit: 'Hz' }), knob('depth', 'DEPTH', 0, 1, 0.5)],
     description: 'Wobbles the level up and down.',
   },
+  ringmod: {
+    type: 'ringmod',
+    label: 'Ring Mod',
+    short: 'RNG',
+    category: 'effect',
+    color: '#8ecae6',
+    width: 150,
+    ports: [audioIn, audioOut],
+    params: [knob('freq', 'FREQ', 20, 2000, 200, { curve: 'exp', unit: 'Hz' }), mix(0.5)],
+    description: 'Multiplies the sound with a sine: bell-like, metallic and robotic tones.',
+  },
+  transient: {
+    type: 'transient',
+    label: 'Transient',
+    short: 'TRN',
+    category: 'effect',
+    color: '#8ecae6',
+    width: 150,
+    ports: [audioIn, audioOut],
+    params: [knob('attack', 'ATTACK', -1, 1, 0.5), knob('sustain', 'SUSTAIN', -1, 1, 0)],
+    description: 'Shapes the hit and the tail separately: punchier drums or a softer, tighter sound.',
+  },
   flanger: {
     type: 'flanger',
     label: 'Flanger',
@@ -467,7 +489,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
 };
 
 export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo'];
-export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo'];
+export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};

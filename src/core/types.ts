@@ -48,7 +48,9 @@ export type ModuleType =
   | 'fold'
   | 'eq'
   | 'duck'
-  | 'tremolo';
+  | 'tremolo'
+  | 'ringmod'
+  | 'transient';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {

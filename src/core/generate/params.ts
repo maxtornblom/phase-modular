@@ -127,6 +127,12 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     case 'tremolo':
       Object.assign(p, { rate: R(2, 8), depth: R(0.2, 0.6) });
       break;
+    case 'ringmod':
+      Object.assign(p, { freq: R(80, 600), mix: R(0.2, 0.6) });
+      break;
+    case 'transient':
+      Object.assign(p, { attack: R(0.2, 0.8), sustain: R(-0.3, 0.3) });
+      break;
     default:
       break;
   }
