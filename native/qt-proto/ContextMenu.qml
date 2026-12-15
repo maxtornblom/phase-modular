@@ -15,7 +15,7 @@ Item {
     function open(x, y, list) {
         items = list
         mx = Math.min(x, width - 230)
-        my = Math.min(y, height - (list.length * 28 + 16))
+        my = Math.max(8, Math.min(y, height - Math.min(list.length * 28 + 16, height - 16)))
         visible = true
     }
     function close() { visible = false }
@@ -24,14 +24,19 @@ Item {
 
     Rectangle {
         x: root.mx; y: root.my
-        width: 220; height: col.height + 12
+        width: 220; height: Math.min(col.height + 12, root.height - root.my - 8)
         radius: 8
         color: "#25282d"
         border.width: 1; border.color: "#3a3d44"
 
+        Flickable {
+            anchors { fill: parent; margins: 6 }
+            contentHeight: col.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
         Column {
             id: col
-            x: 6; y: 6; width: parent.width - 12
+            width: parent.width
             Repeater {
                 model: root.items
                 Item {
@@ -62,6 +67,7 @@ Item {
                     }
                 }
             }
+        }
         }
     }
 }

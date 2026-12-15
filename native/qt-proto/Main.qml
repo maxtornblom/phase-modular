@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtQuick.Dialogs
 import PhaseProto
 
 Window {
@@ -26,7 +27,7 @@ Window {
         id: engine
         Component.onCompleted: {
             openAudio()
-            if (logicPath !== "") run("phase.actions.randomizeAll('acid')")
+            if (logicPath !== "" && (window.arg("--fresh") !== "" || Qt.application.arguments.indexOf("--fresh") >= 0 || !restoreAutosave())) run("phase.actions.randomizeAll('acid')")
         }
         logicPath: window.arg("--logic=")
         patchPath: window.arg("--logic=") === "" ? window.patchArg() : ""
@@ -48,7 +49,79 @@ Window {
         }
     }
 
+    FileDialog {
+        id: openDialog
+        title: "Open a patch"
+        nameFilters: ["PHASE patches (*.json)", "All files (*)"]
+        onAccepted: { const err = engine.openFile(selectedFile); if (err !== "") console.warn(err) }
+    }
+    FileDialog {
+        id: saveDialog
+        title: "Save the patch"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: ["PHASE patches (*.json)"]
+        onAccepted: { const err = engine.saveFile(selectedFile); if (err !== "") console.warn(err) }
+    }
+
     ContextMenu { id: menu }
+
+    Rectangle { // the module in the hand while dragging from the list
+        id: ghost
+        property var item: null
+        property real gx: 0
+        property real gy: 0
+        visible: item !== null
+        x: gx + 10; y: gy + 6; z: 90
+        width: label.width + 28; height: 28; radius: 6
+        color: "#2e3136"; border.width: 1; border.color: item ? item.color : "#fff"
+        opacity: 0.9
+        Text { id: label; anchors.centerIn: parent; text: ghost.item ? ghost.item.label : ""; color: "#f0f0f0"; font.pixelSize: 12 }
+    }
+
+    // Parts: one button per kind of sound. The mode decides what a click does: replace the part, add another, or keep only it.
+    property string partMode: "replace"
+    Row {
+        id: parts
+        x: 16; y: 90; height: 28; spacing: 6
+        visible: engine.hasLogic
+        Text { anchors.verticalCenter: parent.verticalCenter; text: "Parts"; color: "#6a6e76"; font.pixelSize: 11; rightPadding: 4 }
+        Repeater {
+            model: [{ t: "drums", l: "KICK", c: "#ff6b6b" }, { t: "bass", l: "BASS", c: "#ffb04d" }, { t: "lead", l: "LEAD", c: "#4cc9f0" }, { t: "pad", l: "PAD", c: "#b388ff" }, { t: "sequencer", l: "SEQ", c: "#ffd166" }]
+            Rectangle {
+                required property var modelData
+                readonly property bool present: { for (const m of engine.layout) if (m.type === modelData.t && m.rack === engine.rackView) return true; return false }
+                width: pl.implicitWidth + 28; height: 28; radius: 6
+                color: pm.containsMouse ? "#33363d" : "#25282d"
+                Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: modelData.c; opacity: parent.present ? 1 : 0.35 }
+                Text { id: pl; x: 22; anchors.verticalCenter: parent.verticalCenter; text: modelData.l; color: "#d8dbe0"; font.pixelSize: 12; font.weight: Font.DemiBold }
+                MouseArea {
+                    id: pm
+                    anchors.fill: parent; hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (m) => {
+                        if (m.button === Qt.RightButton) {
+                            const g = mapToItem(null, m.x, m.y)
+                            menu.open(g.x, g.y, [{ heading: modelData.l }, { label: "Replace this part", run: () => engine.act("rollPart", [modelData.t, "replace"]) }, { label: "Add another one", run: () => engine.act("rollPart", [modelData.t, "add"]) }, { label: "Only this part", run: () => engine.act("rollPart", [modelData.t, "solo"]) }])
+                        } else engine.act("rollPart", [modelData.t, window.partMode])
+                    }
+                }
+            }
+        }
+        Item { width: 12; height: 1 }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: "Mode"; color: "#6a6e76"; font.pixelSize: 11; rightPadding: 4 }
+        Repeater {
+            model: [{ m: "replace", l: "Replace" }, { m: "add", l: "Add" }, { m: "solo", l: "Solo" }]
+            Rectangle {
+                required property var modelData
+                width: ml.implicitWidth + 20; height: 28; radius: 6
+                color: window.partMode === modelData.m ? "#2e3136" : "transparent"
+                border.width: window.partMode === modelData.m ? 1 : 0; border.color: "#4a4e57"
+                Text { id: ml; anchors.centerIn: parent; text: modelData.l; color: window.partMode === modelData.m ? "#f0f0f0" : "#9aa0a8"; font.pixelSize: 12 }
+                MouseArea { anchors.fill: parent; onClicked: window.partMode = modelData.m }
+            }
+        }
+    }
 
     Shortcut { sequence: "Space"; onActivated: engine.playing ? engine.stop() : engine.play() }
     Shortcut { sequence: "Ctrl+Z"; enabled: engine.hasLogic; onActivated: engine.run("phase.actions.undo()") }
@@ -59,15 +132,20 @@ Window {
     Sidebar {
         id: sidebar
         visible: engine.hasLogic
-        x: 0; y: 92; width: 190; height: parent.height - 92
+        x: 0; y: 124; width: 190; height: parent.height - 124
         generators: engine.hasLogic ? engine.eval("phase.generators") : []
         effects: engine.hasLogic ? engine.eval("phase.effects") : []
         masterView: engine.rackView === "master"
         onAdd: (type) => { const c = rack.centre(); engine.act("addModule", [type, c.x - 100, c.y - 60]) }
+        onDragging: (item, sx, sy) => { ghost.item = item; ghost.gx = sx; ghost.gy = sy }
+        onDropped: (type, w, sx, sy) => {
+            const at = rack.worldFromScene(sx, sy)
+            if (at) engine.act("addModule", [type, at.x - w / 2, at.y - 14])
+        }
     }
 
     RackTabs {
-        x: sidebar.width + 12; y: 92 + 8
+        x: sidebar.width + 12; y: 124 + 8
         engine: engine
         visible: engine.hasLogic
         onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
@@ -75,7 +153,7 @@ Window {
 
     Rack {
         id: rack
-        anchors { fill: parent; topMargin: engine.hasLogic ? 92 : 56; leftMargin: engine.hasLogic ? 190 : 0 }
+        anchors { fill: parent; topMargin: engine.hasLogic ? 124 : 56; leftMargin: engine.hasLogic ? 190 : 0 }
         // --zoom=1.3 starts zoomed in on the middle (for screenshots)
         Component.onCompleted: {
             for (const a of Qt.application.arguments)
@@ -94,8 +172,13 @@ Window {
         Btn { text: engine.playing ? "Stop" : "Play"; accent: engine.playing; onClicked: engine.playing ? engine.stop() : engine.play() }
         Btn { text: "Random"; visible: engine.hasLogic; onClicked: engine.run("phase.actions.randomizeAll()") }
         Btn { text: "Variation"; visible: engine.hasLogic; onClicked: engine.run("phase.actions.variation()") }
+        Btn { text: "Random knobs"; visible: engine.hasLogic; onClicked: engine.run("phase.actions.randomKnobs()") }
         Btn { text: "Undo"; visible: engine.hasLogic; onClicked: engine.run("phase.actions.undo()") }
         Btn { text: "Redo"; visible: engine.hasLogic; onClicked: engine.run("phase.actions.redo()") }
+        Btn { text: "Clear"; visible: engine.hasLogic; onClicked: engine.run("phase.actions.clearRack()") }
+        Btn { text: "New"; visible: engine.hasLogic; onClicked: engine.newPatch() }
+        Btn { text: "Open"; visible: engine.hasLogic; onClicked: openDialog.open() }
+        Btn { text: "Save"; visible: engine.hasLogic; onClicked: saveDialog.open() }
         Item { width: 8; height: 1 }
         Text {
             anchors.verticalCenter: parent.verticalCenter

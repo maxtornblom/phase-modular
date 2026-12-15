@@ -19,6 +19,7 @@
 #include <QTest>
 #include <QTextStream>
 #include <memory>
+#include <QDir>
 #include <QElapsedTimer>
 #include <sys/resource.h>
 #include <QTimer>
@@ -35,6 +36,8 @@ static QQuickItem* findItem(QQuickItem* root, const QString& name)
 int main(int argc, char* argv[])
 {
     QGuiApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("PHASE");
+    QCoreApplication::setApplicationName("PHASE Qt");
     // JUCE's audio layer expects a message manager; Qt owns the event loop, so this thread is its message thread.
     // JUCE's own queue is not pumped (only device-change notifications use it; a later step can pump it if needed).
     juce::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
@@ -111,6 +114,20 @@ int main(int argc, char* argv[])
         QTimer::singleShot(3000, &app, [&] {
             QTextStream(stdout) << c.audioText() << " | " << c.status() << " | step " << c.step() << " events " << c.events() << " level " << c.level() << "\n";
             c.stop();
+            if (c.hasLogic())
+            {
+                // file save/open and autosave restore through the logic
+                const int n = c.layout().size();
+                const QUrl tmp = QUrl::fromLocalFile(QDir::temp().filePath("phase-qt-check.json"));
+                const QString e1 = c.saveFile(tmp);
+                c.newPatch();
+                const int cleared = c.layout().size();
+                const QString e2 = c.openFile(tmp);
+                QTextStream(stdout) << "save/open: " << n << " modules -> New: " << cleared << " -> Open: " << c.layout().size() << (e1.isEmpty() && e2.isEmpty() ? "" : " ERROR " + e1 + e2) << "\n";
+                c.newPatch();
+                const bool restored = c.restoreAutosave();
+                QTextStream(stdout) << "autosave restore: " << restored << ", modules " << c.layout().size() << "\n";
+            }
             app.exit(c.step() > 0 && c.events() > 0 ? 0 : 1);
         });
         return app.exec();
@@ -166,7 +183,31 @@ int main(int argc, char* argv[])
             // cables: lift an existing cable off its input jack (it goes), then drag it from the output back onto the input
             {
                 const QVariantList cables = ctrl->cables(), layout = ctrl->layout();
-                const QVariantMap cab = cables.value(0).toMap();
+                // all module items (to find jacks that nothing else covers: random racks overlap modules)
+                std::vector<QQuickItem*> mods;
+                std::function<void(QQuickItem*)> collect = [&](QQuickItem* r) {
+                    if (r->objectName() == "module") mods.push_back(r);
+                    for (QQuickItem* c : r->childItems()) collect(c);
+                };
+                collect(w->contentItem());
+                auto itemFor = [&](const QString& id) -> QQuickItem* { for (auto* m : mods) if (m->property("info").toMap()["id"].toString() == id) return m; return nullptr; };
+                auto exposed = [&](QQuickItem* owner, QPointF scene) {
+                    if (!rack->contains(rack->mapFromScene(scene)) || rack->mapFromScene(scene).y() < 50) return false; // outside the rack or under its tabs
+                    for (auto* m : mods) if (m != owner && m->contains(m->mapFromScene(scene))) return false;
+                    return true;
+                };
+                QVariantMap cab;
+                for (const QVariant& cv : cables)
+                {
+                    const QVariantMap c = cv.toMap();
+                    auto* mi = itemFor(c["from"].toMap()["module"].toString());
+                    auto* ti = itemFor(c["to"].toMap()["module"].toString());
+                    if (!mi || !ti) continue;
+                    auto portScene = [](QQuickItem* it, const QString& pid) { for (const QVariant& pv : it->property("info").toMap()["ports"].toList()) if (pv.toMap()["id"].toString() == pid) return it->mapToScene(QPointF(pv.toMap()["x"].toDouble(), pv.toMap()["y"].toDouble())); return QPointF(-1, -1); };
+                    if (exposed(mi, portScene(mi, c["from"].toMap()["port"].toString())) && exposed(ti, portScene(ti, c["to"].toMap()["port"].toString()))) { cab = c; break; }
+                }
+                if (cab.isEmpty()) QTextStream(stdout) << "cables: no cable with both jacks uncovered in this random rack, skipped\n";
+                else {
                 std::function<QPoint(QQuickItem*, const QString&, const QString&)> jackScene = [&](QQuickItem* root, const QString& moduleId, const QString& portId) -> QPoint {
                     if (root->objectName() == "module" && root->property("info").toMap()["id"].toString() == moduleId)
                         for (const QVariant& pv : root->property("info").toMap()["ports"].toList())
@@ -182,16 +223,25 @@ int main(int argc, char* argv[])
                 const QPoint in = jackScene(w->contentItem(), cab["to"].toMap()["module"].toString(), cab["to"].toMap()["port"].toString());
                 const QPoint out = jackScene(w->contentItem(), cab["from"].toMap()["module"].toString(), cab["from"].toMap()["port"].toString());
                 const int n0 = ctrl->cables().size();
+                auto dump = [&](const char* when) {
+                    QStringList l;
+                    for (const QVariant& cv : ctrl->cables()) { const auto c = cv.toMap(); l << c["from"].toMap()["module"].toString().left(5) + ":" + c["from"].toMap()["port"].toString() + ">" + c["to"].toMap()["module"].toString().left(5) + ":" + c["to"].toMap()["port"].toString(); }
+                    QTextStream(stdout) << "  [" << when << "] " << l.join(" ") << "\n";
+                };
+                QTextStream(stdout) << "  testing cable " << cab["from"].toMap()["module"].toString().left(5) << ":" << cab["from"].toMap()["port"].toString() << ">" << cab["to"].toMap()["module"].toString().left(5) << ":" << cab["to"].toMap()["port"].toString() << " in-jack " << in.x() << "," << in.y() << " out-jack " << out.x() << "," << out.y() << "\n";
+                dump("before");
                 QTest::mousePress(w, Qt::LeftButton, {}, in);
                 for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, in + QPoint(0, 30 * i));
                 QTest::mouseRelease(w, Qt::LeftButton, {}, in + QPoint(0, 240));
                 QTest::qWait(100);
                 const int n1 = ctrl->cables().size();
+                dump("after lift");
                 QTest::mousePress(w, Qt::LeftButton, {}, out);
                 for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, out + (in - out) * i / 8);
                 QTest::mouseRelease(w, Qt::LeftButton, {}, in);
                 QTest::qWait(100);
                 QTextStream(stdout) << "cables: " << n0 << " -> lift off input and drop on empty: " << n1 << " -> drag output back onto input: " << ctrl->cables().size() << "\n";
+                }
             }
             QTextStream(stdout) << "after undo: x " << mod->x() << ", y " << mod->y() << " (back to " << mx0 << ", " << my0 << ")\n";
             // click selects a module, Delete removes it, undo brings it back; right-click opens the menu
@@ -206,7 +256,7 @@ int main(int argc, char* argv[])
                 };
                 auto* target = pick(w->contentItem());
                 if (!target) { QTextStream(stdout) << "no drums module in this rack, skipping the delete test\n"; goto done; }
-                const QPoint body = target->mapToScene(QPointF(target->width() - 8, target->height() - 5)).toPoint(); // blank padding at the bottom edge
+                const QPoint body = target->mapToScene(QPointF(60, 15)).toPoint(); // the module header: a sure hit
                 QTest::mouseClick(w, Qt::LeftButton, {}, body);
                 QTest::keyClick(w, Qt::Key_Delete);
                 QTest::qWait(100);
@@ -214,11 +264,48 @@ int main(int argc, char* argv[])
                 ctrl->run("phase.actions.undo()");
                 QTest::qWait(100);
                 auto* target2 = pick(w->contentItem());
-                QTest::mouseClick(w, Qt::RightButton, {}, target2->mapToScene(QPointF(target2->width() - 8, target2->height() - 5)).toPoint());
+                QTest::mouseClick(w, Qt::RightButton, {}, target2->mapToScene(QPointF(60, 15)).toPoint());
                 QTest::qWait(100);
                 QTextStream(stdout) << "modules " << n0 << " -> Delete key: " << n1 << " -> undo: " << ctrl->layout().size() << "; right-click menu visible: " << menu->isVisible() << "\n";
             }
             done:;
+            // drag a module from the list onto the rack
+            {
+                QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(5, 5)); // close the menu left open by the previous test
+                QTest::qWait(50);
+                auto* item = findItem(w->contentItem(), "sbitem-lowpass");
+                const int n0 = ctrl->layout().size();
+                if (item)
+                {
+                    const QPoint from = item->mapToScene(QPointF(40, 15)).toPoint();
+                    QTest::mouseClick(w, Qt::LeftButton, {}, from);
+                    QTest::qWait(100);
+                    QTextStream(stdout) << "click lowpass in the list (adds in the middle): modules " << n0 << " -> " << ctrl->layout().size() << " (item at scene " << from.x() << "," << from.y() << " visible " << item->isVisible() << ")\n";
+                    const QPoint to(rack->mapToScene(QPointF(rack->width() / 2, rack->height() * 0.75)).toPoint());
+                    QTest::mousePress(w, Qt::LeftButton, {}, from);
+                    for (int i = 1; i <= 12; ++i) QTest::mouseMove(w, from + (to - from) * i / 12);
+                    QTest::mouseRelease(w, Qt::LeftButton, {}, to);
+                    QTest::qWait(100);
+                    QTextStream(stdout) << "drag lowpass from the list onto the rack: modules " << n0 << " -> " << ctrl->layout().size() << "\n";
+                }
+            }
+            // click on a cable removes it, a right-click opens its menu
+            {
+                const QVariantList cables = ctrl->cables();
+                QVariant mid;
+                QMetaObject::invokeMethod(rack, "cableMidView", Q_RETURN_ARG(QVariant, mid), Q_ARG(QVariant, cables.value(0)));
+                const QPoint at = rack->mapToScene(mid.toPointF()).toPoint();
+                const int n0 = ctrl->cables().size();
+                QTest::mouseClick(w, Qt::RightButton, {}, at);
+                QTest::qWait(100);
+                auto* menu = findItem(w->contentItem(), "contextmenu");
+                const bool open = menu->isVisible();
+                QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(5, 5)); // click away closes the menu
+                QTest::qWait(50);
+                QTest::mouseClick(w, Qt::LeftButton, {}, at);
+                QTest::qWait(100);
+                QTextStream(stdout) << "cable click: right-click menu " << open << ", left-click removed it: " << n0 << " -> " << ctrl->cables().size() << "\n";
+            }
             app.exit(0);
         });
     for (const QString& a : args)

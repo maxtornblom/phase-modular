@@ -60,7 +60,7 @@ Rectangle {
     }
 
     // a click anywhere on the module selects it; a right-click opens its menu
-    TapHandler { onTapped: root.rack.selectedId = root.info.id; gesturePolicy: TapHandler.ReleaseWithinBounds }
+    TapHandler { onTapped: root.rack.selectedId = root.info.id }
     TapHandler {
         acceptedButtons: Qt.RightButton
         onTapped: (p) => { root.rack.selectedId = root.info.id; const g = root.mapToItem(null, p.position.x, p.position.y); root.rack.menuRequested(root.menuItems(), g.x, g.y) }
@@ -154,6 +154,21 @@ Rectangle {
         onToggled: (step) => root.engine.act("toggleNoteStep", [root.info.id, step])
     }
 
+    LiveMeter {
+        visible: root.info.type === "lfo" || root.info.type === "compressor"
+        x: 12; y: 42; width: root.width - 24
+        engine: root.engine; moduleId: root.info.id
+        mode: root.info.type === "lfo" ? "bipolar" : "reduction"
+        color: root.info.color
+    }
+
+    ChordStrip {
+        visible: root.info.type === "pad"
+        x: 12; y: 40
+        engine: root.engine
+        color: root.info.color
+    }
+
     readonly property int cols: Math.max(1, Math.floor((info.w - 36) / 54))
 
     Repeater { // knobs, selects and toggles in the same grid as the web app
@@ -178,11 +193,12 @@ Rectangle {
                     exp: cell.modelData.curve === "exp"; isInt: cell.modelData.int; unit: cell.modelData.unit
                     color: root.info.color
                     onMoved: (v) => root.engine.setParam(root.info.id, cell.modelData.id, v)
+                    onPressedDown: root.rack.selectedId = root.info.id
                 }
             }
             Component {
                 id: selectC
-                Item { // click cycles the options (a popup list comes later); right-click goes back
+                Item { // shows the current option; a click opens the list
                     width: 54; height: 66
                     readonly property var opts: cell.modelData.options
                     readonly property int cur: { for (let i = 0; i < opts.length; ++i) if (opts[i].value === root.vals[cell.modelData.id]) return i; return 0 }
@@ -191,13 +207,14 @@ Rectangle {
                         Text { anchors.centerIn: parent; width: 44; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: parent.parent.opts.length ? parent.parent.opts[parent.parent.cur].label : ""; color: "#e8e8e8"; font.pixelSize: 10 }
                     }
                     Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: "#7d8089"; font.pixelSize: 9; font.letterSpacing: 0.5 }
-                    MouseArea {
+                    MouseArea { // click opens the list of options
                         anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: (m) => {
+                            root.rack.selectedId = root.info.id
+                            const g = mapToItem(null, 3, 30)
                             const o = parent.opts
-                            const next = (parent.cur + (m.button === Qt.RightButton ? o.length - 1 : 1)) % o.length
-                            root.engine.setParam(root.info.id, cell.modelData.id, o[next].value)
+                            const items = o.map(function (opt, i) { return { label: opt.label, checked: i === parent.cur, run: function () { root.engine.setParam(root.info.id, cell.modelData.id, opt.value) } } })
+                            root.rack.menuRequested(items, g.x, g.y)
                         }
                     }
                 }
@@ -213,7 +230,7 @@ Rectangle {
                         Rectangle { x: parent.parent.on ? 14 : 2; y: 2; width: 12; height: 12; radius: 6; color: "#f0f0f0"; Behavior on x { NumberAnimation { duration: 90 } } }
                     }
                     Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: "#7d8089"; font.pixelSize: 9; font.letterSpacing: 0.5 }
-                    MouseArea { anchors.fill: parent; onClicked: root.engine.setParam(root.info.id, cell.modelData.id, !parent.on) }
+                    MouseArea { anchors.fill: parent; onClicked: { root.rack.selectedId = root.info.id; root.engine.setParam(root.info.id, cell.modelData.id, !parent.on) } }
                 }
             }
         }

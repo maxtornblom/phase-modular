@@ -26,6 +26,7 @@ Item {
     readonly property real zMin: 0.25
     readonly property real zMax: 1.6
 
+    property real topInset: 46   // room for the rack tabs above the rack
     property real zoom: 0.8
     property real panX: 20
     property real panY: 20
@@ -47,6 +48,7 @@ Item {
     // ---- cable dragging: press a jack, drag, release on a compatible jack ----
     // pending = {module, port, dir, type, mx, my} while a cable is held: the anchor jack and the mouse in world coordinates.
     property var pending: null
+    property string hoverCableId: ""
     property bool cancelled: false
 
     function cableInto(moduleId, portId) {
@@ -102,6 +104,62 @@ Item {
         return null
     }
 
+    // Distance from a world point to a cable's curve (the same cubic CableLine draws), sampled.
+    function cableDistance(c, wx, wy) {
+        const a = jack(c.from.module, c.from.port), b = jack(c.to.module, c.to.port)
+        if (!a || !b) return 1e9
+        const dist = Math.hypot(b.x - a.x, b.y - a.y)
+        const sag = Math.min(140, dist * 0.22) + 18
+        const dx = Math.max(30, Math.abs(b.x - a.x) * 0.35)
+        const x1 = a.x + dx, y1 = a.y + sag, x2 = b.x - dx, y2 = b.y + sag
+        let best = 1e9
+        for (let i = 0; i <= 24; ++i) {
+            const t = i / 24, u = 1 - t
+            const px = u*u*u*a.x + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*b.x
+            const py = u*u*u*a.y + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*b.y
+            best = Math.min(best, Math.hypot(px - wx, py - wy))
+        }
+        return best
+    }
+    // Middle of a cable in view coordinates (tests and menus).
+    function cableMidView(c) {
+        const a = jack(c.from.module, c.from.port), b = jack(c.to.module, c.to.port)
+        const dist = Math.hypot(b.x - a.x, b.y - a.y)
+        const sag = Math.min(140, dist * 0.22) + 18
+        const dx = Math.max(30, Math.abs(b.x - a.x) * 0.35)
+        const x1 = a.x + dx, y1 = a.y + sag, x2 = b.x - dx, y2 = b.y + sag
+        const t = 0.5, u = 0.5
+        const px = u*u*u*a.x + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*b.x
+        const py = u*u*u*a.y + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*b.y
+        return Qt.point(px * zoom + panX, py * zoom + panY)
+    }
+    // Is a view point on or right next to a jack? (The jack wins there: it lifts the cable.)
+    function nearJack(sx, sy) {
+        const wx = (sx - panX) / zoom, wy = (sy - panY) / zoom
+        for (const m of layout) {
+            const q = pos[m.id] || m
+            for (const p of m.ports)
+                if (Math.hypot(q.x + p.x - wx, q.y + p.y - wy) < 16) return true
+        }
+        return false
+    }
+    function cableAt(sx, sy) { // view coordinates
+        const wx = (sx - panX) / zoom, wy = (sy - panY) / zoom
+        let hit = null, hitD = 8 / zoom
+        for (const c of cables) {
+            const d = cableDistance(c, wx, wy)
+            if (d < hitD) { hitD = d; hit = c }
+        }
+        return hit
+    }
+
+    // World position of a window point (where a module dropped from the list lands), or null outside the rack.
+    function worldFromScene(sx, sy) {
+        const p = mapFromItem(null, sx, sy)
+        if (p.x < 0 || p.y < topInset || p.x > width || p.y > height) return null
+        return { x: (p.x - panX) / zoom, y: (p.y - panY) / zoom }
+    }
+
     // The middle of the visible rack in world coordinates (where a module added from the list lands).
     function centre() { return { x: (width / 2 - panX) / zoom, y: (height / 2 - panY) / zoom } }
 
@@ -113,10 +171,11 @@ Item {
             x1 = Math.max(x1, m.x + m.w); y1 = Math.max(y1, m.y + m.h)
         }
         x0 -= 60; y0 -= 40; x1 += 60; y1 += 40
-        const z = Math.max(zMin, Math.min(1.1, Math.min(width / (x1 - x0), height / (y1 - y0))))
+        const h = height - topInset
+        const z = Math.max(zMin, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
         zoom = z
         panX = (width - (x1 - x0) * z) / 2 - x0 * z
-        panY = (height - (y1 - y0) * z) / 2 - y0 * z
+        panY = topInset + (h - (y1 - y0) * z) / 2 - y0 * z
     }
 
     // Zoom to `z`, keeping the world point under `at` (view coordinates) where it is.
@@ -163,12 +222,33 @@ Item {
                 x1: a ? a.x : 0; y1: a ? a.y : 0
                 x2: b ? b.x : 0; y2: b ? b.y : 0
                 lineColor: a ? root.signalColors[a.type] : "white"
+                highlight: root.hoverCableId === modelData.id
             }
         }
     }
 
-    // clicking empty rack deselects
-    TapHandler { onTapped: root.selectedId = "" }
+    // Hover lights the cable under the mouse, a click on it removes it, a right-click opens its menu; empty rack deselects.
+    // (Plain handlers, not an overlay: an overlay item in front of the modules swallowed the jack presses.)
+    HoverHandler { onPointChanged: { const c = root.pending ? null : root.cableAt(point.position.x, point.position.y); root.hoverCableId = c ? c.id : "" } }
+    TapHandler {
+        onTapped: (p) => {
+            const c = root.cableAt(p.position.x, p.position.y)
+            if (c) { root.engine.act("disconnect", [c.id]); root.hoverCableId = "" }
+            else root.selectedId = ""
+        }
+    }
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: (p) => {
+            const c = root.cableAt(p.position.x, p.position.y)
+            if (!c) return
+            const g = root.mapToItem(null, p.position.x, p.position.y)
+            root.menuRequested([{ heading: "Cable" }, { label: "Delete cable", danger: true, run: () => root.engine.act("disconnect", [c.id]) }], g.x, g.y)
+        }
+    }
+
+    // Cables sit above the modules: this overlay only exists where a cable is (containmentMask), so a click on a cable
+    // removes it, a right-click opens its menu and hovering lights it, while everything else falls through to the modules.
     // (the cable being dragged is drawn above, inside the world)
     // Drag anywhere (left or middle button) to pan.
     DragHandler {

@@ -13,6 +13,7 @@ struct LoadedPatch
     phase::PatchSnapshot snapshot;
     QVariantList layout; // [{id, type, label, color, x, y, w, h, ports}] for drawing
     QVariantList racks;   // [{id, name, off, solo}] rack tabs
+    QVariantMap harmony;  // {labels: ["i", "iv", ...], barsPerChord, locked}
     QString rackView;     // 'main', 'master' or a rack id
     bool hasChain = false;
     QVariantMap patterns; // module id -> pattern ({kind, length, lanes | steps})
