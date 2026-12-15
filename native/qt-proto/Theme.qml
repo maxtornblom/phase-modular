@@ -1,22 +1,26 @@
 pragma Singleton
 import QtQuick
 
-// Colours for the neutral parts of the UI (backgrounds, text, borders). The accent and part colours stay as they are.
+// Colours of the web app's design (src/styles.css), dark and light. Accent and part colours are set where they are used.
 QtObject {
     property bool light: false
 
-    readonly property color bg: light ? "#eceef1" : "#1b1d21"
-    readonly property color panel: light ? "#e3e5e9" : "#212429"
-    readonly property color well: light ? "#d4d7dd" : "#1d1f23"
-    readonly property color surface: light ? "#f8f9fb" : "#25282d"
-    readonly property color surface2: light ? "#eaecf0" : "#2a2d33"
-    readonly property color selected: light ? "#dde0e6" : "#2e3136"
-    readonly property color hover: light ? "#d6d9df" : "#33363d"
-    readonly property color pressed: light ? "#c8ccd4" : "#3a3d44"
-    readonly property color border: light ? "#b9bdc6" : "#4a4e57"
-    readonly property color text: light ? "#1b1d21" : "#f0f0f0"
-    readonly property color text2: light ? "#33363d" : "#d8dbe0"
-    readonly property color dim: light ? "#5c6068" : "#9aa0a8"
-    readonly property color faint: light ? "#7d8089" : "#6a6e76"
+    readonly property color bg: light ? "#eef0f3" : "#141519"
+    readonly property color topbar: light ? "#ffffff" : "#18191d"
+    readonly property color panel: light ? "#ffffff" : "#1d1f24"
+    readonly property color well: light ? "#e4e7eb" : "#181a1e"
+    readonly property color surface: light ? "#f3f4f6" : "#26282e"      // buttons and fields (--panel-2)
+    readonly property color surface2: light ? "#f3f4f6" : "#26282e"
+    readonly property color selected: light ? "#e6e8ec" : "#2f3239"
+    readonly property color hover: light ? "#e3e5e9" : "#31343b"
+    readonly property color pressed: light ? "#d6d9de" : "#3a3d45"
+    readonly property color line: light ? "#dcdfe4" : "#2f3239"
+    readonly property color border: light ? "#c3c7ce" : "#444851"       // --line-2
+    readonly property color text: light ? "#1c1e22" : "#e6e7ea"
+    readonly property color text2: light ? "#33363d" : "#cfd0d5"
+    readonly property color dim: light ? "#6b7078" : "#8b8f98"          // --muted
+    readonly property color faint: light ? "#a3a8b0" : "#626670"        // --dim
+    readonly property color gridDot: light ? "#c9cdd3" : "#2a2d34"
+    readonly property color accent: "#ff5a1f"
     readonly property color scrim: light ? "#88000000" : "#aa000000"
 }
