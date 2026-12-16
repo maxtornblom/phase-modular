@@ -110,10 +110,11 @@ Rectangle {
         x: 14; width: parent.width - 28; height: 50
         Row {
             anchors.verticalCenter: parent.verticalCenter; spacing: 12
-            Rectangle {
+            Item {
                 anchors.verticalCenter: parent.verticalCenter
-                width: brand.implicitWidth + 22; height: 26; radius: 4; color: bm2.containsMouse ? Theme.surface : "transparent"; border.width: 1.5; border.color: Theme.text
-                Text { id: brand; anchors.centerIn: parent; text: "PHASE"; color: Theme.text; font.pixelSize: 13; font.weight: Font.Bold; font.letterSpacing: 3 }
+                width: logo.implicitWidth + 16; height: 32
+                Rectangle { anchors.fill: parent; radius: 6; color: bm2.containsMouse ? Theme.surface : "transparent" }
+                Logo { id: logo; anchors.centerIn: parent; size: 18 }
                 MouseArea { id: bm2; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.welcomeRequested() }
             }
             Field { anchors.verticalCenter: parent.verticalCenter; label: "BPM"; value: root.g.bpm || 120; from: 80; to: 180; dflt: 128; onMoved: (v) => root.engine.act("setGlobal", [{ bpm: v }]) }
