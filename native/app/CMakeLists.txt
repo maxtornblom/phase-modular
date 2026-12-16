@@ -29,7 +29,8 @@ qt_add_qml_module(phase
     URI Phase
     VERSION 1.0
     QML_FILES Prefs.qml Theme.qml Help.qml Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
-        DragNumber.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml StyleManager.qml NoteItem.qml TopBar.qml Icon.qml BottomBar.qml PanelFrame.qml
+        DragNumber.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml StyleManager.qml NoteItem.qml TopBar.qml Icon.qml
+        Logo.qml BottomBar.qml PanelFrame.qml
         Choice.qml Knob.qml DrumGrid.qml StepStrip.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
     SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp Visualizer.h Visualizer.cpp MasterAnalyser.h MasterAnalyser.cpp)
 target_link_libraries(phase PRIVATE Qt6::Quick Qt6::Test phase_core juce::juce_audio_devices juce::juce_recommended_config_flags)
