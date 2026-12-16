@@ -102,5 +102,5 @@ JUCE is AGPLv3 or commercially licensed; PHASE is released under AGPL-3.0 (see `
 
 ## Contributors
 
-- [Maxtornblom](https://github.com/maxtornblom) — the boss
+- [maxtornblom](https://github.com/maxtornblom) — the boss
 - [Claude](https://github.com/claude) — hired hand
