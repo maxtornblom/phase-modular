@@ -29,6 +29,9 @@ public:
     /** `buf` is the summed input and is processed in place for frames [f0, f0 + n). `bpm` and `startTime` (engine
      *  time of beat 0) give the duck its beat grid. */
     void process(const ExtraParams& p, float* buf, int n, const TimeGrid& grid, int64_t f0, double bpm, double startTime) noexcept;
+    /** Tremolo in stereo mode: auto-pan. L gets the tremolo gain, R the one of the inverted LFO, so the level moves
+     *  from side to side (the sum stays at 1 - depth / 2: no mid parity with the mono tremolo, by design). */
+    void autoPan(const ExtraParams& p, float* l, float* r, int n, const TimeGrid& grid, int64_t f0) noexcept;
 
 private:
     struct Biquad

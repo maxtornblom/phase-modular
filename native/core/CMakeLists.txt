@@ -41,6 +41,7 @@ add_library(phase_core STATIC
   src/modules/Filter.cpp
   src/modules/Compressor.cpp
   src/modules/SpaceIR.cpp
+  src/modules/Width.cpp
   src/modules/Reverb.cpp
   src/modules/MasterBus.cpp
   src/modules/Distortion.cpp
@@ -103,7 +104,8 @@ if(PHASE_CORE_TESTS)
     tests/test_modular_clock.cpp
     tests/test_drumseq_voices.cpp
     tests/test_mixer_acid.cpp
-    tests/test_stereo.cpp)
+    tests/test_stereo.cpp
+    tests/test_stereo_fx.cpp)
   target_link_libraries(phase_core_tests PRIVATE phase_core phase_doctest)
   target_include_directories(phase_core_tests PRIVATE src tests)
   target_compile_definitions(phase_core_tests PRIVATE PHASE_TEST_OUTPUT_DIR="${PHASE_TEST_OUTPUT_DIR}")

@@ -16,8 +16,12 @@
 //  - ping-pong: dr_in = g * toneL_out[n - 128] (stale), dl_in = x + g * toneR_out[n] (fresh)
 //                                                                     -> echo k at k*d + floor(k/2)*128 frames
 // The Web Audio spec instead clamps a cycled DelayNode to >= 128 frames (Firefox); Chromium has no clamp.
-// Mono engine: the stereo wet is reproduced as (L + R) / 2, so normal-mode echoes (L == R) come through at
+// Mono (default): the stereo wet is reproduced as (L + R) / 2, so normal-mode echoes (L == R) come through at
 // full level and ping-pong echoes (each in one channel) at half level.
+// Stereo (`stereo` = 'stereo', renderStereo): toneL / toneR go to L / R unfolded, the dry keeps the input's L / R.
+// Normal mode: L feeds dl, R feeds dr. Ping-pong: a mono input feeds dl only (the TS wiring above, so echoes
+// alternate L, R, L ... and the mid is the mono output); a stereo input feeds L into dl and R into dr (true
+// ping-pong: each side bounces across). Same stale-quantum feedback as the mono path.
 #pragma once
 
 #include "Tick.h"
@@ -61,6 +65,8 @@ public:
     /** apply() + onGlobal() for a newly adopted graph (`now` = engine time at adoption). */
     void adopt(const DelayParams& p, double bpm, double now) noexcept;
     void render(const float* in, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** Stereo mode, in place on l / r; stereoIn: the input is a stereo signal (else l == r is the mono input). */
+    void renderStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0, bool stereoIn) noexcept;
 
     const dsp::AutomatedParam& delayTimeParam() const noexcept { return delayTime; } // tests
 

@@ -24,6 +24,7 @@
 #include "modules/Delay.h"
 #include "modules/Chorus.h"
 #include "modules/Flanger.h"
+#include "modules/Width.h"
 #include "modules/Sequencer.h"
 #include "NoteRouting.h"
 #include "phase/PatchSnapshot.h"
@@ -55,6 +56,7 @@ enum class NodeKind : uint8_t
     drumseq,   // drum sequencer: gate events only, no audio (modules/DrumSeq.h)
     drumvoice, // kick / snare / clap / hat / perc: one drum lane of a DrumsState, played from `trig`
     mixer,     // in1..in6 -> out (modules/Mixer.h)
+    width,     // stereo width: mid / side (modules/Width.h), always stereo out
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
 };
@@ -106,6 +108,8 @@ struct CompiledModule
     std::shared_ptr<ExtraFxState> extra;
     std::unique_ptr<ReverbParams> reverbParams;
     std::shared_ptr<ReverbState> reverb;
+    std::unique_ptr<WidthParams> widthParams;
+    std::shared_ptr<WidthState> width;
     ModInputs mod;                 // mod cables into this module's mod inputs (ModRouting.h)
     TrackState* track = nullptr;   // song-gated state (drums / bass), owned by the shared_ptr above
     std::vector<ClockTarget> clockTargets; // modules fed by this clock's outputs (cable order, duplicates kept)
@@ -123,7 +127,7 @@ struct CompiledModule
     float* buf = nullptr;          // mono output buffer (kChunk) in CompiledGraph::buffers; the L channel when stereoOut
     // Stereo (part 1). A cable carries mono or stereo implicitly: a module is stereoOut when it is a panned source
     // (pan != 0 now or earlier: PanState), a mixer with pan or a stereo input, or an output / bypass with a stereo
-    // input. Effects are not stereo-aware yet: they fold a stereo input to 0.5 * (L + R) (foldIn) and stay mono.
+    // input. Mono effects fold a stereo input to 0.5 * (L + R) (foldIn); see stereoMode below.
     // A mono module's R is its L (outR()).
     float* bufR = nullptr;         // R output buffer (kChunk), only when stereoOut
     bool stereoOut = false;
@@ -131,6 +135,11 @@ struct CompiledModule
     uint32_t mixStereoMask = 0;    // mixer: bit k = input port k has a stereo source
     std::shared_ptr<PanState> pan; // panned source (sticky while the module lives); null = never panned
     double panPos = 0;             // pan param (-1..1)
+    // Stereo (part 2): reverb / delay / chorus / flanger / tremolo / compressor with `stereo` = 'stereo' are
+    // stereoOut and render their stereo path (sumInputsStereo, then renderStereo & co.); width is always stereoOut.
+    // In mono mode (the default) they and the other effects stay mono and fold a stereo input (foldIn).
+    bool stereoMode = false;
+    bool stereoIn = false;         // effect: at least one audio input is stereo
 
     const float* outR() const noexcept { return stereoOut ? bufR : buf; }
 };

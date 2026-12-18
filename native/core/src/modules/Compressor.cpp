@@ -51,4 +51,31 @@ void CompressorState::process(float* buf, int count, const TimeGrid& grid, int64
     for (int i = 0; i < count; ++i) buf[i] *= mb[i];
     reductionDb.store(comp.reduction(), std::memory_order_relaxed);
 }
+
+void CompressorState::processStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0) noexcept
+{
+    if (sr != grid.sr)
+    {
+        sr = grid.sr;
+        comp.setSampleRate(sr);
+    }
+    auto T = [&](int i) { return grid.at(f0 + i); };
+    float mb[kChunk];
+    makeup.renderAt(mb, count, T, grid.invSr);
+    for (int done = 0; done < count;)
+    {
+        if (comp.framesToQuantumEnd() == dsp::DynamicsCompressor::kQuantum)
+        {
+            const double t = T(done);
+            quantum = { (float) threshold.foldValueAt(t), kKnee, (float) ratio.foldValueAt(t), (float) attack.foldValueAt(t),
+                        (float) release.foldValueAt(t) };
+        }
+        const int n = std::min(count - done, comp.framesToQuantumEnd());
+        comp.processStereo(l + done, r + done, l + done, r + done, n, quantum);
+        done += n;
+    }
+    for (int i = 0; i < count; ++i) l[i] *= mb[i];
+    for (int i = 0; i < count; ++i) r[i] *= mb[i];
+    reductionDb.store(comp.reduction(), std::memory_order_relaxed);
+}
 } // namespace phase

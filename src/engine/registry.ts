@@ -8,7 +8,7 @@ import { LeadModule } from './modules/lead';
 import { PadModule } from './modules/pad';
 
 /** Modular-workflow modules that only the native engine implements. */
-export const MODULAR_NATIVE_ONLY: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'acid'];
+export const MODULAR_NATIVE_ONLY: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'acid', 'width'];
 
 export function createEngineModule(type: ModuleType, id: string, env: EngineEnv): EngineModule {
   switch (type) {
@@ -64,6 +64,7 @@ export function createEngineModule(type: ModuleType, id: string, env: EngineEnv)
     case 'perc':
     case 'mixer':
     case 'acid':
+    case 'width':
       throw new Error(`${type} exists only in the native engine`);
   }
 }

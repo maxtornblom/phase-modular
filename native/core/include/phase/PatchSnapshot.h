@@ -18,6 +18,7 @@ enum class ModuleType : uint8_t
     fold, eq, duck, tremolo, ringmod, transient,
     noise, osc, drone,
     drumseq, kick, snare, clap, hat, perc, mixer, acid, // modular workflow (separate drum voices, mixer, 303)
+    width, // stereo width (mid / side)
     unknown
 };
 

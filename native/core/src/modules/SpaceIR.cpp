@@ -8,7 +8,7 @@
 
 namespace phase
 {
-std::shared_ptr<const dsp::ConvolverIR> makeSpaceIR(double sr, double seconds, double damp, uint32_t seed)
+std::shared_ptr<const dsp::ConvolverIR> makeSpaceIR(double sr, double seconds, double damp, uint32_t seed, int channel)
 {
     const int len = std::max(1, (int) std::floor(sr * seconds));
     std::vector<float> ch[2] = { std::vector<float>((size_t) len), std::vector<float>((size_t) len) };
@@ -32,6 +32,12 @@ std::shared_ptr<const dsp::ConvolverIR> makeSpaceIR(double sr, double seconds, d
     power = std::sqrt(power / (2.0 * len));
     if (!std::isfinite(power) || power < 0.000125) power = 0.000125;
     const double scale = 1 / power * std::pow(10.0, -58 * 0.05) * (44100.0 / sr);
+    if (channel == 0 || channel == 1) // one channel of the stereo response (stereo reverb: its L or R wet)
+    {
+        std::vector<float> one((size_t) len);
+        for (int i = 0; i < len; ++i) one[(size_t) i] = (float) ((double) ch[channel][(size_t) i] * scale);
+        return dsp::ConvolverIR::make(one);
+    }
     // stereo response, mono engine: (L*IR0 + R*IR1)/2 with L == R == mono mix -> mono * (IR0 + IR1)/2
     std::vector<float> mono((size_t) len);
     for (int i = 0; i < len; ++i) mono[(size_t) i] = (float) (0.5 * ((double) ch[0][(size_t) i] + ch[1][(size_t) i]) * scale);
