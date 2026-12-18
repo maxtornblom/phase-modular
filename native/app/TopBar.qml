@@ -114,7 +114,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: logo.implicitWidth + 16; height: 32
                 Rectangle { anchors.fill: parent; radius: 6; color: bm2.containsMouse ? Theme.surface : "transparent" }
-                Logo { id: logo; anchors.centerIn: parent; size: 18 }
+                Logo { id: logo; anchors.centerIn: parent; size: 22 }
                 MouseArea { id: bm2; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.welcomeRequested() }
             }
             Field { anchors.verticalCenter: parent.verticalCenter; label: "BPM"; value: root.g.bpm || 120; from: 80; to: 180; dflt: 128; onMoved: (v) => root.engine.act("setGlobal", [{ bpm: v }]) }

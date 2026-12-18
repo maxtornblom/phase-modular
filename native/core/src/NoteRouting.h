@@ -13,10 +13,23 @@ namespace phase
 struct CompiledGraph;
 struct ModuleHost;
 
-/** One `nout` -> `note` / `trig` cable: the target module index in CompiledGraph::modules. */
+/** Destination port of a note / gate cable. */
+enum NoteDst : uint8_t
+{
+    kNoteDstNote = 0, // `note` (bass / lead / pad) or `trig` (drums, drum voices)
+    kNoteDstCv = 1,   // acid `cv`
+    kNoteDstGate = 2, // acid `gate`
+};
+
+/**
+ * One note / gate cable: the target module index in CompiledGraph::modules, the source out port id (0 = `nout`;
+ * sequencer 1 = `cv`, 2 = `gate`; drumseq 0..5 = lanes `bd`..`pc`) and the destination port (NoteDst).
+ */
 struct NoteRoute
 {
     int target = -1;
+    uint8_t srcPort = 0;
+    uint8_t dstPort = kNoteDstNote;
 };
 
 class NoteRouter
@@ -26,7 +39,12 @@ public:
     static constexpr int kMaxDepth = 6;
 
     /** emitNote(from, 'nout', ev) for the module with this handle (no-op without routes). */
-    void emit(CompiledGraph& g, uint32_t fromHandle, const NoteEvent& ev, ModuleHost& host) noexcept;
+    void emit(CompiledGraph& g, uint32_t fromHandle, const NoteEvent& ev, ModuleHost& host) noexcept
+    {
+        emit(g, fromHandle, 0, ev, host);
+    }
+    /** As above for the source out port `srcPort` (NoteRoute::srcPort): only routes from that port fire. */
+    void emit(CompiledGraph& g, uint32_t fromHandle, uint8_t srcPort, const NoteEvent& ev, ModuleHost& host) noexcept;
     int depth() const noexcept { return noteDepth; }
 
 private:

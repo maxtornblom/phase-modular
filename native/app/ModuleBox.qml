@@ -12,7 +12,7 @@ Rectangle {
 
     property real glow: 0   // 1 right after the module does something, fades to 0
     property int value: -1  // last event value: the step, or the beat for the clock
-    readonly property bool hasSteps: ["drums", "bass", "lead", "sequencer"].indexOf(info.type) >= 0
+    readonly property bool hasSteps: ["drums", "drumseq", "bass", "lead", "sequencer"].indexOf(info.type) >= 0
 
     NumberAnimation { id: fade; target: root; property: "glow"; from: 1; to: 0; duration: 240; easing.type: Easing.OutQuad }
     Connections {
@@ -30,15 +30,15 @@ Rectangle {
     height: info.h
     radius: 6
     color: Theme.panel
-    readonly property bool selected: root.rack && root.rack.selectedId === info.id
+    readonly property bool selected: !!(root.rack && root.rack.isSelected(info.id))
     border.width: selected ? 2 : 1
     border.color: selected ? Qt.rgba(1, 0.35, 0.12, 0.75) : (info.locked ? Qt.darker(info.color, 1.8) : Theme.border)
 
-    readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55" })
+    readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55", gate: "#e0507a" })
 
-    Text { // maker's mark at the bottom, like the web modules
+    RackText { // maker's mark at the bottom, like the web modules
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 4 }
-        text: "PHASE"; color: Theme.faint; font.pixelSize: 8; font.weight: Font.Bold; font.letterSpacing: 2.2
+        text: "PHASE"; color: Theme.faint; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 2.2
     }
 
     Rectangle { // accent bar along the top edge
@@ -51,6 +51,13 @@ Rectangle {
         const id = info.id, e = root.engine, locked = info.locked === true
         const out = info.type === "output" || info.type === "masterin" || info.type === "masterout"
         const items = [{ heading: info.label }]
+        const n = root.rack ? root.rack.selectionCount : 0
+        if (n > 1 && root.selected) {
+            items.push({ label: "Duplicate " + n, hint: "Ctrl+D", run: () => root.rack.duplicateSelection() })
+            items.push({ label: "Delete " + n, hint: "Del", danger: true, run: () => root.rack.deleteSelection() })
+            items.push({ label: "Save sound (" + n + " modules)", run: () => { e.call("snippets.saveSound", [root.rack.selectedIds(), info.label + " sound"]); Prefs.snippetsRev++ } })
+            items.push({ sep: true })
+        }
         if (out) return items
         items.push({ label: "Randomize", disabled: locked || info.params.length === 0, run: () => e.act("randomizeModule", [id]) })
         items.push({ label: "Randomize knobs only", disabled: locked || info.params.length === 0, run: () => e.act("randomizeKnobs", [id]) })
@@ -62,34 +69,57 @@ Rectangle {
         items.push({ label: "Save part", run: () => { e.call("snippets.savePart", [id, info.label]); Prefs.snippetsRev++ } })
         items.push({ label: "Pull out all cables", run: () => e.act("unplugModule", [id]) })
         items.push({ sep: true })
-        items.push({ label: "Delete", hint: "Del", danger: true, run: () => { if (root.rack.selectedId === id) root.rack.selectedId = ""; e.act("removeModule", [id]) } })
+        items.push({ label: "Delete", hint: "Del", danger: true, run: () => { if (root.rack.isSelected(id)) root.rack.select(id, true); e.act("removeModule", [id]) } })
         return items
     }
 
     // a click anywhere on the module selects it; a right-click opens its menu
-    TapHandler { onTapped: root.rack.selectedId = root.info.id; onDoubleTapped: root.rack.zoomToModule(root.info.id) }
+    TapHandler {
+        id: bodyTap
+        onTapped: root.rack.select(root.info.id, !!(point.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.MetaModifier)))
+        onDoubleTapped: root.rack.zoomToModule(root.info.id)
+    }
     TapHandler {
         acceptedButtons: Qt.RightButton
-        onTapped: (p) => { root.rack.selectedId = root.info.id; const g = root.mapToItem(null, p.position.x, p.position.y); root.rack.menuRequested(root.menuItems(), g.x, g.y) }
+        onTapped: (p) => { if (!root.rack.isSelected(root.info.id)) root.rack.select(root.info.id, false); const g = root.mapToItem(null, p.position.x, p.position.y); root.rack.menuRequested(root.menuItems(), g.x, g.y) }
     }
 
     MouseArea { // drag the module by its header
         x: 0; y: 0; width: parent.width; height: 30
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         property real startX; property real startY; property point start
-        onPressed: (m) => { root.rack.selectedId = root.info.id; start = mapToItem(root.parent, m.x, m.y); startX = root.x; startY = root.y }
+        property var group: []        // [{id, x, y}] start positions when dragging a multi-selection
+        property bool collapseOnRelease: false
+        property bool moved: false
+        onPressed: (m) => {
+            const rack = root.rack
+            const add = !!(m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.MetaModifier))
+            moved = false
+            collapseOnRelease = false
+            if (add) rack.select(root.info.id, true)
+            else if (rack.isSelected(root.info.id) && rack.selectionCount > 1) collapseOnRelease = true   // a plain click collapses on release, a drag moves the group
+            else rack.select(root.info.id, false)
+            group = []
+            if (rack.isSelected(root.info.id) && rack.selectionCount > 1)
+                group = rack.selectedIds().map(id => { const q = rack.pos[id]; return { id: id, x: q ? q.x : 0, y: q ? q.y : 0 } })
+            start = mapToItem(root.parent, m.x, m.y); startX = root.x; startY = root.y
+        }
         onPositionChanged: (m) => {
             if (!pressed) return
             const p = mapToItem(root.parent, m.x, m.y)
-            root.engine.act("moveModule", [root.info.id, startX + p.x - start.x, startY + p.y - start.y])
+            const dx = p.x - start.x, dy = p.y - start.y
+            if (Math.abs(dx) + Math.abs(dy) > 0) moved = true
+            if (group.length > 1) root.engine.act("moveModules", [group.map(g => [g.id, g.x + dx, g.y + dy])])
+            else root.engine.act("moveModule", [root.info.id, startX + dx, startY + dy])
         }
+        onReleased: if (collapseOnRelease && !moved) root.rack.select(root.info.id, false)
     }
 
     readonly property bool fixed: info.type === "output" || info.type === "masterin" || info.type === "masterout"
     HoverHandler { id: boxHover }
     Rectangle { // lock, duplicate and delete: a small bar above the module's top right corner (shown on hover or when selected), clear of the title and the drag area
         id: actionBar
-        visible: !root.fixed && (boxHover.hovered || barHover.hovered || root.selected || info.locked === true)
+        visible: !root.fixed && (boxHover.hovered || barHover.hovered || (root.selected && root.rack.selectionCount <= 1) || info.locked === true)
         z: 30
         width: actions.width + 8; height: 26; radius: 6
         readonly property bool below: root.rack && root.rack.panY + root.y * root.rack.zoom < 34   // too close to the top edge of the rack: show the bar under the module instead
@@ -110,7 +140,7 @@ Rectangle {
                     MouseArea {
                         id: hb; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         ToolTip.visible: containsMouse; ToolTip.delay: 600; ToolTip.text: modelData.t
-                        onClicked: { if (modelData.a === "removeModule" && root.rack.selectedId === root.info.id) root.rack.selectedId = ""; root.engine.act(modelData.a, [root.info.id]) }
+                        onClicked: { if (modelData.a === "removeModule" && root.rack.isSelected(root.info.id)) root.rack.select(root.info.id, true); root.engine.act(modelData.a, [root.info.id]) }
                     }
                 }
             }
@@ -124,7 +154,7 @@ Rectangle {
     }
 
     Row { // the 16 steps; the playing one is lit
-        visible: root.hasSteps && root.info.type !== "drums" && root.pattern.kind !== "notes"
+        visible: root.hasSteps && root.info.type !== "drums" && root.info.type !== "drumseq" && root.pattern.kind !== "notes"
         x: 12; y: 40; spacing: 2
         Repeater {
             model: 16
@@ -149,7 +179,7 @@ Rectangle {
         }
     }
 
-    Text {
+    RackText {
         anchors { right: parent.right; rightMargin: 12; top: parent.top; topMargin: 8 }
         text: info.label.toLowerCase()
         color: Theme.text
@@ -176,7 +206,7 @@ Rectangle {
     }
 
     DrumGrid {
-        visible: root.info.type === "drums"
+        visible: root.info.type === "drums" || root.info.type === "drumseq"
         x: 12; y: 42; width: root.width - 24
         pattern: root.pattern
         color: root.info.color
@@ -208,7 +238,10 @@ Rectangle {
         color: root.info.color
     }
 
-    readonly property int cols: Math.max(1, Math.floor((info.w - 36) / 54))
+    // the clock lists ten outputs down its right edge: one column of knobs leaves room for their labels
+    readonly property int cols: info.type === "clock" ? 1 : Math.max(1, Math.floor((info.w - 36) / 54))
+    // modules with many or unusual jacks print each jack's name beside it (outside the panel); the others rely on the tooltip
+    readonly property bool labelJacks: ["clock", "sequencer", "drumseq", "kick", "snare", "clap", "hat", "perc", "mixer", "acid"].indexOf(info.type) >= 0
 
     Repeater { // knobs, selects and toggles in the same grid as the web app
         model: info.params
@@ -244,10 +277,10 @@ Rectangle {
                     readonly property int cur: { for (let i = 0; i < opts.length; ++i) if (opts[i].value === root.vals[cell.modelData.id]) return i; return 0 }
                     Rectangle {
                         x: 3; y: 8; width: 48; height: 22; radius: 4; color: selMouse.containsMouse ? Theme.hover : Theme.surface2; border.width: 1; border.color: selMouse.containsMouse ? Theme.border : Theme.pressed
-                        Text { x: 6; anchors.verticalCenter: parent.verticalCenter; width: 30; elide: Text.ElideRight; text: parent.parent.opts.length ? parent.parent.opts[parent.parent.cur].label : ""; color: Theme.text; font.pixelSize: 10 }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter; text: "▾"; color: Theme.dim; font.pixelSize: 10 }   // the drop-down arrow
+                        RackText { x: 6; anchors.verticalCenter: parent.verticalCenter; width: 30; elide: Text.ElideRight; text: parent.parent.opts.length ? parent.parent.opts[parent.parent.cur].label : ""; color: Theme.text; font.pixelSize: 10 }
+                        RackText { anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter; text: "▾"; color: Theme.dim; font.pixelSize: 10 }   // the drop-down arrow
                     }
-                    Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: Theme.faint; font.pixelSize: 9; font.letterSpacing: 0.5 }
+                    RackText { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: Theme.faint; font.pixelSize: 11; font.letterSpacing: 0.5 }
                     MouseArea { // click opens the list of options
                         id: selMouse
                         anchors.fill: parent
@@ -274,7 +307,7 @@ Rectangle {
                         HoverHandler { id: hTg; cursorShape: Qt.PointingHandCursor }
                         Rectangle { x: parent.parent.on ? 14 : 2; y: 2; width: 12; height: 12; radius: 6; color: Theme.text; Behavior on x { NumberAnimation { duration: 90 } } }
                     }
-                    Text { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: Theme.faint; font.pixelSize: 9; font.letterSpacing: 0.5 }
+                    RackText { y: 40; width: 54; horizontalAlignment: Text.AlignHCenter; text: cell.modelData.label; color: Theme.faint; font.pixelSize: 11; font.letterSpacing: 0.5 }
                     MouseArea { anchors.fill: parent; onClicked: { root.rack.selectedId = root.info.id; root.engine.setParam(root.info.id, cell.modelData.id, !parent.on) } }
                 }
             }
@@ -299,6 +332,21 @@ Rectangle {
                 border.color: root.signalColors[modelData.type]
                 visible: root.rack && root.rack.pending !== null && modelData.type === root.rack.pending.type && modelData.dir !== root.rack.pending.dir
             }
+            Rectangle { // ring on both ends of the cable under the mouse
+                objectName: "jack-hot"
+                anchors.centerIn: parent
+                width: 26; height: 26; radius: 13
+                color: "transparent"
+                border.width: 2.5
+                border.color: root.signalColors[modelData.type]
+                visible: !!(root.rack && root.rack.jackHot(root.info.id, modelData.id))
+                SequentialAnimation on opacity {
+                    running: parent.visible
+                    loops: Animation.Infinite
+                    NumberAnimation { from: 1; to: 0.35; duration: 450; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.35; to: 1; duration: 450; easing.type: Easing.InOutSine }
+                }
+            }
             MouseArea { // press, drag and release carry a cable
                 anchors.centerIn: parent
                 width: 26; height: 26
@@ -312,6 +360,15 @@ Rectangle {
                 onPositionChanged: (m) => { if (pressed) root.rack.moveCable(world(m)) }
                 onReleased: (m) => root.rack.dropCable(world(m))
                 onCanceled: root.rack.pending = null
+            }
+            RackText { // jack name, outside the panel edge so it never covers knobs or the drum grid
+                visible: root.labelJacks
+                text: modelData.label
+                font.pixelSize: 10
+                font.bold: true
+                color: Theme.dim
+                x: modelData.dir === "in" ? -width - 14 : 21
+                anchors.verticalCenter: parent.verticalCenter
             }
             Rectangle { // signal light: output jacks glow when their module is active
                 anchors.centerIn: parent

@@ -41,6 +41,10 @@ const noteIn: PortDef = { id: 'note', label: 'NOTE', type: 'note', dir: 'in' };
 const noteOut: PortDef = { id: 'nout', label: 'NOTE', type: 'note', dir: 'out' };
 const audioIn: PortDef = { id: 'in', label: 'IN', type: 'audio', dir: 'in' };
 const audioOut: PortDef = { id: 'out', label: 'OUT', type: 'audio', dir: 'out' };
+const rstIn: PortDef = { id: 'rst', label: 'RST', type: 'clock', dir: 'in', aux: true };
+const gateIn: PortDef = { id: 'trig', label: 'TRIG', type: 'gate', dir: 'in' };
+const clkAux = (id: string, label: string): PortDef => ({ id, label, type: 'clock', dir: 'out', aux: true });
+const gateOut = (id: string, label: string): PortDef => ({ id, label, type: 'gate', dir: 'out' });
 const cutMod: PortDef = { id: 'cut', label: 'CUT', type: 'mod', dir: 'in' };
 
 const waves = optsL(['saw', 'Saw'], ['square', 'Sqr'], ['triangle', 'Tri'], ['sine', 'Sine']);
@@ -124,12 +128,24 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     category: 'utility',
     color: '#7bd389',
     width: 150,
-    ports: [{ id: 'out', label: 'CLK', type: 'clock', dir: 'out' }],
+    ports: [
+      { id: 'out', label: 'CLK', type: 'clock', dir: 'out' },
+      clkAux('s16', '1/16'),
+      clkAux('s8', '1/8'),
+      clkAux('s4', '1/4'),
+      clkAux('bar', 'BAR'),
+      clkAux('bar2', '2 BAR'),
+      clkAux('bar4', '4 BAR'),
+      clkAux('t8', '1/8T'),
+      clkAux('t16', '1/16T'),
+      clkAux('rst', 'RST'),
+    ],
     params: [
       sel('rate', 'RATE', optsL(['0.25', '¼×'], ['0.5', '½×'], ['1', '1×'], ['2', '2×']), '1'),
       tog('run', 'RUN', true),
+      { ...sel('resetEvery', 'RESET', optsL(['0', 'Off'], ['1', '1 bar'], ['2', '2 bar'], ['4', '4 bar'], ['8', '8 bar'], ['16', '16 bar'], ['32', '32 bar']), '0'), omitDefault: true },
     ],
-    description: 'Distributes the master clock. Generators only play when clocked.',
+    description: 'Distributes the master clock. Generators only play when clocked. The extra outputs give divisions, bar clocks, triplets and a reset pulse.',
   },
   drums: {
     type: 'drums',
@@ -256,7 +272,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     color: '#ffd166',
     width: 300,
     patterned: true,
-    ports: [clkIn, noteOut],
+    ports: [clkIn, rstIn, noteOut, { id: 'cv', label: 'CV', type: 'note', dir: 'out', aux: true }, { id: 'gate', label: 'GATE', type: 'gate', dir: 'out', aux: true }],
     params: [
       sel('length', 'LEN', opts('4', '8', '12', '16', '24', '32'), '16'),
       sel('mode', 'MODE', optsL(['melodic', 'Melo'], ['rhythmic', 'Rhyth'], ['drums', 'Drum']), 'melodic'),
@@ -533,14 +549,130 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ],
     description: 'Flanger with LFO-modulated comb filter and feedback.',
   },
+  drumseq: {
+    type: 'drumseq',
+    label: 'Drum Sequencer',
+    short: 'DSQ',
+    category: 'source',
+    color: '#ff6b6b',
+    width: 330,
+    patterned: true,
+    ports: [clkIn, rstIn, gateOut('bd', 'BD'), gateOut('sd', 'SD'), gateOut('cp', 'CP'), gateOut('ch', 'CH'), gateOut('oh', 'OH'), gateOut('pc', 'PC')],
+    params: [
+      sel('style', 'STYLE', DRUM_STYLES, 'four'),
+      knob('density', 'DENS', 0, 1, 0.6),
+      knob('prob', 'PROB', 0, 1, 0.2),
+      knob('variation', 'VAR', 0, 1, 0.3),
+    ],
+    description: 'Pattern-only drum sequencer. Each lane outputs gates: patch BD, SD, CP, CH, OH, PC into drum voice modules.',
+  },
+  kick: {
+    type: 'kick',
+    label: 'Kick',
+    short: 'KCK',
+    category: 'source',
+    color: '#ff6b6b',
+    width: 200,
+    ports: [gateIn, audioOut],
+    params: [
+      knob('tune', 'TUNE', 35, 80, 50, { curve: 'exp', unit: 'Hz' }),
+      knob('decay', 'DECAY', 0.1, 1.2, 0.45, { unit: 's' }),
+      knob('drive', 'DRIVE', 0, 1, 0.2),
+      knob('level', 'LEVEL', 0, 1, 0.9),
+    ],
+    description: 'Synthesized kick voice. A gate on TRIG plays it.',
+  },
+  snare: {
+    type: 'snare',
+    label: 'Snare',
+    short: 'SNR',
+    category: 'source',
+    color: '#ff8a7a',
+    width: 150,
+    ports: [gateIn, audioOut],
+    params: [knob('tone', 'TONE', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.6)],
+    description: 'Synthesized snare voice. A gate on TRIG plays it.',
+  },
+  clap: {
+    type: 'clap',
+    label: 'Clap',
+    short: 'CLP',
+    category: 'source',
+    color: '#ff7f93',
+    width: 150,
+    ports: [gateIn, audioOut],
+    params: [knob('level', 'LEVEL', 0, 1, 0.55)],
+    description: 'Synthesized clap voice. A gate on TRIG plays it.',
+  },
+  hat: {
+    type: 'hat',
+    label: 'Hi-Hat',
+    short: 'HAT',
+    category: 'source',
+    color: '#ff9a8b',
+    width: 190,
+    ports: [gateIn, audioOut],
+    params: [
+      sel('mode', 'MODE', optsL(['closed', 'Closed'], ['open', 'Open']), 'closed'),
+      knob('decay', 'DECAY', 0, 1, 0.3),
+      knob('tone', 'TONE', 0, 1, 0.5),
+      knob('level', 'LEVEL', 0, 1, 0.5),
+    ],
+    description: 'Synthesized hi-hat voice, closed or open. A gate on TRIG plays it.',
+  },
+  perc: {
+    type: 'perc',
+    label: 'Perc',
+    short: 'PRC',
+    category: 'source',
+    color: '#ff9f7a',
+    width: 150,
+    ports: [gateIn, audioOut],
+    params: [knob('tune', 'TUNE', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.45)],
+    description: 'Synthesized percussion voice. A gate on TRIG plays it.',
+  },
+  mixer: {
+    type: 'mixer',
+    label: 'Mixer',
+    short: 'MIX',
+    category: 'utility',
+    color: '#9aa0a6',
+    width: 230,
+    ports: [1, 2, 3, 4, 5, 6].map((i): PortDef => ({ id: `in${i}`, label: `IN ${i}`, type: 'audio', dir: 'in' })).concat([audioOut]),
+    params: [
+      ...[1, 2, 3, 4, 5, 6].map((i) => knob(`level${i}`, `LVL ${i}`, 0, 1, 0.8)),
+      knob('master', 'MASTER', 0, 1, 0.8),
+    ],
+    description: 'Six-channel audio mixer with a master level.',
+  },
+  acid: {
+    type: 'acid',
+    label: 'Acid Synth',
+    short: 'ACD',
+    category: 'source',
+    color: '#ff9a3c',
+    width: 300,
+    ports: [{ id: 'gate', label: 'GATE', type: 'gate', dir: 'in' }, { id: 'cv', label: 'CV', type: 'note', dir: 'in' }, cutMod, audioOut],
+    params: [
+      sel('wave', 'WAVE', optsL(['saw', 'Saw'], ['square', 'Sqr']), 'saw'),
+      knob('cutoff', 'CUTOFF', 40, 8000, 600, { curve: 'exp', unit: 'Hz' }),
+      knob('res', 'RES', 0, 20, 8),
+      knob('envAmt', 'ENV', 0, 1, 0.6),
+      knob('decay', 'DECAY', 0.03, 1, 0.2, { unit: 's' }),
+      knob('drive', 'DRIVE', 0, 1, 0.3),
+      knob('glide', 'GLIDE', 0, 0.2, 0.04, { unit: 's' }),
+      level,
+    ],
+    description: 'Monophonic acid bass voice. GATE and CV come from a Sequencer; CUT takes an LFO.',
+  },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone'];
-export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid'];
+export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};
-  for (const p of SPECS[type].params) out[p.id] = p.def;
+  for (const p of SPECS[type].params) if (!p.omitDefault) out[p.id] = p.def;
   return out;
 }
 

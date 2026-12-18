@@ -39,7 +39,7 @@ Row {
                     color: tab.modelData.solo ? "#ff5a1f" : hSo.hovered ? Theme.pressed : Theme.hover
                     HoverHandler { id: hSo }
                     Text { anchors.centerIn: parent; text: "S"; color: tab.modelData.solo ? "white" : Theme.dim; font.pixelSize: 10; font.weight: Font.Bold }
-                    MouseArea { anchors.fill: parent; onClicked: (m) => root.engine.act("toggleTrackSolo", ["rack:" + tab.modelData.id, (m.modifiers & Qt.ControlModifier) !== 0]) }
+                    MouseArea { anchors.fill: parent; onClicked: (m) => root.engine.act("toggleTrackSolo", ["rack:" + tab.modelData.id, (m.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0]) }
                 }
             }
             MouseArea {

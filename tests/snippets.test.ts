@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as actions from '../src/state/actions';
 import { addNote, moveNote, removeNote, setNoteText } from '../src/state/notes';
-import { addRackFileText, addSnippet, listSnippets, rackFileText, removeSnippet, saveRack, savePart } from '../src/state/snippets';
+import { addRackFileText, addSnippet, listSnippets, rackFileText, removeSnippet, saveRack, savePart, saveSound } from '../src/state/snippets';
 import { parsePatch, serializePatch } from '../src/core/patch';
 import { setRackView } from '../src/state/rackView';
 import { store } from '../src/state/store';
@@ -65,6 +65,47 @@ describe('saved parts and racks', () => {
     expect(store.get().patch.cables.filter((c) => added.some((m) => m.id === c.from.module)).length).toBeGreaterThan(0);
     removeSnippet('Acid rack');
     expect(listSnippets()).toHaveLength(0);
+  });
+});
+
+describe('saved sounds', () => {
+  it('keeps only the chosen modules and the cables between them, and adds them with fresh ids', () => {
+    const p0 = store.get().patch;
+    const fixed = ['output', 'masterin', 'masterout', 'clock'];
+    const inner = p0.cables.find((c) => {
+      const a = p0.modules.find((m) => m.id === c.from.module)!;
+      const b = p0.modules.find((m) => m.id === c.to.module)!;
+      return fixed.indexOf(a.type) < 0 && fixed.indexOf(b.type) < 0 && a.id !== b.id;
+    })!;
+    expect(inner).toBeTruthy();
+    const ids = [inner.from.module, inner.to.module];
+    const third = p0.modules.find((m) => fixed.indexOf(m.type) < 0 && ids.indexOf(m.id) < 0 && p0.cables.some((c) => (c.from.module === m.id && ids.indexOf(c.to.module) >= 0) || (c.to.module === m.id && ids.indexOf(c.from.module) >= 0)));
+    if (third) ids.push(third.id);
+    // a module outside the selection that is cabled to it: those cables must be dropped
+    const expected = p0.cables.filter((c) => ids.indexOf(c.from.module) >= 0 && ids.indexOf(c.to.module) >= 0).length;
+    const outside = p0.cables.filter((c) => (ids.indexOf(c.from.module) >= 0) !== (ids.indexOf(c.to.module) >= 0)).length;
+    expect(outside).toBeGreaterThan(0);
+    saveSound(ids, 'My sound');
+    const s = listSnippets()[0];
+    expect(s.kind).toBe('sound');
+    expect(s.modules).toHaveLength(ids.length);
+    expect(s.cables).toHaveLength(expected);
+    expect(s.modules.every((m) => m.locked !== true)).toBe(true);
+    saveSound([p0.modules.find((m) => m.type === 'output')!.id], 'Nothing');
+    expect(listSnippets()).toHaveLength(1);
+
+    actions.addRack();
+    const rack = store.get().patch.racks![0].id;
+    setRackView(rack);
+    const before = store.get().patch;
+    addSnippet('My sound', 10, 10);
+    const after = store.get().patch;
+    const added = after.modules.slice(before.modules.length);
+    expect(added).toHaveLength(ids.length);
+    expect(added.every((m) => ids.indexOf(m.id) < 0 && m.rack === rack)).toBe(true);
+    const newCables = after.cables.slice(before.cables.length);
+    expect(newCables).toHaveLength(expected);
+    expect(newCables.every((c) => added.some((m) => m.id === c.from.module) && added.some((m) => m.id === c.to.module))).toBe(true);
   });
 });
 

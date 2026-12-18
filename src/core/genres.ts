@@ -31,6 +31,8 @@ export interface Genre {
   sweep: number;
   /** custom styles: the built-in style whose special rules this one keeps */
   family?: string;
+  /** free-form styles: the rack is built from random modules wired at random, not from the usual drums/bass/lead/pad topology. 'any' also randomizes knobs across their full ranges */
+  free?: 'any' | 'modular';
 }
 
 /** A style the user made: a built-in style with its own name and some ranges changed. */
@@ -202,6 +204,51 @@ export const BUILTIN_GENRES: Genre[] = [
     parts: { lead: 1, pad: 0.7, sequencer: 0, lfo: 0.6, drums: 1 }, fx: { chorus: 0.4, delay: 0.6, reverb: 0.25, compressor: 0.5 },
     density: [0.8, 0.9], bassWaves: ['saw', 'square'], bassCutoff: [700, 2000], bassRes: [1, 4], bassDrive: [0, 0.05],
     leadWaves: ['square', 'square', 'saw', 'triangle'], padMoves: ['sustain', 'swell'], kickDecay: [0.15, 0.3], sweep: 0,
+  },
+  {
+    id: 'dub', label: 'Dub', bpm: [68, 82], swing: [0.1, 0.3], groove: [0.2, 0.4],
+    scales: ['minor', 'dorian', 'minorPent'], drumStyles: ['sparse', 'broken', 'minimal'], bassStyles: ['sub', 'minimal'],
+    leadModes: ['stab', 'riff'], progressions: [[0], [0, 3], [0, 5, 3, 4]], barsPerChord: [2, 4],
+    parts: { drums: 1, lead: 0.5, pad: 0.6, sequencer: 0.15, lfo: 0.6 }, fx: { delay: 1, reverb: 0.9, lowpass: 0.4, compressor: 0.4, chorus: 0.2, duck: 0.2 },
+    density: [0.2, 0.4], bassWaves: ['sine', 'triangle'], bassCutoff: [120, 450], bassRes: [0, 2], bassDrive: [0, 0.1],
+    leadWaves: ['square', 'triangle'], padMoves: ['stab', 'sustain'], kickDecay: [0.4, 0.8], sweep: 0.1,
+  },
+  {
+    id: 'berlin', label: 'Berlin Techno', bpm: [128, 140], swing: [0, 0.08], groove: [0.05, 0.2],
+    scales: ['phrygian', 'minor', 'minorPent'], drumStyles: ['rolling', 'four', 'industrial', 'minimal'], bassStyles: ['rolling', 'offbeat', 'pulse'],
+    leadModes: ['stab', 'riff'], progressions: [[0], [0, 0, 6, 0], [0, 1]], barsPerChord: [4, 8],
+    parts: { lead: 0.45, pad: 0.5, sequencer: 0.55, lfo: 0.8 }, fx: { reverb: 0.8, delay: 0.6, distortion: 0.5, compressor: 0.7, highpass: 0.3, bitcrusher: 0.2, duck: 0.4 },
+    density: [0.4, 0.65], bassWaves: ['saw', 'square'], bassCutoff: [200, 700], bassRes: [2, 8], bassDrive: [0.2, 0.5],
+    leadWaves: ['saw', 'square'], padMoves: ['sustain', 'pulse'], kickDecay: [0.35, 0.6], sweep: 0.35,
+  },
+  {
+    id: 'chaos', label: 'Chaos', bpm: [90, 180], swing: [0, 0.4], groove: [0.3, 0.7],
+    scales: ['phrygian', 'locrian', 'blues', 'minorPent', 'harmonicMinor'], drumStyles: ['broken', 'jungle', 'electronic', 'bigbeat', 'ukg', 'sparse'], bassStyles: ['stepbass', 'robot', 'reese', 'arpbass', 'acid'],
+    leadModes: ['cell', 'arp', 'riff', 'melody', 'stab'], progressions: [[0, 1, 6, 3], [0, 6, 1, 5], [0, 3, 6, 2, 4], [0, 0, 1, 6, 5]], barsPerChord: [1, 2],
+    parts: { drums: 0.9, lead: 0.9, pad: 0.5, sequencer: 0.8, lfo: 1 }, fx: { bitcrusher: 0.6, distortion: 0.5, delay: 0.7, reverb: 0.5, flanger: 0.5, compressor: 0.3 },
+    density: [0.5, 0.9], bassWaves: ['saw', 'square', 'triangle', 'sine'], bassCutoff: [150, 3000], bassRes: [2, 10], bassDrive: [0.1, 0.7],
+    leadWaves: ['saw', 'square', 'triangle', 'sine'], padMoves: ['sustain', 'swell', 'pulse', 'stab'], kickDecay: [0.2, 0.7], sweep: 0.5,
+  },
+  {
+    id: 'any', label: 'Any (no rules)', free: 'any', bpm: [60, 200], swing: [0, 0.5], groove: [0, 0.6],
+    scales: ['minor', 'dorian', 'phrygian', 'minorPent', 'harmonicMinor', 'major', 'majorPent', 'mixolydian', 'lydian', 'locrian', 'blues'],
+    drumStyles: ['four', 'rolling', 'broken', 'house', 'industrial', 'minimal', 'trance', 'sparse', 'electro', 'motorik', 'synthpop', 'italo', 'jungle', 'ukg', 'ebm', 'bigbeat', 'electronic'],
+    bassStyles: ['offbeat', 'rolling', 'acid', 'sub', 'house', 'pulse', 'minimal', 'octave', 'eighths', 'arpbass', 'reese', 'stepbass', 'robot'],
+    leadModes: ['arp', 'melody', 'riff', 'stab', 'cell'], progressions: [[0], [0, 3], [0, 5, 3, 4], [0, 6, 5, 6], [1, 4, 0, 0], [0, 1, 6, 3], [5, 3, 0, 4]], barsPerChord: [1, 2, 4, 8],
+    parts: { drums: 0.9, lead: 0.8, pad: 0.7, sequencer: 0.6, lfo: 0.7 },
+    fx: { reverb: 0.7, delay: 0.7, distortion: 0.5, lowpass: 0.5, highpass: 0.4, compressor: 0.5, bitcrusher: 0.4, chorus: 0.5, flanger: 0.4, duck: 0.4 },
+    density: [0.15, 0.95], bassWaves: ['saw', 'square', 'triangle', 'sine'], bassCutoff: [100, 4000], bassRes: [0, 14], bassDrive: [0, 0.8],
+    leadWaves: ['saw', 'square', 'triangle', 'sine'], padMoves: ['sustain', 'swell', 'pulse', 'stab'], kickDecay: [0.15, 1.0], sweep: 0.5,
+  },
+  {
+    id: 'modular', label: 'Modular', free: 'modular', bpm: [100, 140], swing: [0, 0.2], groove: [0, 0.3],
+    scales: ['minor', 'dorian', 'phrygian', 'minorPent', 'harmonicMinor', 'mixolydian'],
+    drumStyles: ['minimal', 'rolling', 'broken', 'sparse', 'electro', 'motorik', 'industrial'], bassStyles: ['sub', 'minimal', 'pulse', 'rolling', 'arpbass', 'robot', 'acid'],
+    leadModes: ['arp', 'riff', 'stab', 'cell', 'melody'], progressions: [[0], [0, 3], [0, 5, 3, 4], [0, 6, 5, 6]], barsPerChord: [2, 4],
+    parts: { drums: 0.8, lead: 0.7, pad: 0.6, sequencer: 0.7, lfo: 0.8 },
+    fx: { reverb: 0.7, delay: 0.7, distortion: 0.3, lowpass: 0.5, highpass: 0.3, compressor: 0.4, bitcrusher: 0.2, chorus: 0.4, flanger: 0.3 },
+    density: [0.3, 0.7], bassWaves: ['saw', 'square', 'triangle', 'sine'], bassCutoff: [150, 1800], bassRes: [0, 10], bassDrive: [0, 0.5],
+    leadWaves: ['saw', 'square', 'triangle', 'sine'], padMoves: ['sustain', 'swell', 'pulse', 'stab'], kickDecay: [0.2, 0.8], sweep: 0.3,
   },
 ];
 

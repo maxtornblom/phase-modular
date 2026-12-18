@@ -17,7 +17,7 @@ Item {
 
     Repeater {
         model: 6
-        Text { required property int index; x: 0; y: index * 14; height: 12; text: root.labels[index]; color: Theme.faint; font.pixelSize: 8; verticalAlignment: Text.AlignVCenter }
+        RackText { required property int index; x: 0; y: index * 14; height: 12; text: root.labels[index]; color: Theme.faint; font.pixelSize: 10; verticalAlignment: Text.AlignVCenter }
     }
 
     Rectangle { // playhead column

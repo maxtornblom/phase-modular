@@ -7,6 +7,9 @@ import { BitcrusherModule, ChorusModule, CompressorModule, DelayModule, Distorti
 import { LeadModule } from './modules/lead';
 import { PadModule } from './modules/pad';
 
+/** Modular-workflow modules that only the native engine implements. */
+export const MODULAR_NATIVE_ONLY: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'acid'];
+
 export function createEngineModule(type: ModuleType, id: string, env: EngineEnv): EngineModule {
   switch (type) {
     case 'output':
@@ -53,6 +56,14 @@ export function createEngineModule(type: ModuleType, id: string, env: EngineEnv)
     case 'noise':
     case 'osc':
     case 'drone':
+    case 'drumseq':
+    case 'kick':
+    case 'snare':
+    case 'clap':
+    case 'hat':
+    case 'perc':
+    case 'mixer':
+    case 'acid':
       throw new Error(`${type} exists only in the native engine`);
   }
 }

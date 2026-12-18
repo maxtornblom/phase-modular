@@ -1,5 +1,5 @@
 // Patch construction, ids, validation and (de)serialization.
-import { SPECS, defaultParams } from './moduleSpecs';
+import { PORT_GAP, PORT_TOP, SPECS, defaultParams } from './moduleSpecs';
 import { defaultSong, normalizeSong } from './song';
 import type { Cable, ModuleState, ModuleType, Patch, Rack, RackNote, Variant } from './types';
 
@@ -39,9 +39,23 @@ export function cableKey(c: Cable): string {
 export function estimateHeight(type: ModuleType): number {
   const spec = SPECS[type];
   const cols = Math.max(1, Math.floor((spec.width - 36) / 54));
-  const rows = Math.ceil(spec.params.length / cols);
-  const extra = type === 'drums' ? 92 : spec.patterned ? 44 : type === 'pad' ? 28 : 0;
-  return 40 + extra + rows * 66 + 12;
+  const rows = Math.ceil(spec.params.filter((p) => !p.omitDefault).length / cols); // (omitDefault params are legacy-invisible: keeps generated layouts as before)
+  const extra = type === 'drums' || type === 'drumseq' ? 92 : spec.patterned ? 44 : type === 'pad' ? 28 : 0;
+  const h = 40 + extra + rows * 66 + 12;
+  // many jacks (drumseq, mixer) need a taller panel. The clock keeps its legacy height here so the generators
+  // lay racks out exactly as before; panelHeight() is the real size.
+  return type === 'clock' ? h : Math.max(h, portHeight(type));
+}
+
+function portHeight(type: ModuleType): number {
+  const ports = SPECS[type].ports;
+  const nIn = ports.filter((p) => p.dir === 'in').length;
+  return PORT_TOP + Math.max(nIn, ports.length - nIn) * PORT_GAP + 8;
+}
+
+/** The height the panel is actually drawn at: estimateHeight, grown to fit every jack. */
+export function panelHeight(type: ModuleType): number {
+  return Math.max(estimateHeight(type), portHeight(type));
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;

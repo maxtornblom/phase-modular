@@ -10,6 +10,8 @@ Rectangle {
     property var userPresets: []
     property string presetName: ""
     property var snippets: []
+    property string savedTab: "racks"   // "racks" | "sounds": the Racks tab lists saved racks, the Sounds tab saved sounds and single parts
+    readonly property var shownSnippets: snippets.filter(s => savedTab === "racks" ? s.kind === "rack" : s.kind !== "rack")
     function refreshSnippets() { snippets = engine && engine.hasLogic ? engine.eval("phase.snippets.list()") : [] }
     Connections { target: Prefs; function onSnippetsRevChanged() { root.refreshSnippets() } }
     function refreshPresets() { userPresets = engine && engine.hasLogic ? engine.eval("phase.presets.list()") : [] }
@@ -115,13 +117,29 @@ Rectangle {
                     height: 34
                     Text { text: "SAVED"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4; width: col.width - 92 }
                     Rectangle {
+                        visible: root.savedTab === "racks"
                         y: 6; width: 92; height: 24; radius: 6; color: sr.containsMouse ? Theme.hover : Theme.surface2
                         Text { anchors.centerIn: parent; text: "Save this rack"; color: Theme.text; font.pixelSize: 10 }
                         MouseArea { id: sr; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.engine.call("snippets.saveRack", ["Rack " + (root.snippets.length + 1)]); Prefs.snippetsRev++ } }
                     }
                 }
-                Row {
+                Row {   // Racks | Sounds
                     spacing: 4; height: 28
+                    Repeater {
+                        model: [{ t: "Racks", v: "racks" }, { t: "Sounds", v: "sounds" }]
+                        Rectangle {
+                            required property var modelData
+                            objectName: "saved-tab-" + modelData.v
+                            width: (col.width - 4) / 2; height: 24; radius: 6
+                            color: root.savedTab === modelData.v ? Theme.selected : (tm.containsMouse ? Theme.hover : Theme.surface2)
+                            Text { anchors.centerIn: parent; text: modelData.t; color: root.savedTab === modelData.v ? Theme.text : Theme.text2; font.pixelSize: 10; font.weight: root.savedTab === modelData.v ? Font.DemiBold : Font.Normal }
+                            MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.savedTab = modelData.v }
+                        }
+                    }
+                }
+                Row {
+                    visible: root.savedTab === "racks"
+                    spacing: 4; height: root.savedTab === "racks" ? 28 : 0
                     Repeater {
                         model: [{ t: "Export rack…", f: 0 }, { t: "Import rack…", f: 1 }]
                         Rectangle {
@@ -133,14 +151,14 @@ Rectangle {
                     }
                 }
                 Text { visible: root.note !== ""; text: root.note; color: Theme.dim; font.pixelSize: 10; width: col.width; wrapMode: Text.WordWrap }
-                Text { visible: root.snippets.length === 0; text: "Right-click a module: Save part."; color: Theme.faint; font.pixelSize: 11; wrapMode: Text.WordWrap; width: col.width }
+                Text { visible: root.shownSnippets.length === 0; text: root.savedTab === "racks" ? "Nothing saved yet. Use Save this rack." : "Right-click a module, then Save sound."; color: Theme.faint; font.pixelSize: 11; wrapMode: Text.WordWrap; width: col.width }
                 Repeater {
-                    model: root.snippets
+                    model: root.shownSnippets
                     Rectangle {
                         required property var modelData
                         width: col.width; height: 28; radius: 6
                         color: sm.containsMouse ? Theme.selected : "transparent"
-                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: (modelData.kind === "rack" ? "▦ " : "◆ ") + modelData.name; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 40 }
+                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: (modelData.kind === "rack" ? "▦ " : modelData.kind === "sound" ? "♫ " : "◆ ") + modelData.name; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 40 }
                         MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.addSnippet(modelData.name) }
                         Text {
                             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter

@@ -19,6 +19,7 @@ import { PROTOCOL_VERSION } from '../engine-client/protocol';
 import { SPECS } from '../core/moduleSpecs';
 import type { ModuleType } from '../core/types';
 import { AudioEngine } from './Engine';
+import { MODULAR_NATIVE_ONLY } from './registry';
 import { parseWavHeader } from './wav';
 
 type Listener = (e: never) => void;
@@ -71,7 +72,7 @@ export class WebAudioEngineClient implements EngineClient {
         kind: 'webaudio',
         version: '1',
         sampleRate: eng.ctx.sampleRate,
-        supportedModules: Object.keys(SPECS) as ModuleType[],
+        supportedModules: (Object.keys(SPECS) as ModuleType[]).filter((t) => !MODULAR_NATIVE_ONLY.includes(t)),
         capabilities: { plugins: false, offlineExport: false, lookahead: true },
       };
       this.infoValue = info;

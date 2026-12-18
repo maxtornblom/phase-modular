@@ -135,11 +135,12 @@ Rectangle {
                 MouseArea { anchors.fill: parent; onClicked: root.engine.act("toggleTrackOff", [root.track.id]) }
             }
             Rectangle {
+                objectName: "mx-solo-" + root.track.id
                 width: 34; height: 34; radius: 8
                 color: root.track.solo ? (hS.hovered ? Qt.lighter(Theme.accent, 1.12) : Theme.accent) : (hS.hovered ? Theme.hover : Theme.surface2)
                 HoverHandler { id: hS; cursorShape: Qt.PointingHandCursor }
                 Text { anchors.centerIn: parent; text: "S"; color: root.track.solo ? "white" : Theme.text2; font.pixelSize: 13; font.weight: Font.Bold }
-                MouseArea { anchors.fill: parent; onClicked: (m) => root.engine.act("toggleTrackSolo", [root.track.id, (m.modifiers & Qt.ControlModifier) !== 0]) }
+                MouseArea { anchors.fill: parent; onClicked: (m) => root.engine.act("toggleTrackSolo", [root.track.id, (m.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0]) }
             }
         }
     }

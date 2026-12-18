@@ -342,7 +342,7 @@ Rectangle {
         }
     }
 
-    // ---- keyboard: V / B / C tools, S split at the mouse, Delete, Esc, Ctrl+A / C / V / D, arrows ----
+    // ---- keyboard: V / B / C tools, S split at the playhead while playing (at the mouse when stopped), Delete, Esc, Ctrl+A / C / V / D, arrows ----
     Keys.onPressed: (e) => {
         const mod = (e.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
         const k = e.text.toLowerCase()
@@ -351,7 +351,7 @@ Rectangle {
         if (!mod && k === "v") tool = "select"
         else if (!mod && k === "b") tool = "draw"
         else if (!mod && k === "c") tool = "cut"
-        else if (!mod && k === "s") { const at = hoverBar; apply((t, clips) => (!has || clips.some(c => sel[keyOf(t, c)])) ? splitAt(clips, at) : clips) }
+        else if (!mod && k === "s") { const at = bar >= 0 ? bar : hoverBar;  /* playhead while playing, mouse position when stopped */ apply((t, clips) => (!has || clips.some(c => sel[keyOf(t, c)])) ? splitAt(clips, at) : clips) }
         else if (has && (e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace)) { apply((t, clips) => clips.filter(c => !sel[keyOf(t, c)])); sel = ({}) }
         else if (e.key === Qt.Key_Escape && has) sel = ({})
         else if (mod && e.key === Qt.Key_A) { const s = {}; for (const t of tracks) for (const c of (stored[t.id] || [])) s[keyOf(t.id, c)] = true; sel = s }

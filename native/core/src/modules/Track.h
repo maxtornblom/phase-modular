@@ -19,6 +19,11 @@ struct ModuleHost
     virtual double now() const noexcept = 0;
     /** emitNote(id, 'nout', ev): deliver to the modules cabled to this module's note out (NoteRouting). */
     virtual void emitNote(uint32_t, const NoteEvent&) noexcept {}
+    /** emitNote for a specific note / gate out port (NoteRoute::srcPort); port 0 is `nout` (emitNote). */
+    virtual void emitNotePort(uint32_t handle, uint8_t srcPort, const NoteEvent& ev) noexcept
+    {
+        if (srcPort == 0) emitNote(handle, ev);
+    }
 
 protected:
     ~ModuleHost() = default;

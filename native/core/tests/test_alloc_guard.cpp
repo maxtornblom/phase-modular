@@ -1,5 +1,6 @@
 // Replaces the global allocator (every operator new/delete form, malloc-backed so ASan stays consistent)
 // and counts allocations while armed around Engine::process(). Must stay at zero.
+#include "ModularUtil.h"
 #include "TestUtil.h"
 
 #include <doctest/doctest.h>
@@ -345,5 +346,70 @@ TEST_CASE("process() performs zero heap allocations/frees with lowpass / highpas
     }
     CHECK(total == 0);
     CHECK(totalFrees == 0);
+    CHECK(energy > 1.0);
+}
+
+TEST_CASE("process() performs zero heap allocations/frees with the modular rack (clock outs, rst, drumseq, voices, mixer, acid)")
+{
+    PatchSnapshot s = drumRackPatch(fourOnFloor());
+    s.modules[0] = modClock("clk", 2);
+    setParam(s.modules[1], "density", 0.8);
+    setParam(s.modules[1], "prob", 0.4);
+    setParam(s.modules[1], "variation", 1.0);
+    s.modules.push_back(sequencerModule(notePattern({ 0, 3, -2, 7, 0, 5, 2, 9 }), "seq", "melodic", 0.8, 0.3, 0.5));
+    s.modules.push_back(acidModule("acd"));
+    s.modules.push_back(mixerModule("mx2", { 1, 0.7 }, 0.9));
+    ModuleSnapshot lfo;
+    lfo.id = "lfo";
+    lfo.type = ModuleType::lfo;
+    lfo.params = { { "shape", std::string("sine") }, { "rate", std::string("1") }, { "depth", 0.8 } };
+    s.modules.push_back(lfo);
+    s.cables.pop_back(); // mix -> out goes through mx2 instead
+    for (const CableSnapshot& c : { cable("r1", "clk", "rst", "dsq", "rst"), cable("r2", "clk", "rst", "seq", "rst"),
+                                    cable("c2", "clk", "t8", "seq", "clk"), cable("n1", "seq", "cv", "acd", "cv"),
+                                    cable("n2", "seq", "gate", "acd", "gate"), cable("n3", "seq", "gate", "kck", "trig"),
+                                    cable("m1", "lfo", "out", "acd", "cut"), cable("b1", "mix", "out", "mx2", "in1"),
+                                    cable("b2", "acd", "out", "mx2", "in2"), cable("b3", "mx2", "out", "out", "in") })
+        s.cables.push_back(c);
+    Engine e;
+    e.prepare(48000, 480);
+    e.seed(9);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(480), r(480);
+    float* out[2] = { l.data(), r.data() };
+    std::vector<NoteOut> nb(256);
+    NoteBlock notes { nb.data(), (int) nb.size(), 0 };
+    long total = 0, totalFrees = 0, noteCount = 0;
+    double energy = 0;
+    static const char* const outs[] = { "s16", "s8", "t16", "out" };
+    for (int i = 0; i < 1500; ++i)
+    {
+        if (i % 61 == 0) // knob edits / repatching -> new graph (allocates here, on the "message thread")
+        {
+            setParam(s.modules[8], "level1", 0.2 + (i % 5) * 0.2);
+            setParam(s.modules[2], "tune", 40.0 + (i % 7) * 10);
+            setParam(s.modules[5], "mode", std::string((i / 61) % 2 ? "open" : "closed"));
+            setParam(s.modules[0], "resetEvery", std::to_string(1 << ((i / 61) % 4)));
+            setParam(s.modules[11], "cutoff", 200.0 + (i % 9) * 300);
+            s.cables[0].from.port = outs[(i / 61) % 4];
+            e.setSnapshot(s);
+        }
+        if (i == 700) e.stop();
+        if (i == 760) e.play();
+        if (i == 1100) e.play(true);
+        armed = true;
+        e.process(out, 2, (i % 7 == 0) ? 333 : 480, notes);
+        armed = false;
+        total += allocations.exchange(0);
+        totalFrees += frees.exchange(0);
+        noteCount += notes.count;
+        for (float v : l) energy += (double) v * v;
+        e.drainActivity([](const ActivityOut&) {});
+        e.collectGarbage();
+    }
+    CHECK(total == 0);
+    CHECK(totalFrees == 0);
+    CHECK(noteCount > 300);
     CHECK(energy > 1.0);
 }

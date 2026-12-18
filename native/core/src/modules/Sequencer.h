@@ -36,9 +36,19 @@ public:
         }
     }
     void onClock(const SequencerParams& p, const Harmony& h, const Tick& tick, double groove, ModuleHost& host) noexcept;
+    /** `rst` input: the next `clk` tick plays step 0. */
+    void onReset(const Tick&) noexcept { resetPending = true; }
+    /** Fresh play (not resume): forget an earlier reset, step 0 is tick 0 again. */
+    void onStart() noexcept
+    {
+        stepBase = 0;
+        resetPending = false;
+    }
     const NoteRuntime& runtime() const noexcept { return rt; }
 
 private:
+    int64_t stepBase = 0;     // clk tick index that plays step 0 (moved by `rst`)
+    bool resetPending = false;
     Rng rng;
     NoteRuntime rt;
     uint32_t runtimeRev = 0;

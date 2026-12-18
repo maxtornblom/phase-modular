@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=PHASE
-Comment=Modular techno machine: generate, patch, mix and arrange a track
+Comment=Random rack generator for modular music: generate, patch, mix and arrange a track
 Exec=phase
 Icon=phase
 Categories=AudioVideo;Audio;Midi;Music;

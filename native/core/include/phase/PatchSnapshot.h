@@ -17,6 +17,7 @@ enum class ModuleType : uint8_t
     reverb, delay, distortion, lowpass, highpass, compressor, bitcrusher, chorus, flanger,
     fold, eq, duck, tremolo, ringmod, transient,
     noise, osc, drone,
+    drumseq, kick, snare, clap, hat, perc, mixer, acid, // modular workflow (separate drum voices, mixer, 303)
     unknown
 };
 

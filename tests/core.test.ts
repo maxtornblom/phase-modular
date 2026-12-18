@@ -96,7 +96,7 @@ describe('setup builder', () => {
         for (const m of p.modules.filter((m) => ['drums', 'bass', 'lead', 'pad', 'sequencer'].includes(m.type))) {
           expect(p.cables.some((c) => c.to.module === m.id && c.to.port === 'clk')).toBe(true);
         }
-        expect(p.modules.some((m) => m.type === 'bass')).toBe(true);
+        if (!g.free) expect(p.modules.some((m) => m.type === 'bass')).toBe(true);
       }
     }
   });

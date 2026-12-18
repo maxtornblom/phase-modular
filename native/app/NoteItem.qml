@@ -15,7 +15,7 @@ Rectangle {
     Rectangle { // drag strip
         width: parent.width; height: 20; radius: 6; color: "#e6c22e"
         Rectangle { y: 10; width: parent.width; height: 10; color: parent.color }
-        Text { anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter; text: "×"; color: "#5a4b00"; font.pixelSize: 15
+        RackText { anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter; text: "×"; color: "#5a4b00"; font.pixelSize: 15
             MouseArea { anchors.fill: parent; anchors.margins: -4; onClicked: root.engine.act("notes.remove", [root.note.id]) } }
         MouseArea {
             anchors.fill: parent; anchors.rightMargin: 24
