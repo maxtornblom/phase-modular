@@ -25,6 +25,7 @@
 #include <cstring>
 #include <random>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace phase
 {
@@ -175,16 +176,57 @@ struct Control
     uint64_t seedValue = 0;
 };
 
-/** An effect's `in`: the sum of its audio inputs, written into its own buffer (processed in place). */
+/** An effect's `in`: the sum of its audio inputs, written into its own buffer (processed in place). Effects are
+ *  mono (stereo part 1): a stereo input is folded to 0.5 * (L + R). Without a stereo input this is the mono sum. */
 void sumInputs(const CompiledGraph& g, CompiledModule& m, int n) noexcept
 {
     std::memset(m.buf, 0, sizeof(float) * (size_t) n);
+    if (!m.foldIn)
+    {
+        for (int in : m.audioInputs)
+        {
+            const float* src = g.modules[(size_t) in].buf;
+            for (int i = 0; i < n; ++i) m.buf[i] += src[i];
+        }
+        return;
+    }
     for (int in : m.audioInputs)
     {
-        const float* src = g.modules[(size_t) in].buf;
-        for (int i = 0; i < n; ++i) m.buf[i] += src[i];
+        const CompiledModule& sm = g.modules[(size_t) in];
+        const float* l = sm.buf;
+        if (!sm.stereoOut)
+            for (int i = 0; i < n; ++i) m.buf[i] += l[i];
+        else
+        {
+            const float* r = sm.bufR;
+            for (int i = 0; i < n; ++i) m.buf[i] += 0.5f * (l[i] + r[i]);
+        }
     }
 }
+
+/** Stereo sum of a module's audio inputs into buf (L) / bufR (R): a mono input feeds both sides. */
+void sumInputsStereo(const CompiledGraph& g, CompiledModule& m, int n) noexcept
+{
+    std::memset(m.buf, 0, sizeof(float) * (size_t) n);
+    std::memset(m.bufR, 0, sizeof(float) * (size_t) n);
+    for (int in : m.audioInputs)
+    {
+        const CompiledModule& sm = g.modules[(size_t) in];
+        const float* l = sm.buf;
+        const float* r = sm.outR();
+        for (int i = 0; i < n; ++i) m.buf[i] += l[i];
+        for (int i = 0; i < n; ++i) m.bufR[i] += r[i];
+    }
+}
+
+/** Source kinds that take a `pan` knob (applied after the module renders its mono signal). */
+bool isPanSource(NodeKind k) noexcept
+{
+    return k == NodeKind::drums || k == NodeKind::drumvoice || k == NodeKind::bass || k == NodeKind::lead
+           || k == NodeKind::pad || k == NodeKind::tone;
+}
+
+constexpr const char* kMixerPan[kMixerInputs] = { "pan1", "pan2", "pan3", "pan4", "pan5", "pan6" };
 
 struct PendingNote
 {
@@ -253,10 +295,15 @@ struct Engine::Impl final : ModuleHost
         }
         double curveDrive = std::nan("");
         std::shared_ptr<const std::vector<float>> curve;
+        // Stereo: once panned (pan / pan1..6 != 0 in any graph), the module stays stereo while it lives, so
+        // turning the knob back to 0 glides home instead of stepping to the mono path.
+        bool panned = false;
+        std::shared_ptr<PanState> panState;
     };
     std::unordered_map<std::string, uint32_t> idToHandle;
     std::unordered_map<uint32_t, std::string> handleNames;
     std::unordered_map<std::string, Live> live;
+    std::unordered_set<std::string> panHint; // ids panned in the root or any scene of the set being compiled
     uint32_t nextHandle = 2;
     std::shared_ptr<const dsp::ConvolverIR> padIR; // pad `space` impulse at padIRsr (shared by all pads)
     double padIRsr = 0;
@@ -317,6 +364,7 @@ struct Engine::Impl final : ModuleHost
     std::atomic<int64_t> tStep { 0 }, tBar { 0 }, tSongBar { -1 };
     std::atomic<double> tStart { 0 }, tNextBar { 0 }, tNow { 0 };
     std::atomic<float> mRms { 0 }, mPeak { 0 };
+    std::atomic<float> mRmsL { 0 }, mRmsR { 0 }, mPeakL { 0 }, mPeakR { 0 };
 
     // ---------------- audio thread ----------------
     CompiledGraph* current = nullptr;     // the scene graph being played (the root or one of its scenes)
@@ -338,10 +386,10 @@ struct Engine::Impl final : ModuleHost
     NoteRouter router;
     PendingNote pendingNotes[kMaxPendingNotes];
     int pendingCount = 0;
-    double meterSumSq = 0;
-    float meterPeak = 0;
+    double meterSumSqL = 0, meterSumSqR = 0;
+    float meterPeakL = 0, meterPeakR = 0;
     int meterCount = 0;
-    float mix[kChunk] {};
+    float mixL[kChunk] {}, mixR[kChunk] {};
     MasterBusState masterBus;
     std::vector<float> preMono; // pre-monitor mono mix of the last process() call (sized by prepare())
 
@@ -883,9 +931,27 @@ struct Engine::Impl final : ModuleHost
                 static constexpr const char* kLevel[kMixerInputs] = { "level1", "level2", "level3", "level4", "level5", "level6" };
                 for (int k = 0; k < kMixerInputs; ++k) p->level[k] = num(ms, kLevel[k], 0.8);
                 p->master = num(ms, "master", 0.8);
+                for (int k = 0; k < kMixerInputs; ++k)
+                {
+                    p->pan[k] = panClamp(num(ms, kMixerPan[k], 0));
+                    if (p->pan[k] != 0) lv.panned = true;
+                }
+                if (panHint.count(ms.id)) lv.panned = true;
                 cm.mixerParams = std::move(p);
                 cm.mixer = lv.mixer;
             }
+            if (isPanSource(cm.kind))
+            {
+                cm.panPos = panClamp(num(ms, "pan", 0));
+                if (cm.panPos != 0 || panHint.count(ms.id)) lv.panned = true;
+                if (lv.panned)
+                {
+                    if (!lv.panState) lv.panState = std::make_shared<PanState>();
+                    cm.pan = lv.panState;
+                }
+            }
+            // the mixer has no PanState (its pan gains live in MixerState); `panned` marks it stereo below
+            if (cm.kind == NodeKind::mixer && lv.panned) cm.stereoOut = true;
             g->modules.push_back(std::move(cm));
         }
         // forget modules that left the patch (their state lives on in graphs that still reference it)
@@ -969,8 +1035,57 @@ struct Engine::Impl final : ModuleHost
             if (g->modules[i].lfo) g->lfos.push_back((int) i);
         }
 
-        g->buffers.assign(n * kChunk, 0.0f);
-        for (size_t i = 0; i < n; ++i) g->modules[i].buf = g->buffers.data() + i * kChunk;
+        // stereo propagation in audio order (sources before their consumers)
+        size_t nStereo = 0;
+        for (int idx : g->audioOrder)
+        {
+            CompiledModule& m = g->modules[(size_t) idx];
+            bool anyStereo = false;
+            uint32_t mask = 0;
+            if (m.kind == NodeKind::mixer)
+                for (const auto& [src, k] : m.mixInputs)
+                    if (g->modules[(size_t) src].stereoOut) mask |= 1u << k;
+            for (int in : m.audioInputs) anyStereo |= g->modules[(size_t) in].stereoOut;
+            switch (m.kind)
+            {
+                case NodeKind::drums:
+                case NodeKind::drumvoice:
+                case NodeKind::bass:
+                case NodeKind::lead:
+                case NodeKind::pad:
+                case NodeKind::tone: m.stereoOut = m.pan != nullptr; break;
+                case NodeKind::mixer:
+                    m.mixStereoMask = mask;
+                    m.stereoOut = m.stereoOut || mask != 0; // (stereoOut already set when panned)
+                    break;
+                case NodeKind::output:
+                case NodeKind::bypass: m.stereoOut = anyStereo; break;
+                case NodeKind::silent: m.stereoOut = false; break;
+                default: // effects: mono for now, a stereo input is folded
+                    m.stereoOut = false;
+                    m.foldIn = anyStereo;
+                    break;
+            }
+        }
+        for (const CompiledModule& m : g->modules) nStereo += m.stereoOut ? 1 : 0;
+        {
+            std::vector<char> rendered(n, 0);
+            for (int idx : g->audioOrder) rendered[(size_t) idx] = 1;
+            for (size_t i = 0; i < n; ++i)
+                if (g->modules[i].stereoOut && !rendered[i])
+                {
+                    g->modules[i].stereoOut = false; // on a cycle (or a clock / lfo): never rendered, a silent mono buffer
+                    --nStereo;
+                }
+        }
+
+        g->buffers.assign((n + nStereo) * kChunk, 0.0f);
+        size_t r = n;
+        for (size_t i = 0; i < n; ++i)
+        {
+            g->modules[i].buf = g->buffers.data() + i * kChunk;
+            if (g->modules[i].stereoOut) g->modules[i].bufR = g->buffers.data() + (r++) * kChunk;
+        }
 
         // song
         g->songEnabled = s.song.enabled;
@@ -994,6 +1109,16 @@ struct Engine::Impl final : ModuleHost
     /** Compile the patch (scene 0) and every scene it lists; the root owns the whole set. */
     CompiledGraph* compileSet(const PatchSnapshot& s)
     {
+        // A module panned in any scene is stereo in every graph of the set (switching scenes then glides the pan).
+        panHint.clear();
+        auto hint = [&](const ModuleSnapshot& m) {
+            if (num(m, "pan", 0) != 0) panHint.insert(m.id);
+            for (const char* k : kMixerPan)
+                if (num(m, k, 0) != 0) panHint.insert(m.id);
+        };
+        for (const ModuleSnapshot& m : s.modules) hint(m);
+        for (const auto& sc : s.scenes)
+            for (const ModuleSnapshot& m : sc.modules) hint(m);
         std::unique_ptr<CompiledGraph> root(compile(s));
         if (s.scenes.empty()) return root.release();
         constexpr size_t kMaxScenes = 512;
@@ -1319,7 +1444,8 @@ struct Engine::Impl final : ModuleHost
         }
         flushNotes(frame + n, callStart, notes);
 
-        std::memset(mix, 0, sizeof(float) * (size_t) n);
+        std::memset(mixL, 0, sizeof(float) * (size_t) n);
+        std::memset(mixR, 0, sizeof(float) * (size_t) n);
         if (current)
         {
             CompiledGraph& G = *current;
@@ -1333,14 +1459,32 @@ struct Engine::Impl final : ModuleHost
                     case NodeKind::drums: m.drums->render(*m.drumsParams, m.buf, n, grid, frame); break;
                     case NodeKind::drumvoice: m.voice->render(*m.voiceParams, m.buf, n, grid, frame); break;
                     case NodeKind::mixer:
-                        m.mixer->clear(n);
+                        if (!m.stereoOut)
+                        {
+                            m.mixer->clear(n);
+                            for (const auto& [src, k] : m.mixInputs)
+                            {
+                                const float* in = G.modules[(size_t) src].buf;
+                                float* bus = m.mixer->bus(k);
+                                for (int i = 0; i < n; ++i) bus[i] += in[i];
+                            }
+                            m.mixer->process(*m.mixerParams, m.buf, n, grid);
+                            break;
+                        }
+                        m.mixer->clearStereo(n);
                         for (const auto& [src, k] : m.mixInputs)
                         {
-                            const float* in = G.modules[(size_t) src].buf;
+                            const CompiledModule& sm = G.modules[(size_t) src];
                             float* bus = m.mixer->bus(k);
-                            for (int i = 0; i < n; ++i) bus[i] += in[i];
+                            for (int i = 0; i < n; ++i) bus[i] += sm.buf[i];
+                            if (m.mixStereoMask & (1u << k))
+                            {
+                                const float* r = sm.outR();
+                                float* busR = m.mixer->busR(k);
+                                for (int i = 0; i < n; ++i) busR[i] += r[i];
+                            }
                         }
-                        m.mixer->process(*m.mixerParams, m.buf, n, grid);
+                        m.mixer->processStereo(*m.mixerParams, m.buf, m.bufR, n, grid, m.mixStereoMask);
                         break;
                     case NodeKind::bass: m.bass->render(*m.bassParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n)); break;
                     case NodeKind::lead: m.lead->render(*m.leadParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n),
@@ -1388,43 +1532,68 @@ struct Engine::Impl final : ModuleHost
                         break;
                     case NodeKind::bypass:
                     case NodeKind::output:
-                        std::memset(m.buf, 0, sizeof(float) * (size_t) n);
-                        for (int in : m.audioInputs)
+                        if (m.stereoOut) sumInputsStereo(G, m, n);
+                        else
                         {
-                            const float* src = G.modules[(size_t) in].buf;
-                            for (int i = 0; i < n; ++i) m.buf[i] += src[i];
+                            std::memset(m.buf, 0, sizeof(float) * (size_t) n);
+                            for (int in : m.audioInputs)
+                            {
+                                const float* src = G.modules[(size_t) in].buf;
+                                for (int i = 0; i < n; ++i) m.buf[i] += src[i];
+                            }
                         }
                         if (m.kind == NodeKind::output)
-                            for (int i = 0; i < n; ++i) mix[i] += m.buf[i];
+                        {
+                            const float* r = m.outR();
+                            for (int i = 0; i < n; ++i) mixL[i] += m.buf[i];
+                            for (int i = 0; i < n; ++i) mixR[i] += r[i];
+                        }
                         break;
                     default: std::memset(m.buf, 0, sizeof(float) * (size_t) n); break;
                 }
+                // a panned source: split its mono render into L / R (the DSP classes stay mono)
+                if (m.pan && m.stereoOut) m.pan->apply(m.panPos, m.buf, m.bufR, n, grid);
             }
         }
 
-        if (!gMasterBypass.load(std::memory_order_relaxed)) masterBus.process(mix, n, grid, frame);
+        if (!gMasterBypass.load(std::memory_order_relaxed)) masterBus.processStereo(mixL, mixR, n, grid, frame);
         const double k = std::exp(-dt / kMasterTc);
         const double mTarget = current ? current->masterVolume * current->masterVolume : masterGain;
         for (int i = 0; i < n; ++i)
         {
             masterGain = mTarget + (masterGain - mTarget) * k;
             monitorGain = monitorTarget + (monitorGain - monitorTarget) * k;
-            const float pre = (float) (mix[i] * masterGain); // export / analyser tap point (pre-monitor)
-            if ((size_t) (offset + i) < preMono.size()) preMono[(size_t) (offset + i)] = pre;
-            meterSumSq += (double) pre * pre;
-            meterPeak = std::max(meterPeak, std::fabs(pre));
+            const float preL = (float) (mixL[i] * masterGain); // export / analyser tap point (pre-monitor)
+            const float preR = (float) (mixR[i] * masterGain);
+            if ((size_t) (offset + i) < preMono.size()) preMono[(size_t) (offset + i)] = 0.5f * (preL + preR); // == preL for a mono patch
+            meterSumSqL += (double) preL * preL;
+            meterSumSqR += (double) preR * preR;
+            meterPeakL = std::max(meterPeakL, std::fabs(preL));
+            meterPeakR = std::max(meterPeakR, std::fabs(preR));
             if (++meterCount >= kMeterWindow)
             {
-                mRms.store((float) std::sqrt(meterSumSq / meterCount), std::memory_order_relaxed);
-                mPeak.store(meterPeak, std::memory_order_relaxed);
-                meterSumSq = 0;
-                meterPeak = 0;
+                const float rl = (float) std::sqrt(meterSumSqL / meterCount), rr = (float) std::sqrt(meterSumSqR / meterCount);
+                mRmsL.store(rl, std::memory_order_relaxed);
+                mRmsR.store(rr, std::memory_order_relaxed);
+                mPeakL.store(meterPeakL, std::memory_order_relaxed);
+                mPeakR.store(meterPeakR, std::memory_order_relaxed);
+                mRms.store(std::max(rl, rr), std::memory_order_relaxed);
+                mPeak.store(std::max(meterPeakL, meterPeakR), std::memory_order_relaxed);
+                meterSumSqL = meterSumSqR = 0;
+                meterPeakL = meterPeakR = 0;
                 meterCount = 0;
             }
-            float y = (float) (pre * monitorGain);
-            if (!(std::fabs(y) <= 1.0f)) y = y > 0 ? 1.0f : (y < 0 ? -1.0f : 0.0f); // safety clip, NaN -> 0
-            for (int c = 0; c < numCh; ++c)
-                if (out[c]) out[c][offset + i] = (c < 2) ? y : 0.0f;
+            float yL = (float) (preL * monitorGain);
+            float yR = (float) (preR * monitorGain);
+            if (!(std::fabs(yL) <= 1.0f)) yL = yL > 0 ? 1.0f : (yL < 0 ? -1.0f : 0.0f); // safety clip, NaN -> 0
+            if (!(std::fabs(yR) <= 1.0f)) yR = yR > 0 ? 1.0f : (yR < 0 ? -1.0f : 0.0f);
+            if (numCh == 1)
+            {
+                if (out[0]) out[0][offset + i] = 0.5f * (yL + yR);
+            }
+            else
+                for (int c = 0; c < numCh; ++c)
+                    if (out[c]) out[c][offset + i] = c == 0 ? yL : c == 1 ? yR : 0.0f;
         }
         frame += n;
     }
@@ -1603,7 +1772,15 @@ TransportView Engine::transport() const
 
 MeterView Engine::meters() const
 {
-    return { impl->mRms.load(std::memory_order_relaxed), impl->mPeak.load(std::memory_order_relaxed) };
+    const Impl& I = *impl;
+    MeterView v;
+    v.masterRms = I.mRms.load(std::memory_order_relaxed);
+    v.masterPeak = I.mPeak.load(std::memory_order_relaxed);
+    v.rmsL = I.mRmsL.load(std::memory_order_relaxed);
+    v.rmsR = I.mRmsR.load(std::memory_order_relaxed);
+    v.peakL = I.mPeakL.load(std::memory_order_relaxed);
+    v.peakR = I.mPeakR.load(std::memory_order_relaxed);
+    return v;
 }
 int Engine::activeVoices() const { return impl->voiceCount.load(std::memory_order_relaxed); }
 uint64_t Engine::droppedActivity() const { return impl->dropped.load(std::memory_order_relaxed); }

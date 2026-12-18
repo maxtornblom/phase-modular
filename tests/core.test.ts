@@ -150,7 +150,7 @@ describe('serialization', () => {
     expect(p.modules.some((m) => m.type === 'output')).toBe(true);
     const bass = p.modules.find((m) => m.id === 'x')!;
     expect(bass.params.cutoff).toBe(300);
-    expect(Object.keys(bass.params).sort()).toEqual(SPECS.bass.params.map((d) => d.id).sort());
+    expect(Object.keys(bass.params).sort()).toEqual(SPECS.bass.params.filter((d) => !d.omitDefault).map((d) => d.id).sort()); // (omitDefault params such as pan are not written)
   });
 });
 

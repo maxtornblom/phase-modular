@@ -19,6 +19,7 @@
 #include "modules/MasterBus.h"
 #include "modules/Mixer.h"
 #include "modules/Pad.h"
+#include "modules/Pan.h"
 #include "modules/Reverb.h"
 #include "modules/Delay.h"
 #include "modules/Chorus.h"
@@ -119,7 +120,19 @@ struct CompiledModule
     std::vector<std::pair<int, int>> mixInputs;   // (source module, input port 0..5) per mixer cable (cable order, duplicates kept)
     bool gateCabled = false;                      // acid: a cable feeds `gate` (`cv` events then do not play, NoteRouting.cpp)
     std::vector<int> audioInputs;  // module indices whose `out` is cabled to this module's `in` (deduped)
-    float* buf = nullptr;          // mono output buffer (kChunk) in CompiledGraph::buffers
+    float* buf = nullptr;          // mono output buffer (kChunk) in CompiledGraph::buffers; the L channel when stereoOut
+    // Stereo (part 1). A cable carries mono or stereo implicitly: a module is stereoOut when it is a panned source
+    // (pan != 0 now or earlier: PanState), a mixer with pan or a stereo input, or an output / bypass with a stereo
+    // input. Effects are not stereo-aware yet: they fold a stereo input to 0.5 * (L + R) (foldIn) and stay mono.
+    // A mono module's R is its L (outR()).
+    float* bufR = nullptr;         // R output buffer (kChunk), only when stereoOut
+    bool stereoOut = false;
+    bool foldIn = false;           // effect with a stereo input: sumInputs folds it to mono
+    uint32_t mixStereoMask = 0;    // mixer: bit k = input port k has a stereo source
+    std::shared_ptr<PanState> pan; // panned source (sticky while the module lives); null = never panned
+    double panPos = 0;             // pan param (-1..1)
+
+    const float* outR() const noexcept { return stereoOut ? bufR : buf; }
 };
 
 struct CompiledSongPart

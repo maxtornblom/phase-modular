@@ -35,6 +35,8 @@ class EngineController : public QObject
     Q_PROPERTY(bool playing READ playing NOTIFY changed)
     Q_PROPERTY(int step READ step NOTIFY changed)
     Q_PROPERTY(double level READ level NOTIFY changed)
+    Q_PROPERTY(double levelL READ levelL NOTIFY changed) // per-channel decaying peaks (stereo); level = max of both
+    Q_PROPERTY(double levelR READ levelR NOTIFY changed)
     Q_PROPERTY(int events READ events NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString audio READ audioText NOTIFY changed)
@@ -160,6 +162,8 @@ public:
     bool playing() const { return playing_; }
     int step() const { return (int) engine_.transport().step; }
     double level() const { return level_; }
+    double levelL() const { return levelL_; }
+    double levelR() const { return levelR_; }
     int events() const { return events_; }
     QString status() const { return status_; }
     QVariantList layout() const { return layout_; }
@@ -227,7 +231,7 @@ private:
     std::vector<float> left_, right_;
     std::vector<phase::NoteOut> notes_;
     bool playing_ = false;
-    double level_ = 0;
+    double level_ = 0, levelL_ = 0, levelR_ = 0;
     int events_ = 0;
     QString status_ = "no patch";
     QString path_;

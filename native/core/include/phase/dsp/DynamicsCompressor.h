@@ -8,7 +8,9 @@
 //    largest dB gap seen so far, adaptive release from a 4th-order polynomial over the release zones.
 //  - Makeup gain (1 / saturate(1))^0.6 is always applied. reduction() = the metering gain in dB after the last
 //    completed quantum (instant peaks, 325 ms release; 0 before the first quantum).
-// Chromium runs 2 channels with the max-abs detector; the engine is mono (identical channels), so this is mono.
+// Chromium runs 2 channels with the max-abs detector: process() is the mono case (identical channels),
+// processStereo() the linked stereo one (detector on max(|L|, |R|), one gain for both). processStereo(x, x) gives
+// L == R == process(x) bit for bit (the same float expressions).
 // Float arithmetic as in Chromium. Real-time safe: no allocation after construction.
 #pragma once
 
@@ -50,6 +52,7 @@ public:
         compressorGain = 1;
         meteringGain = 1;
         preDelay.fill(0);
+        preDelayR.fill(0);
         readIndex = 0;
         writeIndex = kDefaultPreDelayFrames;
         lastPreDelayFrames = kDefaultPreDelayFrames;
@@ -69,6 +72,28 @@ public:
             if (pos == 0) beginQuantum(p);
             if (pos % kDivision == 0) beginDivision();
             out[i] = tick(in[i]);
+            if (++pos % kDivision == 0)
+            {
+                detectorAverage = flushDenormal(detectorAverage);
+                compressorGain = flushDenormal(compressorGain);
+            }
+            if (pos == kQuantum)
+            {
+                reductionDb = meteringGain;
+                pos = 0;
+            }
+        }
+    }
+
+    /** Linked stereo: as process(), one detector over max(|L|, |R|) and one gain applied to both channels. */
+    void processStereo(const float* inL, const float* inR, float* outL, float* outR, int count,
+                       const CompressorParams& p) noexcept
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            if (pos == 0) beginQuantum(p);
+            if (pos % kDivision == 0) beginDivision();
+            tickStereo(inL[i], inR[i], outL[i], outR[i]);
             if (++pos % kDivision == 0)
             {
                 detectorAverage = flushDenormal(detectorAverage);
@@ -150,6 +175,7 @@ private:
         {
             lastPreDelayFrames = frames;
             preDelay.fill(0);
+            preDelayR.fill(0);
             readIndex = 0;
             writeIndex = (int) frames;
         }
@@ -207,6 +233,37 @@ private:
         readIndex = (readIndex + 1) & kMask;
         writeIndex = (writeIndex + 1) & kMask;
         return y;
+    }
+
+    // tick() with a second delay line and the max-abs detector (Chromium's multi-channel path).
+    void tickStereo(float xL, float xR, float& yL, float& yR) noexcept
+    {
+        preDelay[(size_t) writeIndex] = xL;
+        preDelayR[(size_t) writeIndex] = xR;
+        const float absL = xL > 0 ? xL : -xL;
+        const float absR = xR > 0 ? xR : -xR;
+        const float absIn = absR > absL ? absR : absL;
+        const float shaped = saturate(absIn, k);
+        const float attenuation = absIn <= 0.0001f ? 1 : shaped / absIn;
+        const float attenuationDb = std::max(2.0f, -linearToDb(attenuation));
+        const float satReleaseRate = dbToLinear(attenuationDb / satReleaseFrames) - 1;
+        const float rate = attenuation > detectorAverage ? satReleaseRate : 1;
+        detectorAverage += (attenuation - detectorAverage) * rate;
+        detectorAverage = ensureFinite(std::min(1.0f, detectorAverage), 1);
+
+        if (envelopeRate < 1) compressorGain += (scaledDesiredGain - compressorGain) * envelopeRate; // attack
+        else compressorGain = std::min(1.0f, compressorGain * envelopeRate);                         // release
+
+        const float warped = (float) std::sin((double) (kPiOverTwo * compressorGain));
+        const float realGainDb = linearToDb(warped);
+        if (realGainDb < meteringGain) meteringGain = realGainDb;
+        else meteringGain += (realGainDb - meteringGain) * meteringReleaseK;
+
+        const float gain = linearPostGain * warped;
+        yL = preDelay[(size_t) readIndex] * gain;
+        yR = preDelayR[(size_t) readIndex] * gain;
+        readIndex = (readIndex + 1) & kMask;
+        writeIndex = (writeIndex + 1) & kMask;
     }
 
     // Exponential knee: 1st-derivative matched at the threshold, approaching linearThreshold + 1 / k.
@@ -275,7 +332,7 @@ private:
     float scaledDesiredGain = 0, envelopeRate = 0;
     // state
     float detectorAverage = 0, compressorGain = 1, meteringGain = 1, maxAttackDiffDb = -1, reductionDb = 0;
-    std::array<float, kMaxPreDelayFrames> preDelay {};
+    std::array<float, kMaxPreDelayFrames> preDelay {}, preDelayR {}; // L (mono) / R look-ahead lines
     int readIndex = 0, writeIndex = kDefaultPreDelayFrames;
     unsigned lastPreDelayFrames = kDefaultPreDelayFrames;
     int pos = 0; // frame within the current render quantum

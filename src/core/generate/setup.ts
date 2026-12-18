@@ -101,7 +101,7 @@ function wildKnobs(m: ModuleState, rng: Rng): ModuleState['params'] {
   const keep = new Set(['level', 'makeup', 'res', 'drive', 'feedback', 'threshold', 'ratio']);
   const params = { ...m.params };
   for (const d of SPECS[m.type].params) {
-    if (d.kind !== 'knob' || d.min === undefined || d.max === undefined || keep.has(d.id) || !rng.chance(0.35)) continue;
+    if (d.omitDefault || d.kind !== 'knob' || d.min === undefined || d.max === undefined || keep.has(d.id) || !rng.chance(0.35)) continue; // (omitDefault: pan etc. stay out, the rng stream as before)
     let v = d.curve === 'exp' && d.min > 0 ? d.min * Math.pow(d.max / d.min, rng.next()) : rng.range(d.min, d.max);
     v = d.int ? Math.round(v) : Math.round(v * 1000) / 1000;
     params[d.id] = Math.min(d.max, Math.max(d.min, v));

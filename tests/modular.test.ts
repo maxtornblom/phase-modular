@@ -38,8 +38,8 @@ describe('modular specs', () => {
     expect(ports('mixer', 'in')).toEqual(['in1', 'in2', 'in3', 'in4', 'in5', 'in6']);
     expect(ports('acid', 'in')).toEqual(['gate', 'cv', 'cut']);
     expect(SPECS.clock.params.map((p) => p.id)).toEqual(['rate', 'run', 'resetEvery']);
-    expect(SPECS.mixer.params.map((p) => p.id)).toEqual(['level1', 'level2', 'level3', 'level4', 'level5', 'level6', 'master']);
-    expect(SPECS.acid.params.map((p) => p.id)).toEqual(['wave', 'cutoff', 'res', 'envAmt', 'decay', 'drive', 'glide', 'level']);
+    expect(SPECS.mixer.params.map((p) => p.id)).toEqual(['level1', 'level2', 'level3', 'level4', 'level5', 'level6', 'master', 'pan1', 'pan2', 'pan3', 'pan4', 'pan5', 'pan6']);
+    expect(SPECS.acid.params.map((p) => p.id)).toEqual(['wave', 'cutoff', 'res', 'envAmt', 'decay', 'drive', 'glide', 'level', 'pan']);
     expect(NEW_TYPES.map((t) => SPECS[t].short)).toEqual(['DSQ', 'KCK', 'SNR', 'CLP', 'HAT', 'PRC', 'MIX', 'ACD']);
     expect(SPECS.clock.ports.filter((p) => p.aux).map((p) => p.id)).toEqual(['s16', 's8', 's4', 'bar', 'bar2', 'bar4', 't8', 't16', 'rst']);
   });
@@ -108,7 +108,7 @@ describe('modular modules in the store', () => {
       toggleLock(id);
       randomizeModule(id);
       expect(find(id).type).toBe(t);
-      for (const p of SPECS[t].params) if (p.kind === 'knob') expect(Number(find(id).params[p.id]), `${t}.${p.id}`).toBeGreaterThanOrEqual(p.min!);
+      for (const p of SPECS[t].params) if (p.kind === 'knob' && !p.omitDefault) expect(Number(find(id).params[p.id]), `${t}.${p.id}`).toBeGreaterThanOrEqual(p.min!);
       removeModule(id);
       expect(patch().modules.find((x) => x.id === id)).toBeUndefined();
     }

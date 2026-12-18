@@ -48,8 +48,9 @@ struct TransportView
 
 struct MeterView
 {
-    float masterRms = 0;
-    float masterPeak = 0;
+    float masterRms = 0;  // max(rmsL, rmsR): the mono meter for a mono patch
+    float masterPeak = 0; // max(peakL, peakR)
+    float rmsL = 0, rmsR = 0, peakL = 0, peakR = 0; // per channel, pre-monitor (same 2048-frame window)
 };
 
 class Engine
@@ -81,7 +82,8 @@ public:
     MeterView meters() const;
     /** Tests only (process-wide): skip the master chain so module tests see the raw mix (no latency / limiting). */
     static void setMasterBypassForTests(bool bypass);
-    /** Audio thread, valid after process(): the pre-monitor mono master mix of that call (>= prepare()'s maxBlock frames). */
+    /** Audio thread, valid after process(): the pre-monitor master mix of that call folded to mono, 0.5 * (L + R)
+     *  (>= prepare()'s maxBlock frames). */
     const float* preMonitor() const noexcept;
     float masterReduction() const; // any thread: glue + limiter gain reduction (dB, <= 0)
     uint64_t droppedActivity() const;

@@ -50,6 +50,8 @@ const cutMod: PortDef = { id: 'cut', label: 'CUT', type: 'mod', dir: 'in' };
 const waves = optsL(['saw', 'Saw'], ['square', 'Sqr'], ['triangle', 'Tri'], ['sine', 'Sine']);
 const level = knob('level', 'LEVEL', 0, 1, 0.8);
 const mix = (def: number) => knob('mix', 'MIX', 0, 1, def);
+/** Stereo position (-1 left .. 1 right). omitDefault: older patches / presets / generated racks stay byte-identical. */
+const pan: ParamDef = { ...knob('pan', 'PAN', -1, 1, 0), omitDefault: true };
 
 export const DRUM_STYLES = optsL(
   ['four', 'Four'],
@@ -175,6 +177,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('ohhLevel', 'OPEN', 0, 1, 0.45),
       knob('percLevel', 'PERC', 0, 1, 0.45),
       knob('percTune', 'P.TUNE', 0, 1, 0.5),
+      pan,
     ],
     description: 'Synthesized kick, snare, clap, hats and percussion with generative patterns.',
   },
@@ -202,6 +205,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('drive', 'DRIVE', 0, 1, 0.3),
       knob('glide', 'GLIDE', 0, 0.2, 0.04, { unit: 's' }),
       level,
+      pan,
     ],
     description: 'Scale-aware bassline generator with filter, drive and slides.',
   },
@@ -237,6 +241,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('fmAmt', 'FM', 0, 1, 0),
       knob('fmRatio', 'FM.RT', 0.5, 8, 2),
       knob('level', 'LEVEL', 0, 1, 0.55),
+      pan,
     ],
     description: 'Melodies, riffs, stabs and arpeggios with dual oscillators and ADSR.',
   },
@@ -261,6 +266,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('chorus', 'CHORUS', 0, 1, 0.5),
       knob('space', 'SPACE', 0, 1, 0.5),
       knob('level', 'LEVEL', 0, 1, 0.45),
+      pan,
     ],
     description: 'Atmospheric chords that follow the global progression.',
   },
@@ -496,7 +502,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     color: '#9aa7b4',
     width: 150,
     ports: [cutMod, audioOut],
-    params: [sel('colour', 'COLOUR', optsL(['white', 'White'], ['pink', 'Pink'], ['brown', 'Brown']), 'white'), knob('tone', 'TONE', 200, 16000, 12000, { curve: 'exp', unit: 'Hz' }), knob('level', 'LEVEL', 0, 1, 0.5)],
+    params: [sel('colour', 'COLOUR', optsL(['white', 'White'], ['pink', 'Pink'], ['brown', 'Brown']), 'white'), knob('tone', 'TONE', 200, 16000, 12000, { curve: 'exp', unit: 'Hz' }), knob('level', 'LEVEL', 0, 1, 0.5), pan],
     description: 'Free-running noise, white, pink or brown. Patch an LFO into CUT for sweeps and risers. Not clocked: it sounds as long as it is cabled.',
   },
   osc: {
@@ -512,6 +518,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('freq', 'FREQ', 20, 2000, 110, { curve: 'exp', unit: 'Hz' }),
       knob('fine', 'FINE', -100, 100, 0, { unit: 'ct' }),
       knob('level', 'LEVEL', 0, 1, 0.5),
+      pan,
     ],
     description: 'A plain oscillator at a fixed pitch. Patch an LFO into PITCH for vibrato or sirens. Not clocked.',
   },
@@ -530,6 +537,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('detune', 'DETUNE', 0, 30, 8, { unit: 'ct' }),
       knob('cutoff', 'CUTOFF', 100, 6000, 900, { curve: 'exp', unit: 'Hz' }),
       knob('level', 'LEVEL', 0, 1, 0.5),
+      pan,
     ],
     description: 'Holds one note of the patch key with three slightly detuned oscillators and a filter. Follows the KEY setting. Not clocked.',
   },
@@ -579,6 +587,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('decay', 'DECAY', 0.1, 1.2, 0.45, { unit: 's' }),
       knob('drive', 'DRIVE', 0, 1, 0.2),
       knob('level', 'LEVEL', 0, 1, 0.9),
+      pan,
     ],
     description: 'Synthesized kick voice. A gate on TRIG plays it.',
   },
@@ -590,7 +599,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     color: '#ff8a7a',
     width: 150,
     ports: [gateIn, audioOut],
-    params: [knob('tone', 'TONE', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.6)],
+    params: [knob('tone', 'TONE', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.6), pan],
     description: 'Synthesized snare voice. A gate on TRIG plays it.',
   },
   clap: {
@@ -601,7 +610,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     color: '#ff7f93',
     width: 150,
     ports: [gateIn, audioOut],
-    params: [knob('level', 'LEVEL', 0, 1, 0.55)],
+    params: [knob('level', 'LEVEL', 0, 1, 0.55), pan],
     description: 'Synthesized clap voice. A gate on TRIG plays it.',
   },
   hat: {
@@ -617,6 +626,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('decay', 'DECAY', 0, 1, 0.3),
       knob('tone', 'TONE', 0, 1, 0.5),
       knob('level', 'LEVEL', 0, 1, 0.5),
+      pan,
     ],
     description: 'Synthesized hi-hat voice, closed or open. A gate on TRIG plays it.',
   },
@@ -628,7 +638,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     color: '#ff9f7a',
     width: 150,
     ports: [gateIn, audioOut],
-    params: [knob('tune', 'TUNE', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.45)],
+    params: [knob('tune', 'TUNE', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.45), pan],
     description: 'Synthesized percussion voice. A gate on TRIG plays it.',
   },
   mixer: {
@@ -642,6 +652,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [
       ...[1, 2, 3, 4, 5, 6].map((i) => knob(`level${i}`, `LVL ${i}`, 0, 1, 0.8)),
       knob('master', 'MASTER', 0, 1, 0.8),
+      ...[1, 2, 3, 4, 5, 6].map((i): ParamDef => ({ ...knob(`pan${i}`, `PAN ${i}`, -1, 1, 0), omitDefault: true })),
     ],
     description: 'Six-channel audio mixer with a master level.',
   },
@@ -662,6 +673,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('drive', 'DRIVE', 0, 1, 0.3),
       knob('glide', 'GLIDE', 0, 0.2, 0.04, { unit: 's' }),
       level,
+      pan,
     ],
     description: 'Monophonic acid bass voice. GATE and CV come from a Sequencer; CUT takes an LFO.',
   },
