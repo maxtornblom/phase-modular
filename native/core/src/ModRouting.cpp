@@ -24,6 +24,7 @@ double modScale(ModuleType target, ModPort port) noexcept
             switch (target)
             {
                 case ModuleType::bass:
+                case ModuleType::acid:
                 case ModuleType::lead:
                 case ModuleType::pad:
                 case ModuleType::lowpass:

@@ -18,6 +18,8 @@ export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['patter
       return generateBass(rng, String(p.style));
     case 'lead':
       return generateLead(rng, String(p.mode));
+    case 'drumseq':
+      return generateDrums(rng, String(p.style));
     case 'sequencer':
       return generateSequence(rng, Number(p.length), Number(p.range), String(p.mode), p.rhythm === 'euclid' ? Number(p.pulses ?? 5) : 0);
     default:
@@ -33,6 +35,27 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     case 'clock':
       rng.weighted([['1', 8], ['2', 1], ['0.5', 1]]); // keeps the random sequence the same; the clock always starts at normal speed
       p.rate = '1';
+      break;
+    case 'drumseq':
+      Object.assign(p, { style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.1, 0.5) });
+      break;
+    case 'kick':
+      Object.assign(p, { tune: R(42, 60), decay: R(g.kickDecay[0], g.kickDecay[1]), drive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35), level: R(0.85, 0.95) });
+      break;
+    case 'snare':
+      Object.assign(p, { tone: R(0.2, 0.8), level: R(0.45, 0.65) });
+      break;
+    case 'clap':
+      Object.assign(p, { level: R(0.45, 0.65) });
+      break;
+    case 'hat':
+      Object.assign(p, { decay: R(0.1, 0.5), tone: R(0.3, 0.8), level: R(0.35, 0.55) });
+      break;
+    case 'perc':
+      Object.assign(p, { tune: R(0.1, 0.9), level: R(0.3, 0.5) });
+      break;
+    case 'acid':
+      Object.assign(p, { wave: rng.pick(['saw', 'square']), cutoff: R(g.bassCutoff[0], g.bassCutoff[1]), res: R(6, 14), envAmt: R(0.5, 0.9), decay: R(0.08, 0.35), drive: R(g.bassDrive[0], g.bassDrive[1]), glide: R(0.04, 0.09), level: R(0.7, 0.82) });
       break;
     case 'drums':
       Object.assign(p, {
@@ -151,6 +174,16 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     if (m.type === 'bass') Object.assign(p, { prob: 0, variation: R(0.05, 0.12) });
     if (m.type === 'lead') Object.assign(p, { prob: 0, variation: R(0.15, 0.3), modDepth: R(0, 0.06) });
     if (m.type === 'lfo') Object.assign(p, { shape: rng.pick(['sine', 'triangle']), rate: rng.pick(['16', '32']), depth: R(0.2, 0.5) });
+  }
+  if ((g.family ?? g.id) === 'dub') {
+    // long, regenerating echoes and a wet space; the bass stays tight under them
+    if (m.type === 'delay') Object.assign(p, { time: rng.pick(['0.75', '1', '1.5', '2']), feedback: R(0.5, 0.76), mix: R(0.4, 0.7), pingpong: rng.chance(0.4) });
+    if (m.type === 'reverb') Object.assign(p, { size: R(3, 7), mix: R(0.3, 0.55) });
+  }
+  if ((g.family ?? g.id) === 'chaos') {
+    // random note dropping everywhere, wild fast modulation
+    if (m.type === 'drums' || m.type === 'bass' || m.type === 'lead') Object.assign(p, { prob: R(0.2, 0.5), variation: R(0.3, 0.7) });
+    if (m.type === 'lfo') Object.assign(p, { shape: rng.pick(['random', 'sawtooth', 'square', 'triangle']), rate: rng.pick(['0.25', '0.5', '1', '2']), depth: R(0.6, 1) });
   }
   return p;
 }

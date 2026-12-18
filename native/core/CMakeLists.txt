@@ -27,6 +27,7 @@ add_library(phase_core STATIC
   src/Semantics.cpp
   src/WavWriter.cpp
   src/modules/Drums.cpp
+  src/modules/DrumSeq.cpp
   src/modules/Bass.cpp
   src/modules/Lead.cpp
   src/modules/Pad.cpp
@@ -98,7 +99,10 @@ if(PHASE_CORE_TESTS)
     tests/test_dynamics.cpp
     tests/test_presets.cpp
     tests/test_masterbus.cpp
-    tests/test_extrafx.cpp)
+    tests/test_extrafx.cpp
+    tests/test_modular_clock.cpp
+    tests/test_drumseq_voices.cpp
+    tests/test_mixer_acid.cpp)
   target_link_libraries(phase_core_tests PRIVATE phase_core phase_doctest)
   target_include_directories(phase_core_tests PRIVATE src tests)
   target_compile_definitions(phase_core_tests PRIVATE PHASE_TEST_OUTPUT_DIR="${PHASE_TEST_OUTPUT_DIR}")

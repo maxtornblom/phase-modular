@@ -1,7 +1,7 @@
 // What a native UI needs from the store: the engine JSON plus the rack layout to draw (module position, size,
 // colour and jacks). Shared by the Qt app's logic bundle and scripts/export-engine-patch.ts.
 import { SPECS, portOffset } from '../core/moduleSpecs';
-import { estimateHeight } from '../core/patch';
+import { panelHeight } from '../core/patch';
 import type { Patch } from '../core/types';
 import { toEnginePatch } from '../engine-client/protocol';
 
@@ -14,13 +14,13 @@ export function rackLayout(p: Patch) {
     x: m.x,
     y: m.y,
     w: SPECS[m.type].width,
-    h: estimateHeight(m.type) + (m.type === 'lfo' || m.type === 'compressor' ? 16 : 0), // (the meter bar the web layout flows in)
+    h: panelHeight(m.type) + (m.type === 'lfo' || m.type === 'compressor' ? 16 : 0), // (the meter bar the web layout flows in)
     rack: m.rack ?? 'main',
     locked: m.locked,
     patterned: !!SPECS[m.type].patterned,
     variantType: ['drums', 'bass', 'lead', 'pad'].indexOf(m.type) >= 0,
     // widget area above the knobs (drum grid, step strip, ...): same numbers as estimateHeight
-    widgetH: m.type === 'drums' ? 92 : SPECS[m.type].patterned ? 44 : m.type === 'pad' ? 28 : m.type === 'lfo' || m.type === 'compressor' ? 16 : 0,
+    widgetH: m.type === 'drums' || m.type === 'drumseq' ? 92 : SPECS[m.type].patterned ? 44 : m.type === 'pad' ? 28 : m.type === 'lfo' || m.type === 'compressor' ? 16 : 0,
     params: SPECS[m.type].params.map((d) => ({ id: d.id, label: d.label, kind: d.kind, def: d.def, min: d.min, max: d.max, curve: d.curve ?? 'lin', unit: d.unit ?? '', int: !!d.int, options: d.options ?? [] })),
     ports: SPECS[m.type].ports.map((pt) => ({ id: pt.id, label: pt.label, dir: pt.dir, type: pt.type, ...portOffset(m.type, pt.id, pt.dir) })),
   }));

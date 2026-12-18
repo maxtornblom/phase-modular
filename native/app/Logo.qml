@@ -13,21 +13,25 @@ Item {
 
     Row {
         id: row
-        spacing: root.size * 0.45
+        spacing: root.size * 0.4
         anchors.verticalCenter: parent.verticalCenter
-        Shape {
-            width: root.size * 1.7; height: root.size
-            preferredRendererType: Shape.CurveRenderer
+        Item {
+            // the mark is drawn in a 34 x 24 box (room for the stroke) and scaled to the requested height
+            width: 34 * root.size / 24; height: root.size
             anchors.verticalCenter: parent.verticalCenter
-            layer.enabled: true; layer.samples: 4
-            transform: Scale { xScale: root.size * 1.7 / 34; yScale: root.size / 20 }
-            ShapePath {
-                strokeColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.85); strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                PathSvg { path: "M2 10 C7 22 12 22 17 10 C22 -2 27 -2 32 10" }
-            }
-            ShapePath {
-                strokeColor: Theme.accent; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                PathSvg { path: "M2 10 C7 -2 12 -2 17 10 C22 22 27 22 32 10" }
+            Shape {
+                width: 34; height: 24
+                scale: root.size / 24; transformOrigin: Item.TopLeft
+                antialiasing: true
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.85); strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                    PathSvg { path: "M2 12 C7 24 12 24 17 12 C22 0 27 0 32 12" }
+                }
+                ShapePath {
+                    strokeColor: Theme.accent; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                    PathSvg { path: "M2 12 C7 0 12 0 17 12 C22 24 27 24 32 12" }
+                }
             }
         }
         Text {

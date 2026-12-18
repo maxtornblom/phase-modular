@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls
 
 // The rack canvas: modules and cables in world coordinates under a pan/zoom view.
-//   wheel: zoom around the cursor (horizontal wheel pans)   drag (or middle button): pan   F: fit   + / -: zoom
+//   wheel: zoom around the cursor (horizontal wheel pans)   drag on empty canvas: marquee select (middle button, Alt+drag or the hand tool (H): pan)
+//   F: fit / zoom to selection   + / -: zoom   Del: delete selection   Ctrl+D: duplicate   Ctrl+A: select all   Esc: deselect
 Item {
     id: root
     property var allLayout: []   // every module of the patch
@@ -12,7 +13,57 @@ Item {
     readonly property var layout: allLayout.filter(m => m.rack === rackView)
     readonly property var cables: { const ids = {}; for (const m of layout) ids[m.id] = true; return allCables.filter(c => ids[c.from.module] && ids[c.to.module]) }
     property var engine
-    property string selectedId: ""
+    property string selectedId: ""   // the primary (last selected) module; `selection` holds the whole set
+    property var selection: ({})     // id -> true; always reassigned (never mutated) so bindings re-evaluate
+    readonly property int selectionCount: Object.keys(selection).length
+    property string tool: "select"   // "select": drag on empty canvas draws a marquee   "hand": drag pans
+    property var marquee: null       // {x, y, w, h} in view coordinates while a marquee is drawn
+    property real marqueeEndedAt: 0
+    property var marqueeBase: ({})
+
+    function selectedIds() { return Object.keys(selection) }
+    function isSelected(id) { return selection[id] === true }
+    function select(id, additive) {
+        const s = additive ? Object.assign({}, selection) : {}
+        if (additive && s[id]) {
+            delete s[id]
+            selection = s
+            const rest = Object.keys(s)
+            selectedId = rest.length > 0 ? rest[rest.length - 1] : ""
+        } else {
+            s[id] = true
+            selection = s
+            selectedId = id
+        }
+    }
+    function clearSelection() { selection = ({}); selectedId = "" }
+    function selectMany(ids) {
+        const s = {}
+        for (const id of ids) s[id] = true
+        selection = s
+        selectedId = ids.length > 0 ? ids[ids.length - 1] : ""
+    }
+    // keep selectedId and selection in step when selectedId is set directly (knob press, --select=, zoomToModule)
+    onSelectedIdChanged: {
+        if (selectedId === "") { if (selectionCount > 0 && !selection[""]) selection = ({}) }
+        else if (!selection[selectedId]) { const s = {}; s[selectedId] = true; selection = s }
+    }
+    function deleteSelection() {
+        const ids = selectedIds()
+        if (ids.length === 0) return
+        if (ids.length === 1) engine.act("removeModule", [ids[0]])
+        else engine.act("removeModules", [ids])
+        clearSelection()
+    }
+    function duplicateSelection() {
+        const ids = selectedIds()
+        if (ids.length === 0) return
+        if (ids.length === 1) { engine.act("duplicateModule", [ids[0]]); return }
+        const before = {}
+        for (const m of allLayout) before[m.id] = true
+        engine.act("duplicateModules", [ids])
+        selectMany(allLayout.filter(m => !before[m.id]).map(m => m.id))
+    }
     signal menuRequested(var items, real sx, real sy)   // right-click menus are shown by the window
 
     // Live module positions (id -> {x, y}): set when the layout is rebuilt, then moved by the engine's positionChanged.
@@ -22,7 +73,7 @@ Item {
         function onPositionChanged(id, x, y) { root.pos[id] = { x: x, y: y }; root.posChanged() }
     }
 
-    readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55" })
+    readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55", gate: "#e0507a" })
     readonly property real zMin: 0.25
     readonly property real zMax: 1.6
 
@@ -42,6 +93,12 @@ Item {
         const p = {}
         for (const m of layout) p[m.id] = { x: m.x, y: m.y }
         pos = p
+        if (selectionCount > 0) { // drop selected modules that are gone
+            const ids = {}
+            for (const m of allLayout) ids[m.id] = true
+            const keep = selectedIds().filter(id => ids[id])
+            if (keep.length !== selectionCount) selectMany(keep)
+        }
         if (!userMoved) fit()
     }
 
@@ -49,6 +106,12 @@ Item {
     // pending = {module, port, dir, type, mx, my} while a cable is held: the anchor jack and the mouse in world coordinates.
     property var pending: null
     property string hoverCableId: ""
+    readonly property var hoverCable: { if (hoverCableId === "") return null; for (const c of cables) if (c.id === hoverCableId) return c; return null }
+    // Is this jack an end of the cable under the mouse? (the far end lights up too)
+    function jackHot(moduleId, portId) {
+        const c = hoverCable
+        return c !== null && pending === null && ((c.from.module === moduleId && c.from.port === portId) || (c.to.module === moduleId && c.to.port === portId))
+    }
     property bool cancelled: false
 
     function cableInto(moduleId, portId) {
@@ -60,6 +123,7 @@ Item {
     // Press on a jack. An input that already has a cable lifts that cable and carries its other end.
     function startCable(moduleId, port, world) {
         cancelled = false
+        hoverCableId = ""
         if (port.dir === "in") {
             const c = cableInto(moduleId, port.id)
             if (c) {
@@ -177,6 +241,46 @@ Item {
         userMoved = true
     }
 
+    // Zoom so that all selected modules fill the view (F with several selected).
+    function zoomToSelection() {
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
+        for (const id of selectedIds()) {
+            const m = layout.find(x => x.id === id)
+            if (!m) continue
+            const q = pos[id] || m
+            x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y)
+            x1 = Math.max(x1, q.x + m.w); y1 = Math.max(y1, q.y + m.h)
+        }
+        if (x1 < x0) return
+        zoomedId = ""
+        const h = height - topInset
+        const z = Math.max(zMin, Math.min(zMax, 0.85 * Math.min(width / (x1 - x0), h / (y1 - y0))))
+        zoom = z
+        panX = width / 2 - (x0 + x1) / 2 * z
+        panY = topInset + h / 2 - (y0 + y1) / 2 * z
+        userMoved = true
+    }
+
+    // Does a view point lie on a module? (a drag from there pans instead of drawing a marquee)
+    function overModule(sx, sy) {
+        const wx = (sx - panX) / zoom, wy = (sy - panY) / zoom
+        for (const m of layout) {
+            const q = pos[m.id] || m
+            if (wx >= q.x && wx <= q.x + m.w && wy >= q.y && wy <= q.y + m.h) return true
+        }
+        return false
+    }
+    // Ids of the modules whose rectangle meets a view rectangle.
+    function modulesIn(vx, vy, vw, vh) {
+        const x0 = (vx - panX) / zoom, y0 = (vy - panY) / zoom, x1 = (vx + vw - panX) / zoom, y1 = (vy + vh - panY) / zoom
+        const out = []
+        for (const m of layout) {
+            const q = pos[m.id] || m
+            if (q.x <= x1 && q.x + m.w >= x0 && q.y <= y1 && q.y + m.h >= y0) out.push(m.id)
+        }
+        return out
+    }
+
     function focusModule(id) {
         const m = layout.find(x => x.id === id)
         if (!m) return
@@ -201,7 +305,7 @@ Item {
         }
         x0 -= 60; y0 -= 40; x1 += 60; y1 += 40
         const h = height - topInset
-        const z = Math.max(zMin, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
+        const z = Math.max(0.75, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
         zoom = z
         panX = (width - (x1 - x0) * z) / 2 - x0 * z
         panY = topInset + (h - (y1 - y0) * z) / 2 - y0 * z
@@ -239,6 +343,8 @@ Item {
         y: root.panY
         scale: root.zoom
         transformOrigin: Item.TopLeft
+        // RackText items below lay their text out at this zoom and undo the scale, so rack text stays crisp at any zoom
+        readonly property real textZoom: root.zoom
 
         Repeater {
             model: root.notes
@@ -281,12 +387,17 @@ Item {
 
     // Hover lights the cable under the mouse, a click on it removes it, a right-click opens its menu; empty rack deselects.
     // (Plain handlers, not an overlay: an overlay item in front of the modules swallowed the jack presses.)
-    HoverHandler { onPointChanged: { const c = root.pending ? null : root.cableAt(point.position.x, point.position.y); root.hoverCableId = c ? c.id : "" } }
+    HoverHandler {
+        cursorShape: root.tool === "hand" ? Qt.OpenHandCursor : Qt.ArrowCursor
+        onPointChanged: { const c = root.pending || root.marquee ? null : root.cableAt(point.position.x, point.position.y); root.hoverCableId = c ? c.id : "" }
+        onHoveredChanged: if (!hovered) root.hoverCableId = ""
+    }
     TapHandler {
         onTapped: (p) => {
+            if (Date.now() - root.marqueeEndedAt < 200) return
             const c = root.cableAt(p.position.x, p.position.y)
             if (c) { root.engine.act("disconnect", [c.id]); root.hoverCableId = "" }
-            else root.selectedId = ""
+            else if (!(point.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.MetaModifier))) root.clearSelection()
         }
     }
     TapHandler {
@@ -302,7 +413,8 @@ Item {
     // Cables sit above the modules: this overlay only exists where a cable is (containmentMask), so a click on a cable
     // removes it, a right-click opens its menu and hovering lights it, while everything else falls through to the modules.
     // (the cable being dragged is drawn above, inside the world)
-    // Drag anywhere (left or middle button) to pan.
+    // Drag: the middle button, Alt+left, the hand tool or a drag that starts on a module pans; a left drag on empty canvas
+    // in select mode draws a marquee (Shift/Ctrl/Meta adds to the selection).
     DragHandler {
         id: drag
         target: null
@@ -310,8 +422,38 @@ Item {
         grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType // never steal a knob drag from the knob
         property real startX
         property real startY
-        onActiveChanged: if (active) { startX = root.panX; startY = root.panY; root.userMoved = true }
-        onTranslationChanged: if (active) { root.panX = startX + translation.x; root.panY = startY + translation.y }
+        property bool panning: true
+        onActiveChanged: {
+            if (active) {
+                const pp = centroid.pressPosition
+                panning = (centroid.pressedButtons & Qt.MiddleButton) || (centroid.modifiers & Qt.AltModifier) || root.tool === "hand" || root.overModule(pp.x, pp.y)
+                root.hoverCableId = ""
+                if (panning) { startX = root.panX; startY = root.panY; root.userMoved = true }
+                else root.marqueeBase = (centroid.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.MetaModifier)) ? Object.assign({}, root.selection) : ({})
+            } else if (!panning) {
+                root.marquee = null
+                root.marqueeEndedAt = Date.now()
+            }
+        }
+        onTranslationChanged: {
+            if (!active) return
+            if (panning) { root.panX = startX + translation.x; root.panY = startY + translation.y; return }
+            const pp = centroid.pressPosition
+            const x = Math.min(pp.x, pp.x + translation.x), y = Math.min(pp.y, pp.y + translation.y)
+            const w = Math.abs(translation.x), h = Math.abs(translation.y)
+            root.marquee = { x: x, y: y, w: w, h: h }
+            const ids = Object.keys(root.marqueeBase)
+            for (const id of root.modulesIn(x, y, w, h)) if (!root.marqueeBase[id]) ids.push(id)
+            root.selectMany(ids)
+        }
+    }
+    Rectangle { // the marquee
+        visible: root.marquee !== null
+        objectName: "marquee"
+        x: root.marquee ? root.marquee.x : 0; y: root.marquee ? root.marquee.y : 0
+        width: root.marquee ? root.marquee.w : 0; height: root.marquee ? root.marquee.h : 0
+        z: 50
+        color: Qt.rgba(1, 0.35, 0.12, 0.10); border.width: 1; border.color: Qt.rgba(1, 0.35, 0.12, 0.8)
     }
 
     WheelHandler {
@@ -328,13 +470,17 @@ Item {
 
     Keys.onPressed: (e) => {
         const c = Qt.point(width / 2, height / 2)
-        if (e.key === Qt.Key_F) { if (selectedId !== "") zoomToModule(selectedId); else { zoomedId = ""; userMoved = false; fit() } }
+        if (e.key === Qt.Key_F) { if (selectionCount > 1) zoomToSelection(); else if (selectedId !== "") zoomToModule(selectedId); else { zoomedId = ""; userMoved = false; fit() } }
+        else if (e.key === Qt.Key_H && !(e.modifiers & Qt.ControlModifier)) tool = "hand"
+        else if (e.key === Qt.Key_V && !(e.modifiers & Qt.ControlModifier)) tool = "select"
+        else if (e.key === Qt.Key_A && (e.modifiers & Qt.ControlModifier)) selectMany(layout.map(m => m.id))
         else if (e.key === Qt.Key_Plus || e.key === Qt.Key_Equal) zoomAt(c, zoom * 1.2)
         else if (e.key === Qt.Key_Minus) zoomAt(c, zoom / 1.2)
         else if (e.key === Qt.Key_C && !(e.modifiers & Qt.ControlModifier)) addNote()
         else if (e.key === Qt.Key_Escape && pending) cancelled = true
-        else if ((e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) && selectedId !== "") { engine.act("removeModule", [selectedId]); selectedId = "" }
-        else if (e.key === Qt.Key_D && (e.modifiers & Qt.ControlModifier) && selectedId !== "") engine.act("duplicateModule", [selectedId])
+        else if (e.key === Qt.Key_Escape && selectionCount > 0) clearSelection()
+        else if ((e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) && selectionCount > 0) deleteSelection()
+        else if (e.key === Qt.Key_D && (e.modifiers & Qt.ControlModifier) && selectionCount > 0) duplicateSelection()
         else return
         e.accepted = true
     }
@@ -356,11 +502,13 @@ Item {
                 color: on ? Theme.accent : tm.containsMouse ? Theme.surface : "transparent"
                 Text { id: tl; visible: tbb.icon === ""; anchors.centerIn: parent; text: tbb.text; color: tbb.on ? "white" : Theme.text; font.pixelSize: 13 }
                 Icon { visible: tbb.icon !== ""; anchors.centerIn: parent; name: tbb.icon; size: 16; color: tbb.on ? "white" : Theme.text }
+                readonly property bool hovered: tm.containsMouse
                 MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; onClicked: tbb.clicked() }
             }
             TbBtn { text: "Master"; on: root.rackView === "master"; onClicked: root.engine.act(root.rackView === "master" ? "showRack" : "openMasterChain", root.rackView === "master" ? ["main"] : []) }
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
-            TbBtn { icon: "cursor"; on: true }
+            TbBtn { icon: "cursor"; on: root.tool === "select"; onClicked: root.tool = "select"; ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Select: drag on empty canvas to select several (V)" }
+            TbBtn { icon: "hand"; on: root.tool === "hand"; onClicked: root.tool = "hand"; ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Hand: drag to pan (H). Middle button or Alt+drag always pans" }
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
             TbBtn { text: "−"; onClicked: root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom / 1.2) }
             Text { anchors.verticalCenter: parent.verticalCenter; width: 44; horizontalAlignment: Text.AlignHCenter; text: Math.round(root.zoom * 100) + "%"; color: Theme.dim; font.pixelSize: 11 }

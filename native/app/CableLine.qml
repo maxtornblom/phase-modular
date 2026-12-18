@@ -13,7 +13,7 @@ Shape {
     property bool highlight: false
 
     readonly property real dist: Math.hypot(x2 - x1, y2 - y1)
-    property string kind: ""   // audio, note, mod or clock: clock cables are dotted, note cables dashed
+    property string kind: ""   // audio, note, mod, clock or gate: clock cables are dotted, note cables dashed
     property int lane: 0
     opacity: Prefs.cableAlpha
     readonly property real sag: Math.min(140, dist * 0.22) + 18 + (Prefs.tidyCables ? (lane % 6) * 16 : 0)
@@ -36,8 +36,8 @@ Shape {
     ShapePath {
         strokeColor: root.highlight ? Qt.lighter(root.lineColor, 1.35) : root.lineColor
         strokeWidth: root.highlight ? 4.5 : 3
-        strokeStyle: root.dashed || root.kind === "clock" || root.kind === "note" ? ShapePath.DashLine : ShapePath.SolidLine
-        dashPattern: root.kind === "clock" ? [0.7, 2] : root.kind === "note" ? [3.3, 1.7] : [2, 1.7]
+        strokeStyle: root.dashed || root.kind === "clock" || root.kind === "note" || root.kind === "gate" ? ShapePath.DashLine : ShapePath.SolidLine
+        dashPattern: root.kind === "clock" ? [0.7, 2] : root.kind === "note" ? [3.3, 1.7] : root.kind === "gate" ? [1.4, 1.2] : [2, 1.7]
         fillColor: "transparent"
         capStyle: ShapePath.RoundCap
         startX: root.x1; startY: root.y1

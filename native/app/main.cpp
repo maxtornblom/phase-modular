@@ -6,6 +6,8 @@
 //   --logic=bundle.js start from the TypeScript logic bundle (randomise "acid") instead of a patch file
 //   --drag-test       after 1 s simulate a mouse drag on the first knob and wheel/drag on the rack; print what changed, exit
 //   --arrange-test    with --panels=arrange and an auto-arranged song: drag/delete clips and set a loop with simulated mouse events
+//   --multiselect-test  (with --fresh) marquee, Shift-click, group drag, Ctrl+A/F/Ctrl+D/Delete on a rack built here
+//   --cable-hover-test  (with --fresh) hovering a cable lights the jacks at both ends (objectName "jack-hot")
 //   --mixer-test      with --panels=mixer: drag the first fader, switch the first strip off and solo it, check the logic saw it
 //   --check   headless (add --audio to play through the sound card): load the patch, play 3 s through the engine, print step/events/level, exit 0 if it ran.
 #include "EngineController.h"
@@ -14,7 +16,9 @@
 
 #include <QCoreApplication>
 #include <functional>
+#include <algorithm>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -42,6 +46,11 @@ int main(int argc, char* argv[])
     QGuiApplication app(argc, argv);
     QCoreApplication::setOrganizationName("PHASE");
     QCoreApplication::setApplicationName("PHASE Qt");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);   // glyphs drawn as curves: sharp at any rack zoom
+#endif
+    QGuiApplication::setDesktopFileName("phase");   // matches phase.desktop, so the taskbar shows the installed icon
+    QGuiApplication::setWindowIcon(QIcon(":/phase.svg"));
     // JUCE's audio layer expects a message manager; Qt owns the event loop, so this thread is its message thread.
     // JUCE's own queue is not pumped (only device-change notifications use it; a later step can pump it if needed).
     juce::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
@@ -231,6 +240,21 @@ int main(int argc, char* argv[])
             if (on) QTest::mouseClick(w, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
             QTest::qWait(150);
             QTextStream(stdout) << "clicked again: off = " << ctrl->mixer()["tracks"].toList().value(0).toMap()["off"].toBool() << "\n";
+            {   // multi-solo: Ctrl-click two strips solos both, a plain click then solos just that one
+                auto clickSolo = [&](int i, Qt::KeyboardModifiers mod) {
+                    const QString tid = ctrl->mixer()["tracks"].toList().value(i).toMap()["id"].toString();
+                    if (auto* b = findItem(w->contentItem(), "mx-solo-" + tid)) QTest::mouseClick(w, Qt::LeftButton, mod, b->mapToScene(QPointF(b->width() / 2, b->height() / 2)).toPoint());
+                    QTest::qWait(150);
+                };
+                auto soloed = [&] { QStringList r; for (const QVariant& t : ctrl->mixer()["tracks"].toList()) if (t.toMap()["solo"].toBool()) r << t.toMap()["id"].toString().left(8); return r; };
+                clickSolo(0, Qt::ControlModifier);
+                clickSolo(1, Qt::ControlModifier);
+                QTextStream(stdout) << "ctrl-click solo on two strips: solo count " << soloed().size() << " [" << soloed().join(",") << "]\n";
+                clickSolo(1, Qt::NoModifier);
+                QTextStream(stdout) << "plain click on one strip: solo count " << soloed().size() << " [" << soloed().join(",") << "]\n";
+                clickSolo(1, Qt::NoModifier);
+                QTextStream(stdout) << "plain click again clears: solo count " << soloed().size() << "\n";
+            }
             app.exit(0);
         });
     if (args.contains("--arrange-test"))
@@ -288,7 +312,153 @@ int main(int argc, char* argv[])
             QTest::mouseRelease(w, Qt::LeftButton, {}, at(gapBar + 2.5, laneY(0)));
             QTest::qWait(150);
             QTextStream(stdout) << "draw tool at the end of lane 0: clips " << n1 << " -> " << clipsOf(t0).size() << "\n";
+            {   // S splits the selected clip at the mouse position when stopped (at the playhead while playing)
+                QTest::keyClick(w, Qt::Key_V);
+                if (l0 >= 2) {
+                    QTest::mouseClick(w, Qt::LeftButton, {}, at(s0 + 0.5, laneY(0)));
+                    QTest::mouseMove(w, at(s0 + 1.5, laneY(0)));
+                    QTest::qWait(100);
+                    const int ns0 = clipsOf(t0).size();
+                    QTest::keyClick(w, Qt::Key_S);
+                    QTest::qWait(150);
+                    QTextStream(stdout) << "S splits the selected clip: clips " << ns0 << " -> " << clipsOf(t0).size() << "\n";
+                } else QTextStream(stdout) << "S split: skipped (first clip is 1 bar)\n";
+            }
             app.exit(0);
+        });
+    if (args.contains("--multiselect-test"))   // marquee, Shift-click, F, Delete, Ctrl+D and a group drag on a small rack built here
+        QTimer::singleShot(1000, &app, [&engine, &app, args] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* rack = w ? findItem(w->contentItem(), "rack") : nullptr;
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            if (!w || !rack || !ctrl) { QTextStream(stderr) << "no rack/controller\n"; app.exit(1); return; }
+            QTextStream out(stdout);
+            bool ok = true;
+            auto check = [&](bool cond, const QString& what) { out << (cond ? "  ok   " : "  FAIL ") << what << "\n"; if (!cond) ok = false; };
+            // a rack of our own: the output plus three low-pass filters in a row below it
+            ctrl->run("phase.actions.newPatch()");
+            for (int i = 0; i < 3; ++i) ctrl->run(QString("phase.actions.addModule('lowpass', %1, 400)").arg(i * 360));
+            ctrl->run("phase.actions.moveModule(phase.store.get().patch.modules.filter(m => m.type === 'output')[0].id, 0, 0)");
+            QTest::qWait(100);
+            QMetaObject::invokeMethod(rack, "clearSelection");
+            QMetaObject::invokeMethod(rack, "fit");
+            QTest::qWait(100);
+            std::vector<QQuickItem*> mods;
+            std::function<void(QQuickItem*)> collect = [&](QQuickItem* r) { if (r->objectName() == "module") mods.push_back(r); for (QQuickItem* c : r->childItems()) collect(c); };
+            collect(w->contentItem());
+            std::sort(mods.begin(), mods.end(), [](QQuickItem* a, QQuickItem* b) { return a->y() != b->y() ? a->y() < b->y() : a->x() < b->x(); });
+            const int total = int(mods.size());
+            out << "modules: " << total << "\n";
+            check(total == 4, "4 modules (output + 3 filters)");
+            if (total != 4) { app.exit(1); return; }
+            auto selCount = [&] { return rack->property("selectionCount").toInt(); };
+            auto sceneRect = [&](QQuickItem* m) { return QRectF(m->mapToScene(QPointF(0, 0)), QSizeF(m->width() * rack->property("zoom").toDouble(), m->height() * rack->property("zoom").toDouble())); };
+            auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers mod = {}) {
+                QTest::mousePress(w, Qt::LeftButton, mod, a);
+                for (int i = 1; i <= 12; ++i) QTest::mouseMove(w, a + (b - a) * i / 12);
+                QTest::mouseRelease(w, Qt::LeftButton, mod, b);
+                QTest::qWait(80);
+            };
+            const QRectF r1 = sceneRect(mods[1]), r2 = sceneRect(mods[2]), r3 = sceneRect(mods[3]);   // the three filters, left to right
+            // marquee around the first two filters from empty space above-left of them to the gap below-right
+            const QPoint a(int(r1.left()) - 15, int(r1.top()) - 15), b(int(r2.right()) + 10, int(r2.bottom()) + 10);
+            for (const QString& arg : args)   // --multiselect-shot=file.png: picture of a marquee in progress (button still held)
+                if (arg.startsWith("--multiselect-shot="))
+                {
+                    QTest::mousePress(w, Qt::LeftButton, {}, a);
+                    for (int i = 1; i <= 12; ++i) QTest::mouseMove(w, a + (b - a) * i / 12);
+                    QTest::qWait(150);
+                    w->grabWindow().save(arg.mid(19));
+                    QTest::mouseRelease(w, Qt::LeftButton, {}, b);
+                    QTest::qWait(80);
+                    QMetaObject::invokeMethod(rack, "clearSelection");
+                }
+            drag(a, b);
+            out << "marquee over two filters: " << selCount() << " selected\n";
+            check(selCount() == 2, "marquee selects the two modules it touches");
+            check(rack->property("marquee").isNull() || !rack->property("marquee").isValid(), "marquee cleared after release");
+            // Shift-click on the third filter's header adds it
+            QTest::mouseClick(w, Qt::LeftButton, Qt::ShiftModifier, QPoint(int(r3.left()) + int(r3.width() / 2), int(r3.top()) + 15));
+            QTest::qWait(80);
+            check(selCount() == 3, "shift-click adds a third module");
+            // a group drag by one of the selected headers moves all three
+            const QPoint head(int(r1.left()) + int(r1.width() / 2), int(r1.top()) + 15);
+            const double zoom = rack->property("zoom").toDouble();
+            const QVariantMap before = ctrl->layout()[1].toMap();
+            const double x0 = mods[1]->x(), x2 = mods[3]->x();
+            drag(head, head + QPoint(0, 40));
+            out << "group drag by 40px at zoom " << zoom << ": module 1 y " << before["y"].toDouble() << "\n";
+            check(selCount() == 3, "selection survives a group drag");
+            check(mods[1]->x() == x0 && std::abs(mods[3]->y() - mods[1]->y()) < 1.0 && mods[3]->x() == x2, "group moved together");
+            check(std::abs(mods[1]->y() - (400 + 40 / zoom)) < 2.0, "group moved by the drag distance");
+            ctrl->run("phase.actions.undo()");
+            QTest::qWait(80);
+            check(std::abs(mods[1]->y() - 400) < 1.0 && std::abs(mods[3]->y() - 400) < 1.0, "one undo step puts the whole group back");
+            // plain click on the header of a selected module in a multi-selection: drag keeps it; a plain click collapses
+            QTest::mouseClick(w, Qt::LeftButton, {}, head);
+            QTest::qWait(80);
+            check(selCount() == 1, "plain click collapses the selection to that module");
+            // Ctrl+A, F (zoom to the selection), Ctrl+D
+            QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+            check(selCount() == total, "Ctrl+A selects everything");
+            QTest::keyClick(w, Qt::Key_Escape);
+            check(selCount() == 0, "Esc clears the selection");
+            drag(a, b);
+            check(selCount() == 2, "marquee again selects two");
+            QTest::keyClick(w, Qt::Key_F);
+            QTest::qWait(80);
+            check(rack->property("userMoved").toBool(), "F zooms to the selection");
+            const int n0 = int(ctrl->layout().size());
+            QTest::keyClick(w, Qt::Key_D, Qt::ControlModifier);
+            QTest::qWait(100);
+            check(int(ctrl->layout().size()) == n0 + 2, "Ctrl+D duplicates both");
+            check(selCount() == 2, "the copies are selected");
+            QTest::keyClick(w, Qt::Key_Delete);
+            QTest::qWait(100);
+            check(int(ctrl->layout().size()) == n0, "Delete removes the selected copies");
+            check(selCount() == 0, "nothing selected after Delete");
+            ctrl->run("phase.actions.undo()");
+            QTest::qWait(80);
+            check(int(ctrl->layout().size()) == n0 + 2, "one undo brings both back");
+            out << (ok ? "multiselect: all ok\n" : "multiselect: FAILED\n");
+            app.exit(ok ? 0 : 1);
+        });
+    if (args.contains("--cable-hover-test"))   // hovering a cable lights the jacks at both ends
+        QTimer::singleShot(1000, &app, [&engine, &app] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* rack = w ? findItem(w->contentItem(), "rack") : nullptr;
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            if (!w || !rack || !ctrl) { QTextStream(stderr) << "no rack/controller\n"; app.exit(1); return; }
+            QTextStream out(stdout);
+            ctrl->run("phase.actions.newPatch()");
+            ctrl->run("phase.actions.addModule('noise', 0, 400)");   // a free-running generator is cabled to the output
+            ctrl->run("phase.actions.moveModule(phase.store.get().patch.modules.filter(m => m.type === 'output')[0].id, 700, 400)");
+            QTest::qWait(100);
+            QMetaObject::invokeMethod(rack, "fit");
+            QTest::qWait(100);
+            auto hot = [&] {
+                int n = 0;
+                std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (r->objectName() == "jack-hot" && r->isVisible()) ++n; for (QQuickItem* c : r->childItems()) walk(c); };
+                walk(w->contentItem());
+                return n;
+            };
+            const QVariantList cables = ctrl->cables();
+            if (cables.isEmpty()) { out << "no cable in the test rack\n"; app.exit(1); return; }
+            const QVariantMap c = cables[0].toMap();
+            QVariant midv;
+            QMetaObject::invokeMethod(rack, "cableMidView", Q_RETURN_ARG(QVariant, midv), Q_ARG(QVariant, c));
+            const QPoint at = rack->mapToScene(midv.toPointF()).toPoint();
+            const int h0 = hot();
+            QTest::mouseMove(w, at - QPoint(60, 60));
+            QTest::mouseMove(w, at);
+            QTest::qWait(100);
+            const int h1 = hot();
+            QTest::mouseMove(w, rack->mapToScene(QPointF(rack->width() / 2, 60)).toPoint());
+            QTest::qWait(100);
+            const int h2 = hot();
+            out << "hot jacks: before " << h0 << ", on the cable " << h1 << " (expect 2), after leaving " << h2 << "\n";
+            out << (h0 == 0 && h1 == 2 && h2 == 0 ? "cable hover: all ok\n" : "cable hover: FAILED\n");
+            app.exit(h0 == 0 && h1 == 2 && h2 == 0 ? 0 : 1);
         });
     if (args.contains("--dialog-wheel-test"))   // with --dialog=settings: scrolling over the dialog must not zoom the rack behind it
         QTimer::singleShot(1000, &app, [&engine, &app] {

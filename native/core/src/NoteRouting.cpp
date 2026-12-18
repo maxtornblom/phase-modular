@@ -4,7 +4,7 @@
 
 namespace phase
 {
-void NoteRouter::emit(CompiledGraph& g, uint32_t fromHandle, const NoteEvent& ev, ModuleHost& host) noexcept
+void NoteRouter::emit(CompiledGraph& g, uint32_t fromHandle, uint8_t srcPort, const NoteEvent& ev, ModuleHost& host) noexcept
 {
     if (noteDepth > kMaxDepth) return; // guard against note feedback loops
     CompiledModule* from = nullptr;
@@ -18,11 +18,24 @@ void NoteRouter::emit(CompiledGraph& g, uint32_t fromHandle, const NoteEvent& ev
     ++noteDepth;
     for (const NoteRoute& r : from->noteRoutes)
     {
+        if (r.srcPort != srcPort) continue;
         CompiledModule& d = g.modules[(size_t) r.target];
-        if (d.bass) d.bass->onNote(*d.bassParams, ev, host);
+        if (d.type == ModuleType::acid)
+        {
+            // acid: events on `gate` play; events on `cv` play only while `gate` is unpatched (every event
+            // carries its own pitch, so a sequencer's cv + gate pair plays each note once)
+            if (d.bass && (r.dstPort == kNoteDstGate || (r.dstPort == kNoteDstCv && !d.gateCabled)))
+                d.bass->onNote(*d.bassParams, ev, host);
+        }
+        else if (d.bass) d.bass->onNote(*d.bassParams, ev, host);
         else if (d.lead) d.lead->onNote(*d.leadParams, ev, host);
         else if (d.pad) d.pad->onNote(*d.padParams, g.harmony, ev, host);
         else if (d.drums) d.drums->onNote(*d.drumsParams, ev, host);
+        else if (d.voice)
+        {
+            d.voice->trigger(*d.voiceParams, d.voiceLane, ev.time, ev.vel, host);
+            host.activity(d.handle, ev.time, -1);
+        }
     }
     --noteDepth;
 }

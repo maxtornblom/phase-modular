@@ -67,12 +67,12 @@ Item {
         rotation: -135 + 270 * root.n
         Rectangle { x: -1; y: -9; width: 2; height: 9; radius: 1; color: "#ffffff" }
     }
-    Text {
+    RackText {
         y: 40; width: root.width
         horizontalAlignment: Text.AlignHCenter
         text: root.active || area.containsMouse ? root.fmt(root.value) : root.label
         color: root.active || area.containsMouse ? Theme.text : Theme.faint
-        font.pixelSize: 9
+        font.pixelSize: 12
         font.letterSpacing: 0.5
         elide: Text.ElideRight
     }

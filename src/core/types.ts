@@ -1,12 +1,14 @@
 // Serializable patch model shared by UI and engine.
 
-export type SignalType = 'audio' | 'note' | 'mod' | 'clock';
+export type SignalType = 'audio' | 'note' | 'mod' | 'clock' | 'gate';
 
 export interface PortDef {
   id: string;
   label: string;
   type: SignalType;
   dir: 'in' | 'out';
+  /** secondary port (clock divisions, reset, CV/gate outs): skipped by the free-form generators */
+  aux?: boolean;
 }
 
 export type ParamValue = number | string | boolean;
@@ -21,6 +23,8 @@ export interface ParamDef {
   curve?: 'lin' | 'exp';
   unit?: string;
   options?: { value: string; label: string }[];
+  /** left out of freshly created modules (readers fall back to `def`), keeps older patches/presets byte-identical */
+  omitDefault?: boolean;
   /** integer knob */
   int?: boolean;
 }
@@ -53,7 +57,15 @@ export type ModuleType =
   | 'transient'
   | 'noise'
   | 'osc'
-  | 'drone';
+  | 'drone'
+  | 'drumseq'
+  | 'kick'
+  | 'snare'
+  | 'clap'
+  | 'hat'
+  | 'perc'
+  | 'mixer'
+  | 'acid';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {

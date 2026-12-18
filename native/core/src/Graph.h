@@ -10,12 +10,14 @@
 #include "modules/Clock.h"
 #include "modules/Compressor.h"
 #include "modules/Distortion.h"
+#include "modules/DrumSeq.h"
 #include "modules/Drums.h"
 #include "modules/Filter.h"
 #include "ModRouting.h"
 #include "modules/Lead.h"
 #include "modules/Lfo.h"
 #include "modules/MasterBus.h"
+#include "modules/Mixer.h"
 #include "modules/Pad.h"
 #include "modules/Reverb.h"
 #include "modules/Delay.h"
@@ -49,8 +51,19 @@ enum class NodeKind : uint8_t
     reverb,
     tone,    // noise / osc / drone: free-running sources (modules/ToneGen.h)
     extra,   // fold / eq / duck / tremolo (modules/ExtraFx.h)
+    drumseq,   // drum sequencer: gate events only, no audio (modules/DrumSeq.h)
+    drumvoice, // kick / snare / clap / hat / perc: one drum lane of a DrumsState, played from `trig`
+    mixer,     // in1..in6 -> out (modules/Mixer.h)
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
+};
+
+/** One clock cable: target module index, clock output id (ClockOut) and whether it feeds the target's `rst`. */
+struct ClockTarget
+{
+    int idx = -1;
+    uint8_t out = kClockOut;
+    bool toReset = false;
 };
 
 struct CompiledModule
@@ -94,7 +107,17 @@ struct CompiledModule
     std::shared_ptr<ReverbState> reverb;
     ModInputs mod;                 // mod cables into this module's mod inputs (ModRouting.h)
     TrackState* track = nullptr;   // song-gated state (drums / bass), owned by the shared_ptr above
-    std::vector<int> clockTargets; // module indices (drums / bass) fed by this clock's out (cable order, duplicates kept)
+    std::vector<ClockTarget> clockTargets; // modules fed by this clock's outputs (cable order, duplicates kept)
+    uint32_t clockOutMask = 0;             // bit per ClockOut with at least one target
+    std::unique_ptr<DrumSeqParams> drumseqParams; // NodeKind::drumseq
+    std::shared_ptr<DrumSeqState> drumseq;
+    std::unique_ptr<DrumsParams> voiceParams;     // NodeKind::drumvoice: a DrumsState playing only voiceLane
+    std::shared_ptr<DrumsState> voice;
+    int voiceLane = 0;
+    std::unique_ptr<MixerParams> mixerParams;     // NodeKind::mixer
+    std::shared_ptr<MixerState> mixer;
+    std::vector<std::pair<int, int>> mixInputs;   // (source module, input port 0..5) per mixer cable (cable order, duplicates kept)
+    bool gateCabled = false;                      // acid: a cable feeds `gate` (`cv` events then do not play, NoteRouting.cpp)
     std::vector<int> audioInputs;  // module indices whose `out` is cabled to this module's `in` (deduped)
     float* buf = nullptr;          // mono output buffer (kChunk) in CompiledGraph::buffers
 };

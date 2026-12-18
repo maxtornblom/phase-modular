@@ -39,15 +39,35 @@ class Builder {
   get(type: ModuleType, col: number): ModuleState {
     const existing = this.modules.find((m) => m.type === type && (m.locked || type === 'output'));
     if (existing) return existing;
+    return this.fresh(type, col);
+  }
+
+  /** Always create a new randomized module, even when a locked one of this type exists. */
+  fresh(type: ModuleType, col: number): ModuleState {
     const h = estimateHeight(type);
     const w = SPECS[type].width;
     let y = this.cursors[col] ?? 40;
     while (this.occupied.some((r) => col < r.x + r.w && col + w > r.x && y < r.y + r.h + 20 && y + h + 20 > r.y)) y += 30;
     this.cursors[col] = y + h + 24;
     this.occupied.push({ x: col, y, w, h });
-    const m = randomizeModule(createModule(type, col, y), this.g, this.rng);
+    let m = randomizeModule(createModule(type, col, y), this.g, this.rng);
+    if (this.g.free === 'any') m = { ...m, params: wildKnobs(m, this.rng) };
     this.modules.push(m);
     return m;
+  }
+
+  /** Is there already a path of cables from `a` to `b`? */
+  reaches(a: string, b: string): boolean {
+    const seen = new Set<string>();
+    const stack = [a];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (id === b) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const c of this.cables) if (c.from.module === id) stack.push(c.to.module);
+    }
+    return false;
   }
 
   hasOut(m: ModuleState, port: string): boolean {
@@ -76,9 +96,120 @@ class Builder {
   }
 }
 
+/** 'any' style: move about a third of the knobs to a random spot in their full range (levels, resonance, drive and feedback stay musical). */
+function wildKnobs(m: ModuleState, rng: Rng): ModuleState['params'] {
+  const keep = new Set(['level', 'makeup', 'res', 'drive', 'feedback', 'threshold', 'ratio']);
+  const params = { ...m.params };
+  for (const d of SPECS[m.type].params) {
+    if (d.kind !== 'knob' || d.min === undefined || d.max === undefined || keep.has(d.id) || !rng.chance(0.35)) continue;
+    let v = d.curve === 'exp' && d.min > 0 ? d.min * Math.pow(d.max / d.min, rng.next()) : rng.range(d.min, d.max);
+    v = d.int ? Math.round(v) : Math.round(v * 1000) / 1000;
+    params[d.id] = Math.min(d.max, Math.max(d.min, v));
+  }
+  return params;
+}
+
+const FREE_SOURCES: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'osc', 'noise', 'drone'];
+const FREE_FX: ModuleType[] = ['reverb', 'delay', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'chorus', 'flanger', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient'];
+const FREE_CONTROL: ModuleType[] = ['lfo', 'sequencer'];
+const WIRE_CHANCE: Record<string, number> = { audio: 1, clock: 1, mod: 0.8, note: 0.6 };
+
+/**
+ * Free-form rack for the 'any' and 'modular' styles: a random pile of modules wired at random.
+ * Cables only run from earlier to later modules in a random order (and never close a loop), every source is clocked,
+ * and every audio chain ends in the output.
+ */
+function buildFreeSetup(patch: Patch, g: Genre, rng: Rng, keepHarmony: boolean): Patch {
+  const keep = patch.modules.filter((m) => m.locked || m.type === 'output' || m.rack === 'master');
+  if (keep.every((m) => m.type === 'output' || m.rack === 'master')) keep.forEach((m, i) => { if (m.rack !== 'master') keep[i] = { ...m, x: COL.out, y: 300 }; });
+  const keepIds = new Set(keep.map((m) => m.id));
+  const keepCables = patch.cables.filter((c) => keepIds.has(c.from.module) && keepIds.has(c.to.module));
+  const b = new Builder(keep, keepCables, g, rng);
+  const out = b.get('output', COL.out);
+  const lockedTypes = new Set(keep.filter((m) => m.locked).map((m) => m.type));
+  const free = (list: ModuleType[]) => list.filter((t) => !lockedTypes.has(t));
+  const sources = free(FREE_SOURCES);
+  const effects = free(FREE_FX);
+  const controls = free(FREE_CONTROL);
+
+  // choose what to build
+  const modular = g.free === 'modular';
+  const total = modular ? rng.int(5, 10) : rng.int(6, 14);
+  const picks: ModuleType[] = [];
+  if (sources.length) {
+    picks.push(rng.pick(sources));
+    if (modular && rng.chance(0.6)) picks.push(rng.pick(sources));
+  }
+  while (picks.length < total) {
+    const roll = rng.next();
+    const pool = roll < 0.4 ? sources : roll < 0.85 ? effects : controls;
+    if (pool.length) picks.push(rng.pick(pool));
+  }
+  const colFor = (t: ModuleType) => (FREE_SOURCES.includes(t) ? (rng.chance(0.5) ? COL.srcA : COL.srcB) : FREE_FX.includes(t) ? (rng.chance(0.5) ? COL.fx1 : COL.fx2) : COL.ctl);
+  for (const t of picks) b.fresh(t, colFor(t));
+
+  // every clocked module needs a clock
+  const clocked = (m: ModuleState) => SPECS[m.type].ports.some((p) => p.dir === 'in' && p.type === 'clock');
+  let clock = b.modules.find((m) => m.type === 'clock');
+  if (!clock && (modular || b.modules.some(clocked))) clock = b.fresh('clock', COL.ctl);
+
+  // random order, but with an audio source in front so every effect has something to listen to
+  const order = b.modules.filter((m) => m.type !== 'output' && m.type !== 'clock' && m.rack !== 'master');
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const first = order.findIndex((m) => SPECS[m.type].ports.some((p) => p.dir === 'out' && p.type === 'audio') && !SPECS[m.type].ports.some((p) => p.dir === 'in' && p.type === 'audio'));
+  if (first > 0) [order[0], order[first]] = [order[first], order[0]];
+  const clockList = b.modules.filter((m) => m.type === 'clock');
+
+  order.forEach((m, i) => {
+    const earlier = order.slice(0, i);
+    for (const port of SPECS[m.type].ports) {
+      if (port.dir !== 'in' || port.aux || b.hasIn(m, port.id)) continue;
+      if (port.type !== 'clock' && !rng.chance(WIRE_CHANCE[port.type] ?? 0.5)) continue;
+      const pool = port.type === 'clock' ? clockList : earlier;
+      const cands: { m: ModuleState; port: string }[] = [];
+      for (const o of pool) {
+        if (o.id === m.id || b.reaches(m.id, o.id)) continue;
+        for (const op of SPECS[o.type].ports) if (op.dir === 'out' && !op.aux && op.type === port.type) cands.push({ m: o, port: op.id });
+      }
+      if (!cands.length) continue;
+      // prefer sources whose output is still free, so chains form instead of a fan-out
+      const free = cands.filter((c) => !b.hasOut(c.m, c.port));
+      const pick = rng.pick(free.length && rng.chance(0.75) ? free : cands);
+      b.connect(pick.m, pick.port, m, port.id);
+    }
+  });
+
+  // ensure all audio ends in the output: every audio-out module that cannot reach it gets patched in
+  const audioOut = (m: ModuleState) => SPECS[m.type].ports.some((p) => p.dir === 'out' && p.type === 'audio');
+  for (const m of order) if (audioOut(m) && !b.reaches(m.id, out.id)) b.connect(m, 'out', out, 'in');
+  if (!b.cables.some((c) => c.to.module === out.id)) {
+    const any = order.find(audioOut);
+    if (any) b.connect(any, 'out', out, 'in');
+  }
+
+  const bpm = patch.bpm >= g.bpm[0] && patch.bpm <= g.bpm[1] && patch.genre === g.id ? patch.bpm : Math.round(rng.range(g.bpm[0], g.bpm[1]));
+  return {
+    ...patch,
+    genre: g.id,
+    bpm,
+    swing: Math.round(rng.range(g.swing[0], g.swing[1]) * 100) / 100,
+    groove: Math.round(rng.range(g.groove[0], g.groove[1]) * 100) / 100,
+    key: keepHarmony ? patch.key : rng.int(0, 11),
+    scale: keepHarmony ? patch.scale : rng.pick(g.scales),
+    harmony: keepHarmony ? patch.harmony : { progression: generateProgression(rng, g.progressions), barsPerChord: rng.pick(g.barsPerChord), locked: patch.harmony.locked },
+    modules: b.modules,
+    cables: b.cables,
+  };
+}
+
 /** Randomize the whole machine in the given genre. Locked modules and harmony survive untouched. */
 export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked): Patch {
   const g = getGenre(genreId);
+  // free-form styles build their own rack; adding one part (forceParts) falls back to the standard wiring
+  if (g.free && !forceParts.length) return buildFreeSetup(patch, g, rng, keepHarmony);
   let keep = patch.modules.filter((m) => m.locked || m.type === 'output' || m.rack === 'master');
   // on a fresh rack, put the output where the layout expects it
   if (keep.every((m) => m.type === 'output' || m.rack === 'master')) keep = keep.map((m) => (m.rack === 'master' ? m : { ...m, x: COL.out, y: 300 }));

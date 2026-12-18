@@ -2,7 +2,7 @@
 
 ![PHASE modular screenshot](docs/screenshot.png)
 
-Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine and a Qt Quick (QML) interface that draws on the GPU. The musical logic (generators, genres, arrangement, undo) is TypeScript, run inside the app by Qt's JavaScript engine.
+PHASE is a free random rack generator for modular music. Pick a style, hit RANDOMIZE, and PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine and a Qt Quick (QML) interface that draws on the GPU. The musical logic (generators, genres, arrangement, undo) is TypeScript, run inside the app by Qt's JavaScript engine.
 
 ---
 
@@ -12,7 +12,7 @@ Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, l
 - **Modular rack** — drums, bass, lead, pad, sequencer, LFO, and effects modules connected by virtual cables
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
-- **Genres** — 19 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
+- **Genres** — 24 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
 - **Export** — mix, per-part stems or MIDI; 16 or 24 bit WAV, rendered faster than real time
 - **Arrange** — build a track from parts (name, bars) with per-part mutes for drums, bass, lead and pad; AUTO-ARRANGE builds one from the rack; RECORD can capture the whole arrangement
 - **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on RANDOMIZE), interface (knob sensitivity, cable style, meters), light and dark theme, autosave
@@ -43,6 +43,11 @@ Pick a genre, hit RANDOMIZE. PHASE wires up a rack of modules — drums, bass, l
 | EBM | 125–145 | Marching kick patterns, driving 8th-note bass, distortion |
 | Big Beat | 110–130 | Breakbeats, distortion and flanger, blues scale |
 | Krautrock | 108–128 | Kraftwerk-style machine beats, octave-jumping sequenced bass, bar-locked melodic cells, no swing or per-bar variation |
+| Dub | 68–82 | Sparse one-drop drums, deep sine sub bass, stabs drowned in long regenerating delay and reverb |
+| Berlin Techno | 128–140 | Dark, hypnotic and rolling, long chord changes, distortion, phrygian |
+| Chaos | 90–180 | Glitchy and unstable: broken breaks, random note dropping, fast wild LFOs, bitcrusher, locrian and blues |
+| Any (no rules) | 60–200 | Free-form: a random pile of sources and effects wired at random, knobs anywhere in their range, every scale |
+| Modular | 100–140 | Free-form but musical: a clock, a few sources, effects and LFOs patched at random, mostly minor scales |
 
 ## Modules
 
@@ -83,7 +88,7 @@ CI (`.github/workflows/ci.yml`) runs the unit tests and the engine tests, and bu
 
 ## Architecture
 
-- `native/core` — the audio engine (plain C++20, no JUCE, doctest suite, allocation-guarded audio thread). Every module, effect and the master bus is ported; the render matches the old Web Audio engine to within about 1 dB of level on all 19 genre presets.
+- `native/core` — the audio engine (plain C++20, no JUCE, doctest suite, allocation-guarded audio thread). Every module, effect and the master bus is ported; the render matches the old Web Audio engine to within about 1 dB of level on all 19 original genre presets.
 - `native/app` — the Qt Quick app: QML panels (rack, mixer, arrange), the controller that owns the engine and the JavaScript logic, JUCE's audio device layer, export and the level display.
 - `src/core`, `src/state`, `src/engine-client`, `src/logic` — the TypeScript logic, bundled by `scripts/bundle-logic.mjs` into one script the app loads at start. `src/engine` is the reference Web Audio engine the parity tests compare against.
 - `native/hosting`, `native/plugins` — VST3 hosting library and a test synth (not yet wired into the app).

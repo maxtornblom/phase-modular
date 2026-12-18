@@ -18,7 +18,7 @@ import { VARIANT_TYPES } from '../engine-client/scenes';
 import * as actions from '../state/actions';
 import { exportStyles, importStyles, initStyles, removeCustomStyle, saveCustomStyle, setStyleHidden, styleList } from '../state/styles';
 import { addNote, moveNote, removeNote, setNoteText } from '../state/notes';
-import { addRackFileText, addSnippet, listSnippets, rackFileText, removeSnippet, saveRack, savePart } from '../state/snippets';
+import { addRackFileText, addSnippet, listSnippets, rackFileText, removeSnippet, saveRack, savePart, saveSound } from '../state/snippets';
 import { getSettings, initSettings, resetSettings, setSettings } from '../state/settings';
 import { store } from '../state/store';
 import { getRackView } from '../state/rackView';
@@ -182,7 +182,7 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   toEnginePatch,
   snapshotJson,
   notes: { add: addNote, setText: setNoteText, move: moveNote, remove: removeNote },
-  snippets: { list: () => listSnippets().map((s) => ({ name: s.name, kind: s.kind })), savePart: (id: string, name: string) => (savePart(id, name), undefined), saveRack: (name: string) => (saveRack(name), undefined), remove: (name: string) => (removeSnippet(name), undefined), add: addSnippet, rackFileText, addRackFileText },
+  snippets: { list: () => listSnippets().map((s) => ({ name: s.name, kind: s.kind })), savePart: (id: string, name: string) => (savePart(id, name), undefined), saveRack: (name: string) => (saveRack(name), undefined), saveSound: (ids: string[], name: string) => (saveSound(ids, name), undefined), remove: (name: string) => (removeSnippet(name), undefined), add: addSnippet, rackFileText, addRackFileText },
   styles: { list: styleList, setHidden: setStyleHidden, save: saveCustomStyle, remove: removeCustomStyle, exportText: exportStyles, importText: importStyles },
   presets,
   help: { params: PARAM_HELP, ports: PORT_HELP },

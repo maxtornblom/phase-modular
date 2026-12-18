@@ -15,6 +15,7 @@ import { store, type UpdateOpts } from './store';
 /** Params whose change requires a new pattern (structure changes). */
 const STRUCTURAL: Partial<Record<ModuleType, string[]>> = {
   drums: ['style'],
+  drumseq: ['style'],
   bass: ['style'],
   lead: ['mode'],
   sequencer: ['length', 'mode', 'range', 'rhythm', 'pulses'],
@@ -105,6 +106,57 @@ export function duplicateModule(id: string) {
     song: { ...p.song, parts: p.song.parts.map((part) => (part.muted.includes(id) ? { ...part, muted: [...part.muted, copy.id] } : part)) },
   }));
   store.set({ selected: copy.id });
+}
+
+const isFixedType = (m: ModuleState) => m.type === 'output' || m.type === 'masterin' || m.type === 'masterout';
+
+/** Remove several modules (and their cables) as one undo step; the fixed output modules stay. */
+export function removeModules(ids: string[]) {
+  store.updatePatch((p) => {
+    const gone = new Set(p.modules.filter((m) => ids.includes(m.id) && !isFixedType(m)).map((m) => m.id));
+    if (gone.size === 0) return p;
+    const modules = p.modules.filter((m) => !gone.has(m.id));
+    return {
+      ...p,
+      modules,
+      cables: p.cables.filter((c) => !gone.has(c.from.module) && !gone.has(c.to.module)),
+      song: pruneSong(p.song, new Set(modules.map((m) => m.id))),
+    };
+  });
+  const sel = store.get().selected;
+  if (sel && ids.includes(sel)) store.set({ selected: null });
+}
+
+/** Duplicate several modules as one undo step, offset by 40/40; cables between the selected modules are copied too. */
+export function duplicateModules(ids: string[]) {
+  const src = store.get().patch.modules.filter((m) => ids.includes(m.id) && !isFixedType(m));
+  if (src.length === 0) return;
+  const map = new Map<string, string>();
+  const copies = src.map((m) => {
+    const copy: ModuleState = { ...m, id: newId(m.type), x: m.x + 40, y: m.y + 40, locked: false, params: { ...m.params } };
+    map.set(m.id, copy.id);
+    return copy;
+  });
+  store.updatePatch((p) => ({
+    ...p,
+    modules: [...p.modules, ...copies],
+    cables: [
+      ...p.cables,
+      ...p.cables
+        .filter((c) => map.has(c.from.module) && map.has(c.to.module))
+        .map((c) => ({ ...c, id: newId('c'), from: { ...c.from, module: map.get(c.from.module)! }, to: { ...c.to, module: map.get(c.to.module)! } })),
+    ],
+    song: { ...p.song, parts: p.song.parts.map((part) => ({ ...part, muted: [...part.muted, ...[...map].filter(([o]) => part.muted.includes(o)).map(([, n]) => n)] })) },
+  }));
+  store.set({ selected: copies[0].id });
+}
+
+/** Move several modules at once ([id, x, y] each); a drag of the group is one undo step. */
+export function moveModules(items: [string, number, number][]) {
+  const to = new Map(items.map(([id, x, y]) => [id, { x: Math.round(x), y: Math.round(y) }]));
+  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (to.has(m.id) ? { ...m, ...to.get(m.id)! } : m)) }), {
+    coalesce: `move:${[...to.keys()].sort().join(',')}`,
+  });
 }
 
 export function moveModule(id: string, x: number, y: number) {
@@ -424,7 +476,7 @@ export function addPart(type: ModuleType) {
   requestFit();
 }
 
-const FACTORY_SEEDS: Record<string, number> = { minimal: 11, detroit: 23, melodic: 37, industrial: 41, acid: 53, deephouse: 67, proghouse: 71, trance: 83, ambient: 97, synthpop: 101, electro: 113, motorik: 127, italo: 131, minimalwave: 139, dnb: 151, ukg: 157, ebm: 163, bigbeat: 167, krautrock: 173 };
+const FACTORY_SEEDS: Record<string, number> = { minimal: 11, detroit: 23, melodic: 37, industrial: 41, acid: 53, deephouse: 67, proghouse: 71, trance: 83, ambient: 97, synthpop: 101, electro: 113, motorik: 127, italo: 131, minimalwave: 139, dnb: 151, ukg: 157, ebm: 163, bigbeat: 167, krautrock: 173, dub: 179, berlin: 181, chaos: 191, any: 193, modular: 197 };
 
 /** The factory machine of a genre (deterministic). */
 export const factoryPatch = (genre: string): Patch => factoryPreset(createEmptyPatch(), genre, FACTORY_SEEDS[genre] ?? 1);

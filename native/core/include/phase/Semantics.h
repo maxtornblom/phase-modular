@@ -123,7 +123,7 @@ inline bool isSongTrackType(ModuleType t) noexcept
 
 // ---- ports (moduleSpecs.ts) ------------------------------------------------------------------------
 
-enum class SignalType : uint8_t { audio, note, mod, clock };
+enum class SignalType : uint8_t { audio, note, mod, clock, gate };
 enum class PortDir : uint8_t { in, out };
 
 struct PortDef

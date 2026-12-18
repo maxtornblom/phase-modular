@@ -8,7 +8,7 @@ import { store } from './store';
 const KEY = 'phase.snippets.v1';
 export interface Snippet {
   name: string;
-  kind: 'part' | 'rack';
+  kind: 'part' | 'rack' | 'sound';
   modules: ModuleState[];
   cables: Cable[];
 }
@@ -52,6 +52,17 @@ export function saveRack(name: string): Snippet[] {
   if (!mods.length) return listSnippets();
   const cables = store.get().patch.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module));
   const entry: Snippet = { name: name.trim() || 'Rack', kind: 'rack', modules: mods.map((m) => { const { rack: _r, ...mod } = m; return clone(mod as ModuleState); }), cables: clone(cables) };
+  return put([entry, ...listSnippets().filter((s) => s.name !== entry.name)]);
+}
+
+/** Store the chosen modules (no output/master) and only the cables with both ends among them, as a "sound". */
+export function saveSound(ids: string[], name: string): Snippet[] {
+  const want = new Set(ids);
+  const mods = store.get().patch.modules.filter((m) => want.has(m.id) && FIXED.indexOf(m.type) < 0);
+  if (!mods.length) return listSnippets();
+  const kept = new Set(mods.map((m) => m.id));
+  const cables = store.get().patch.cables.filter((c) => kept.has(c.from.module) && kept.has(c.to.module));
+  const entry: Snippet = { name: name.trim() || 'Sound', kind: 'sound', modules: mods.map((m) => { const { rack: _r, ...mod } = m; return clone({ ...mod, locked: false } as ModuleState); }), cables: clone(cables) };
   return put([entry, ...listSnippets().filter((s) => s.name !== entry.name)]);
 }
 
