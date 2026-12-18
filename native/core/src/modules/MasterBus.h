@@ -7,6 +7,9 @@
 //  - limiter: threshold -1.5, knee 0, ratio 20, attack 0.001, release 0.08 (all fixed).
 //  - reduction() = glue + limiter reduction (dB). The volume / monitor stages stay in Engine.
 // Compressor parameters are k-rate (see Compressor.h): folded once per 128-frame quantum.
+// Stereo: processStereo() runs L through the same state as process() and R through copies of the filters / shaper;
+// glue and limiter are linked (one detector over both channels). processStereo(x, x) == process(x) bit for bit.
+// The engine always calls processStereo(); process() is the mono reference.
 #pragma once
 
 #include "Tick.h"
@@ -34,6 +37,8 @@ public:
     void adopt(const MasterParams& p, double now) noexcept;
     /** Process `buf` in place for frames [f0, f0 + count). */
     void process(float* buf, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** Process the L / R pair in place for frames [f0, f0 + count). */
+    void processStereo(float* bufL, float* bufR, int count, const TimeGrid& grid, int64_t f0) noexcept;
 
     float reduction() const noexcept { return reductionDb.load(std::memory_order_relaxed); }
 
@@ -43,9 +48,9 @@ private:
     std::shared_ptr<const std::vector<float>> curve;
     dsp::AutomatedParam lowF { 350 }, highF { 350 }, wetG { 1 }, dryG { 1 };
     dsp::AutomatedParam glueThr { -24 }, glueRatio { 3 };
-    dsp::Biquad low, high;
+    dsp::Biquad low, high, lowR, highR;
     float lastLow = -1, lastHigh = -1;
-    dsp::Oversampler2x shaper { dsp::Oversampler2x::kChromium2x };
+    dsp::Oversampler2x shaper { dsp::Oversampler2x::kChromium2x }, shaperR { dsp::Oversampler2x::kChromium2x };
     dsp::DynamicsCompressor glue, limiter;
     dsp::CompressorParams glueQ, limiterQ { -1.5f, 0.0f, 20.0f, 0.001f, 0.08f };
     std::atomic<float> reductionDb { 0 };

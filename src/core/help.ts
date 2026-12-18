@@ -71,6 +71,13 @@ const PARAMS: Record<string, string> = {
   level4: 'Volume of mixer channel 4',
   level5: 'Volume of mixer channel 5',
   level6: 'Volume of mixer channel 6',
+  pan: 'Stereo position: left, centre or right',
+  pan1: 'Stereo position of mixer channel 1',
+  pan2: 'Stereo position of mixer channel 2',
+  pan3: 'Stereo position of mixer channel 3',
+  pan4: 'Stereo position of mixer channel 4',
+  pan5: 'Stereo position of mixer channel 5',
+  pan6: 'Stereo position of mixer channel 6',
 };
 
 const PORTS: Record<string, string> = {

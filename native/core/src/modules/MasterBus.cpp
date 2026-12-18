@@ -72,4 +72,59 @@ void MasterBusState::process(float* buf, int count, const TimeGrid& grid, int64_
     }
     reductionDb.store(glue.reduction() + limiter.reduction(), std::memory_order_relaxed);
 }
+void MasterBusState::processStereo(float* bufL, float* bufR, int count, const TimeGrid& grid, int64_t f0) noexcept
+{
+    if (sr != grid.sr)
+    {
+        sr = grid.sr;
+        glue.setSampleRate(sr);
+        limiter.setSampleRate(sr);
+    }
+    auto T = [&](int i) { return grid.at(f0 + i); };
+    float lf[kChunk], hf[kChunk], wg[kChunk], dg[kChunk];
+    lowF.renderAt(lf, count, T, grid.invSr);
+    highF.renderAt(hf, count, T, grid.invSr);
+    wetG.renderAt(wg, count, T, grid.invSr);
+    dryG.renderAt(dg, count, T, grid.invSr);
+    const float* cv = curve ? curve->data() : nullptr;
+    const int cn = curve ? (int) curve->size() : 0;
+    for (int i = 0; i < count; ++i)
+    {
+        if (lf[i] != lastLow)
+        {
+            lastLow = lf[i];
+            low.setHighpass(lastLow, sr, 0.7);
+            lowR.setHighpass(lastLow, sr, 0.7);
+        }
+        if (hf[i] != lastHigh)
+        {
+            lastHigh = hf[i];
+            high.setLowpass(lastHigh, sr, 0.5);
+            highR.setLowpass(lastHigh, sr, 0.5);
+        }
+        float x = bufL[i];
+        if (!std::isfinite(x)) x = 0; // native guard: NaN would poison the filter state
+        x = high.process(low.process(x));
+        const float shaped = shaper.process(x, cv, cn);
+        bufL[i] = dg[i] * x + wg[i] * shaped;
+        float xr = bufR[i];
+        if (!std::isfinite(xr)) xr = 0;
+        xr = highR.process(lowR.process(xr));
+        const float shapedR = shaperR.process(xr, cv, cn);
+        bufR[i] = dg[i] * xr + wg[i] * shapedR;
+    }
+    for (int done = 0; done < count;)
+    {
+        if (glue.framesToQuantumEnd() == dsp::DynamicsCompressor::kQuantum)
+        {
+            const double t = T(done);
+            glueQ = { (float) glueThr.foldValueAt(t), 30.0f, (float) glueRatio.foldValueAt(t), 0.02f, 0.25f };
+        }
+        const int n = std::min(count - done, glue.framesToQuantumEnd());
+        glue.processStereo(bufL + done, bufR + done, bufL + done, bufR + done, n, glueQ);
+        limiter.processStereo(bufL + done, bufR + done, bufL + done, bufR + done, n, limiterQ);
+        done += n;
+    }
+    reductionDb.store(glue.reduction() + limiter.reduction(), std::memory_order_relaxed);
+}
 } // namespace phase

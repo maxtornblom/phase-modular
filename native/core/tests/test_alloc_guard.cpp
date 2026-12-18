@@ -413,3 +413,71 @@ TEST_CASE("process() performs zero heap allocations/frees with the modular rack 
     CHECK(noteCount > 300);
     CHECK(energy > 1.0);
 }
+
+TEST_CASE("process() performs zero heap allocations/frees with stereo (source pan, mixer pan, stereo into effects, graph swaps)")
+{
+    Engine::setMasterBypassForTests(false); // the stereo master chain too
+    PatchSnapshot s;
+    s.bpm = 126;
+    s.modules = { clockModule(),
+                  drumsModule(fourOnFloor()),
+                  bassModule(notePattern({ 0, 2, 4, 1 })),
+                  leadModule(notePattern({ 0, 4, 2, 5 })),
+                  oscModule("osc", 330, 0.3),
+                  mixerModule("mix", { 0.8, 0.8, 0.8 }, 0.9),
+                  outputModule() };
+    ModuleSnapshot rev;
+    rev.id = "rev";
+    rev.type = ModuleType::reverb;
+    rev.params = { { "size", 1.0 } };
+    s.modules.push_back(rev);
+    s.cables = { cable("c1", "clk", "out", "drm", "clk"), cable("c2", "clk", "out", "bas", "clk"),
+                 cable("c3", "clk", "out", "led", "clk"), cable("a1", "drm", "out", "mix", "in1"),
+                 cable("a2", "bas", "out", "mix", "in2"), cable("a3", "osc", "out", "mix", "in3"),
+                 cable("a4", "led", "out", "rev", "in"),  cable("a5", "rev", "out", "out", "in"),
+                 cable("a6", "mix", "out", "out", "in"),  cable("a7", "led", "out", "mix", "in4") };
+    Engine e;
+    e.prepare(48000, 480);
+    e.seed(5);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(480), r(480);
+    float* out[2] = { l.data(), r.data() };
+    std::vector<NoteOut> nb(256);
+    NoteBlock notes { nb.data(), (int) nb.size(), 0 };
+    long total = 0, totalFrees = 0;
+    double energy = 0, diff = 0;
+    for (int i = 0; i < 1200; ++i)
+    {
+        if (i % 53 == 0) // pan edits flip modules between mono and stereo: new buffer layouts on every swap
+        {
+            const int k = i / 53;
+            setParam(s.modules[1], "pan", k % 3 == 0 ? 0.0 : -0.6);
+            setParam(s.modules[2], "pan", k % 2 ? 0.4 : 0.0);
+            setParam(s.modules[3], "pan", (k % 5) * 0.4 - 0.8);
+            setParam(s.modules[4], "pan", k % 4 == 1 ? 1.0 : 0.0);
+            setParam(s.modules[5], "pan1", k % 2 ? -1.0 : 0.3);
+            setParam(s.modules[5], "pan3", k % 3 ? 0.7 : 0.0);
+            e.setSnapshot(s);
+        }
+        if (i == 600) e.stop();
+        if (i == 650) e.play();
+        armed = true;
+        e.process(out, 2, (i % 7 == 0) ? 333 : 480, notes);
+        armed = false;
+        total += allocations.exchange(0);
+        totalFrees += frees.exchange(0);
+        for (size_t j = 0; j < l.size(); ++j)
+        {
+            energy += (double) l[j] * l[j];
+            diff += std::fabs((double) l[j] - r[j]);
+        }
+        e.drainActivity([](const ActivityOut&) {});
+        e.collectGarbage();
+    }
+    Engine::setMasterBypassForTests(true);
+    CHECK(total == 0);
+    CHECK(totalFrees == 0);
+    CHECK(energy > 1.0);
+    CHECK(diff > 1.0); // it really rendered stereo
+}

@@ -54,10 +54,16 @@ void AudioOut::audioDeviceIOCallbackWithContext(const float* const*, int, float*
     auto w = ringWrite_.load(std::memory_order_relaxed);
     for (int i = 0; i < n; ++i) ring_[(w++) & (kRing - 1)].store(0.5f * (left_[(size_t) i] + right_[(size_t) i]), std::memory_order_relaxed);
     ringWrite_.store(w, std::memory_order_release);
+    // channel 0 = L, 1 = R, any further channels silent; a mono device gets the fold 0.5 * (L + R)
     for (int ch = 0; ch < numOut; ++ch)
     {
         if (out[ch] == nullptr) continue;
-        std::memcpy(out[ch], ch == 0 ? left_.data() : right_.data(), sizeof(float) * (size_t) n);
+        if (numOut == 1)
+            for (int i = 0; i < n; ++i) out[ch][i] = 0.5f * (left_[(size_t) i] + right_[(size_t) i]);
+        else if (ch < 2)
+            std::memcpy(out[ch], ch == 0 ? left_.data() : right_.data(), sizeof(float) * (size_t) n);
+        else
+            std::memset(out[ch], 0, sizeof(float) * (size_t) n);
     }
 }
 

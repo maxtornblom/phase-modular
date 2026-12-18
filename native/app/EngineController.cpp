@@ -324,8 +324,11 @@ void EngineController::pump()
     {
         // the audio device thread renders; this timer only reads events and meters for the UI
         deliverActivity();
-        peak_ = engine_.meters().masterPeak;
+        const phase::MeterView mv = engine_.meters();
+        peak_ = mv.masterPeak;
         level_ = std::max(peak_, level_ * 0.9);
+        levelL_ = std::max((double) mv.peakL, levelL_ * 0.9);
+        levelR_ = std::max((double) mv.peakR, levelR_ * 0.9);
         engine_.collectGarbage();
         emit changed();
         return;
@@ -333,17 +336,23 @@ void EngineController::pump()
     const qint64 now = clock_.nsecsElapsed();
     owed_ += double(now - last_) * 1e-9 * sampleRate_;
     last_ = now;
-    double peak = 0;
+    double peakL = 0, peakR = 0;
     while (owed_ >= block_)
     {
         owed_ -= block_;
         float* out[2] = { left_.data(), right_.data() };
         phase::NoteBlock nb { notes_.data(), (int) notes_.size(), 0 };
         engine_.process(out, 2, block_, nb);
-        for (int i = 0; i < block_; ++i) peak = std::max(peak, (double) std::abs(left_[(size_t) i]));
+        for (int i = 0; i < block_; ++i)
+        {
+            peakL = std::max(peakL, (double) std::abs(left_[(size_t) i]));
+            peakR = std::max(peakR, (double) std::abs(right_[(size_t) i]));
+        }
     }
     deliverActivity();
-    level_ = std::max(peak, level_ * 0.9);
+    level_ = std::max(std::max(peakL, peakR), level_ * 0.9);
+    levelL_ = std::max(peakL, levelL_ * 0.9);
+    levelR_ = std::max(peakR, levelR_ * 0.9);
     engine_.collectGarbage();
     emit changed();
 }
