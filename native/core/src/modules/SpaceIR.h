@@ -10,5 +10,6 @@
 namespace phase
 {
 /** Message thread (allocates). Math.random() is a fixed-seed Rng, so the IR is deterministic per `seed`. */
-std::shared_ptr<const dsp::ConvolverIR> makeSpaceIR(double sr, double seconds, double damp, uint32_t seed);
+/** `channel` -1: the mono downmix (IR0 + IR1) / 2; 0 / 1: that channel of the stereo response alone (same scale). */
+std::shared_ptr<const dsp::ConvolverIR> makeSpaceIR(double sr, double seconds, double damp, uint32_t seed, int channel = -1);
 } // namespace phase

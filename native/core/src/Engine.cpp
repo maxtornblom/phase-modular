@@ -148,6 +148,7 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::perc: return NodeKind::drumvoice;
         case ModuleType::mixer: return NodeKind::mixer;
         case ModuleType::acid: return NodeKind::bass; // BassState / BassParams, played from `gate` / `cv`
+        case ModuleType::width: return NodeKind::width;
         default: return NodeKind::silent;
     }
 }
@@ -265,9 +266,11 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<ToneGenState> tone;
         std::shared_ptr<DrumSeqState> drumseq;
         std::shared_ptr<MixerState> mixer;
-        std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs; // every convolver the audio thread may still hold
-        std::string reverbKey;                                         // IR key of reverbConvs.back()
-        double reverbSize = 0, reverbRate = 0;                         // ... and its (clamped) size / sample rate
+        std::shared_ptr<WidthState> width;
+        // Reverb convolvers per IR channel (kReverbMono: the mono downmix; kReverbL / kReverbR: the stereo mode's IR0 / IR1).
+        std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs[3]; // every convolver the audio thread may still hold
+        std::string reverbKey[3];                                         // IR key of reverbConvs[c].back()
+        double reverbSize[3] {}, reverbRate[3] {};                        // ... and its (clamped) size / sample rate
         int curveMode = 0; // distortion curve cache key (with curveDrive)
         // Pattern revisions are content-based: the same pattern always gets the same revision, so compiling scene
         // graphs (or switching back to an earlier pattern) never makes a module restart its runtime pattern.
@@ -318,14 +321,25 @@ struct Engine::Impl final : ModuleHost
     }
 
     // Reverb impulse responses (makeImpulse(size, 0.5), cached per size at 0.1 s steps like the TS irCache).
-    std::unordered_map<std::string, std::shared_ptr<const dsp::ConvolverIR>> reverbIRs;
-    std::shared_ptr<dsp::ConvolverState> reverbConv(Live& lv, double size, double rate)
+    static constexpr int kReverbMono = 0, kReverbL = 1, kReverbR = 2;
+    static void reverbIRKey(char (&key)[64], double size, double rate, int ch)
     {
-        if (!std::isfinite(size)) return lv.reverbConvs.empty() ? nullptr : lv.reverbConvs.back();
+        static constexpr const char* kSuffix[3] = { "", ":L", ":R" };
+        std::snprintf(key, sizeof key, "%.1f:%g%s", size, rate, kSuffix[ch]);
+    }
+    static std::shared_ptr<const dsp::ConvolverIR> reverbIR(double rate, double size, int ch)
+    {
+        return makeSpaceIR(rate, size, 0.5, 0x5EB3u, ch - 1); // channel -1 = mono downmix, 0 / 1 = IR0 / IR1
+    }
+    std::unordered_map<std::string, std::shared_ptr<const dsp::ConvolverIR>> reverbIRs;
+    std::shared_ptr<dsp::ConvolverState> reverbConv(Live& lv, double size, double rate, int ch = kReverbMono)
+    {
+        auto& convs = lv.reverbConvs[ch];
+        if (!std::isfinite(size)) return convs.empty() ? nullptr : convs.back();
         size = std::clamp(size, 0.01, 30.0); // bound the IR memory; the knob range is 0.3-10 s
         char key[64];
-        std::snprintf(key, sizeof key, "%.1f:%g", size, rate);
-        if (!lv.reverbConvs.empty() && lv.reverbKey == key) return lv.reverbConvs.back();
+        reverbIRKey(key, size, rate, ch);
+        if (!convs.empty() && lv.reverbKey[ch] == key) return convs.back();
         auto& ir = reverbIRs[key];
         if (!ir)
         {
@@ -334,16 +348,16 @@ struct Engine::Impl final : ModuleHost
                 reverbIRs.clear();
                 ir = nullptr;
             }
-            ir = makeSpaceIR(rate, size, 0.5, 0x5EB3u);
+            ir = reverbIR(rate, size, ch);
         }
         // drop convolvers nobody but this list references (none is in use by a graph or the audio thread)
-        std::erase_if(lv.reverbConvs, [](const auto& c) { return c.use_count() == 1; });
+        std::erase_if(convs, [](const auto& c) { return c.use_count() == 1; });
         auto conv = std::make_shared<dsp::ConvolverState>();
         conv->setIR(ir);
-        lv.reverbConvs.push_back(conv);
-        lv.reverbKey = key;
-        lv.reverbSize = size;
-        lv.reverbRate = rate;
+        convs.push_back(conv);
+        lv.reverbKey[ch] = key;
+        lv.reverbSize[ch] = size;
+        lv.reverbRate[ch] = rate;
         return conv;
     }
 
@@ -513,7 +527,12 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::reverb) lv.reverb = std::make_shared<ReverbState>(cm.handle);
                 if (cm.kind == NodeKind::extra) lv.extra = std::make_shared<ExtraFxState>(cm.handle);
                 if (cm.kind == NodeKind::tone) lv.tone = std::make_shared<ToneGenState>(cm.handle);
+                if (cm.kind == NodeKind::width) lv.width = std::make_shared<WidthState>(cm.handle);
             }
+            // Stereo mode (`stereo` select, 'mono' by default and omitted from files): see CompiledModule::stereoMode.
+            if (cm.kind == NodeKind::reverb || cm.kind == NodeKind::delay || cm.kind == NodeKind::chorus || cm.kind == NodeKind::flanger
+                || cm.kind == NodeKind::compressor || ms.type == ModuleType::tremolo)
+                cm.stereoMode = str(ms, "stereo", "mono") == "stereo";
             if (cm.kind == NodeKind::clock)
             {
                 const ParamValue* rate = findParam(ms, "rate");
@@ -862,9 +881,20 @@ struct Engine::Impl final : ModuleHost
                 p->damp = num(ms, "damp", 0.4);
                 p->predelay = num(ms, "predelay", 0.02);
                 p->mix = num(ms, "mix", 0.35);
-                p->conv = reverbConv(lv, p->size, sr);
+                if (cm.stereoMode)
+                {
+                    p->conv = reverbConv(lv, p->size, sr, kReverbL);
+                    p->convR = reverbConv(lv, p->size, sr, kReverbR);
+                }
+                else p->conv = reverbConv(lv, p->size, sr);
                 cm.reverbParams = std::move(p);
                 cm.reverb = lv.reverb;
+            }
+            else if (cm.kind == NodeKind::width)
+            {
+                cm.widthParams = std::make_unique<WidthParams>(
+                    WidthParams { num(ms, "width", 1), num(ms, "bassHz", 120), num(ms, "haas", 0) });
+                cm.width = lv.width;
             }
             else if (cm.kind == NodeKind::drumseq)
             {
@@ -1061,9 +1091,11 @@ struct Engine::Impl final : ModuleHost
                 case NodeKind::output:
                 case NodeKind::bypass: m.stereoOut = anyStereo; break;
                 case NodeKind::silent: m.stereoOut = false; break;
-                default: // effects: mono for now, a stereo input is folded
-                    m.stereoOut = false;
-                    m.foldIn = anyStereo;
+                case NodeKind::width: m.stereoOut = true; break;
+                default: // effects: stereo in stereo mode, else mono (a stereo input is folded)
+                    m.stereoIn = anyStereo;
+                    m.stereoOut = m.stereoMode;
+                    m.foldIn = anyStereo && !m.stereoMode;
                     break;
             }
         }
@@ -1080,11 +1112,11 @@ struct Engine::Impl final : ModuleHost
         }
 
         g->buffers.assign((n + nStereo) * kChunk, 0.0f);
-        size_t r = n;
+        size_t rNext = n;
         for (size_t i = 0; i < n; ++i)
         {
             g->modules[i].buf = g->buffers.data() + i * kChunk;
-            if (g->modules[i].stereoOut) g->modules[i].bufR = g->buffers.data() + (r++) * kChunk;
+            if (g->modules[i].stereoOut) g->modules[i].bufR = g->buffers.data() + (rNext++) * kChunk;
         }
 
         // song
@@ -1195,6 +1227,7 @@ struct Engine::Impl final : ModuleHost
             if (m.bitcrusher) m.bitcrusher->adopt(*m.bitcrusherParams, now);
             if (m.compressor) m.compressor->adopt(*m.compressorParams, now);
             if (m.reverb) m.reverb->adopt(*m.reverbParams, now);
+            if (m.width) m.width->adopt(*m.widthParams, now);
             if (!m.track) continue;
             if (m.drums) m.drums->adopt(*m.drumsParams);
             if (m.bass) m.bass->adopt(*m.bassParams, now);
@@ -1492,14 +1525,32 @@ struct Engine::Impl final : ModuleHost
                         break;
                     case NodeKind::pad: m.pad->render(*m.padParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n)); break;
                     case NodeKind::delay:
+                        if (m.stereoOut)
+                        {
+                            sumInputsStereo(G, m, n);
+                            m.delay->renderStereo(m.buf, m.bufR, n, grid, frame, m.stereoIn);
+                            break;
+                        }
                         sumInputs(G, m, n);
                         m.delay->render(m.buf, m.buf, n, grid, frame); // in place: each sample is read before it is written
                         break;
                     case NodeKind::chorus:
+                        if (m.stereoOut)
+                        {
+                            sumInputsStereo(G, m, n);
+                            m.chorus->renderStereo(m.buf, m.bufR, n, grid, frame);
+                            break;
+                        }
                         sumInputs(G, m, n);
                         m.chorus->render(m.buf, m.buf, n, grid, frame);
                         break;
                     case NodeKind::flanger:
+                        if (m.stereoOut)
+                        {
+                            sumInputsStereo(G, m, n);
+                            m.flanger->renderStereo(m.buf, m.bufR, n, grid, frame);
+                            break;
+                        }
                         sumInputs(G, m, n);
                         m.flanger->render(m.buf, m.buf, n, grid, frame);
                         break;
@@ -1516,6 +1567,12 @@ struct Engine::Impl final : ModuleHost
                         m.bitcrusher->process(m.buf, n, grid, frame);
                         break;
                     case NodeKind::compressor:
+                        if (m.stereoOut)
+                        {
+                            sumInputsStereo(G, m, n);
+                            m.compressor->processStereo(m.buf, m.bufR, n, grid, frame);
+                            break;
+                        }
                         sumInputs(G, m, n);
                         m.compressor->process(m.buf, n, grid, frame);
                         break;
@@ -1523,12 +1580,28 @@ struct Engine::Impl final : ModuleHost
                         m.tone->render(*m.toneParams, m.buf, n, grid, frame, G.harmony.key, modSum(G, m, ModPort::cut, cut, n), modSum(G, m, ModPort::pitch, pitch, n));
                         break;
                     case NodeKind::extra:
+                        if (m.stereoOut) // tremolo in stereo mode: auto-pan
+                        {
+                            sumInputsStereo(G, m, n);
+                            m.extra->autoPan(*m.extraParams, m.buf, m.bufR, n, grid, frame);
+                            break;
+                        }
                         sumInputs(G, m, n);
                         m.extra->process(*m.extraParams, m.buf, n, grid, frame, G.bpm, tStart.load(std::memory_order_relaxed));
                         break;
                     case NodeKind::reverb:
+                        if (m.stereoOut)
+                        {
+                            sumInputsStereo(G, m, n);
+                            m.reverb->renderStereo(m.buf, m.bufR, n, grid, frame);
+                            break;
+                        }
                         sumInputs(G, m, n);
                         m.reverb->render(m.buf, m.buf, n, grid, frame);
+                        break;
+                    case NodeKind::width:
+                        sumInputsStereo(G, m, n);
+                        m.width->process(m.buf, m.bufR, n, grid, frame);
                         break;
                     case NodeKind::bypass:
                     case NodeKind::output:
@@ -1659,15 +1732,16 @@ void Engine::prepare(double sampleRate, int maxBlock)
     }
     I.reverbIRs.clear(); // reverb IRs depend on the sample rate too; re-set every convolver (not concurrent with process())
     for (auto& [id, lv] : I.live)
-        if (!lv.reverbConvs.empty() && lv.reverbRate != sampleRate)
-        {
-            const auto ir = makeSpaceIR(sampleRate, lv.reverbSize, 0.5, 0x5EB3u);
-            for (auto& c : lv.reverbConvs) c->setIR(ir);
-            lv.reverbRate = sampleRate;
-            char key[64];
-            std::snprintf(key, sizeof key, "%.1f:%g", lv.reverbSize, sampleRate);
-            lv.reverbKey = key;
-        }
+        for (int ch = 0; ch < 3; ++ch)
+            if (!lv.reverbConvs[ch].empty() && lv.reverbRate[ch] != sampleRate)
+            {
+                const auto ir = Impl::reverbIR(sampleRate, lv.reverbSize[ch], ch);
+                for (auto& c : lv.reverbConvs[ch]) c->setIR(ir);
+                lv.reverbRate[ch] = sampleRate;
+                char key[64];
+                Impl::reverbIRKey(key, lv.reverbSize[ch], sampleRate, ch);
+                lv.reverbKey[ch] = key;
+            }
 }
 
 void Engine::setMasterBypassForTests(bool bypass) { gMasterBypass.store(bypass); }

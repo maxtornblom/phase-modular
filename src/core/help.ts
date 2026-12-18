@@ -78,6 +78,10 @@ const PARAMS: Record<string, string> = {
   pan4: 'Stereo position of mixer channel 4',
   pan5: 'Stereo position of mixer channel 5',
   pan6: 'Stereo position of mixer channel 6',
+  stereo: 'Mono: the classic effect. Stereo: a stereo version with separate left and right sides',
+  width: 'Stereo width: 0 = mono, 1 = unchanged, 2 = extra wide',
+  bassHz: 'Below this frequency the sound is not widened, so the bass stays in the centre',
+  haas: 'Delays the right side by a few milliseconds: makes a mono sound wider',
 };
 
 const PORTS: Record<string, string> = {

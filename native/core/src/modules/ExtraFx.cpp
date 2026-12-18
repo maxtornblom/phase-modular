@@ -137,4 +137,15 @@ void ExtraFxState::process(const ExtraParams& p, float* buf, int n, const TimeGr
         }
     }
 }
+
+void ExtraFxState::autoPan(const ExtraParams& p, float* l, float* r, int n, const TimeGrid& grid, int64_t f0) noexcept
+{
+    const double rate = std::clamp(p.a, 0.1, 30.0), depth = std::clamp(p.b, 0.0, 1.0);
+    for (int i = 0; i < n; ++i)
+    {
+        const double lfo = 0.5 + 0.5 * std::sin(2 * kPi * rate * grid.at(f0 + i));
+        l[i] = (float) (l[i] * (1 - depth * (1 - lfo)));
+        r[i] = (float) (r[i] * (1 - depth * lfo));
+    }
+}
 } // namespace phase

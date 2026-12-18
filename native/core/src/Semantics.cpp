@@ -44,7 +44,7 @@ constexpr PortList L(const PortDef (&a)[N]) { return { a, (int) N }; }
 constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "pad", "sequencer", "lfo",
                                    "reverb", "delay", "distortion", "lowpass", "highpass", "compressor",
                                    "bitcrusher", "chorus", "flanger", "fold", "eq", "duck", "tremolo", "ringmod", "transient", "noise", "osc", "drone",
-                                   "drumseq", "kick", "snare", "clap", "hat", "perc", "mixer", "acid" };
+                                   "drumseq", "kick", "snare", "clap", "hat", "perc", "mixer", "acid", "width" };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == (size_t) ModuleType::unknown, "kNames must list every ModuleType");
 } // namespace
 
@@ -85,7 +85,8 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::duck:
         case ModuleType::tremolo:
         case ModuleType::ringmod:
-        case ModuleType::transient: return L(pFx);
+        case ModuleType::transient:
+        case ModuleType::width: return L(pFx);
         case ModuleType::unknown: break;
     }
     return { nullptr, 0 };

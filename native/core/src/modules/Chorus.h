@@ -4,7 +4,9 @@
 //  - LFOs start at creation (phase 0); frequencies glide (15 ms) from the OscillatorNode default 440 Hz,
 //    LFO gains from the GainNode default 1 to depth * 0.006 s. delayTime = 0.008 + lfo * gain, clamped [0, 0.05].
 //  - mix: equal-power dry/wet. No feedback cycle. Both lines carry the same input, so one buffer serves both
-//    read taps (bit-identical to two lines). Mono engine: output = dry * x + wet * (L + R) / 2.
+//    read taps (bit-identical to two lines). Mono (default): output = dry * x + wet * (L + R) / 2.
+//  - Stereo (`stereo` = 'stereo', renderStereo): the input's mid feeds the line, tap L goes to L and tap R to R,
+//    the dry keeps the input's L / R: the mid of the output is the mono output (up to float rounding).
 #pragma once
 
 #include "Tick.h"
@@ -36,6 +38,8 @@ public:
     // --- audio thread ---
     void adopt(const ChorusParams& p, double now) noexcept;
     void render(const float* in, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** Stereo mode, in place on l / r. */
+    void renderStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0) noexcept;
 
 private:
     dsp::AutomatedParam freq[2] { dsp::AutomatedParam { 440 }, dsp::AutomatedParam { 440 } };

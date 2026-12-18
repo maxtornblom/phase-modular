@@ -481,3 +481,84 @@ TEST_CASE("process() performs zero heap allocations/frees with stereo (source pa
     CHECK(energy > 1.0);
     CHECK(diff > 1.0); // it really rendered stereo
 }
+
+TEST_CASE("process() performs zero heap allocations/frees with stereo effects and width (mode toggles, size / knob edits, graph swaps)")
+{
+    Engine::setMasterBypassForTests(false);
+    auto fx = [](const char* id, ModuleType t, std::vector<std::pair<std::string, ParamValue>> p) {
+        ModuleSnapshot m;
+        m.id = id;
+        m.type = t;
+        m.params = std::move(p);
+        return m;
+    };
+    PatchSnapshot s;
+    s.bpm = 124;
+    s.modules = { clockModule(),
+                  drumsModule(fourOnFloor()),
+                  leadModule(notePattern({ 0, 4, 2, 5 })),
+                  oscModule("osc", 330, 0.3),
+                  fx("dly", ModuleType::delay, { { "stereo", std::string("stereo") } }),
+                  fx("cho", ModuleType::chorus, { { "stereo", std::string("stereo") } }),
+                  fx("fla", ModuleType::flanger, { { "stereo", std::string("stereo") } }),
+                  fx("rev", ModuleType::reverb, { { "size", 1.0 }, { "stereo", std::string("stereo") } }),
+                  fx("trm", ModuleType::tremolo, { { "stereo", std::string("stereo") } }),
+                  fx("cmp", ModuleType::compressor, { { "stereo", std::string("stereo") } }),
+                  fx("wid", ModuleType::width, { { "width", 1.6 }, { "haas", 8.0 } }),
+                  fx("wd2", ModuleType::width, { { "width", 0.4 } }),
+                  outputModule() };
+    s.cables = { cable("c1", "clk", "out", "drm", "clk"), cable("c2", "clk", "out", "led", "clk"),
+                 cable("a1", "drm", "out", "dly", "in"),  cable("a2", "dly", "out", "cho", "in"),
+                 cable("a3", "cho", "out", "fla", "in"),  cable("a4", "fla", "out", "rev", "in"),
+                 cable("a5", "rev", "out", "wid", "in"),  cable("a6", "wid", "out", "out", "in"),
+                 cable("b1", "led", "out", "trm", "in"),  cable("b2", "trm", "out", "cmp", "in"),
+                 cable("b3", "cmp", "out", "out", "in"),  cable("b4", "osc", "out", "wd2", "in"),
+                 cable("b5", "wd2", "out", "dly", "in") };
+    Engine e;
+    e.prepare(48000, 480);
+    e.seed(9);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(480), r(480);
+    float* out[2] = { l.data(), r.data() };
+    std::vector<NoteOut> nb(256);
+    NoteBlock notes { nb.data(), (int) nb.size(), 0 };
+    long total = 0, totalFrees = 0;
+    double energy = 0, diff = 0;
+    for (int i = 0; i < 1200; ++i)
+    {
+        if (i % 47 == 0 && i > 0) // stereo <-> mono toggles, reverb size changes (debounced swaps), knob edits, pans
+        {
+            const int k = i / 47;
+            const std::string mode = k % 3 == 2 ? "mono" : "stereo";
+            for (int m = 4; m <= 9; ++m) setParam(s.modules[(size_t) m], "stereo", (m + k) % 4 == 0 ? std::string("mono") : mode);
+            setParam(s.modules[7], "size", 0.8 + 0.3 * (k % 4));
+            setParam(s.modules[10], "width", (k % 5) * 0.5);
+            setParam(s.modules[10], "haas", (k % 4) * 9.0);
+            setParam(s.modules[10], "bassHz", 80.0 + 40 * (k % 3));
+            setParam(s.modules[11], "width", k % 2 ? 2.0 : 0.0);
+            setParam(s.modules[3], "pan", k % 2 ? -0.5 : 0.0);
+            setParam(s.modules[4], "pingpong", k % 2 == 0);
+            e.setSnapshot(s);
+        }
+        if (i == 600) e.stop();
+        if (i == 650) e.play();
+        armed = true;
+        e.process(out, 2, (i % 7 == 0) ? 333 : 480, notes);
+        armed = false;
+        total += allocations.exchange(0);
+        totalFrees += frees.exchange(0);
+        for (size_t j = 0; j < l.size(); ++j)
+        {
+            energy += (double) l[j] * l[j];
+            diff += std::fabs((double) l[j] - r[j]);
+        }
+        e.drainActivity([](const ActivityOut&) {});
+        e.collectGarbage();
+    }
+    Engine::setMasterBypassForTests(true);
+    CHECK(total == 0);
+    CHECK(totalFrees == 0);
+    CHECK(energy > 1.0);
+    CHECK(diff > 1.0);
+}

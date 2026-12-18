@@ -71,4 +71,48 @@ void DelayState::render(const float* in, float* out, int count, const TimeGrid& 
         out[i] = db[i] * x + wb[i] * wet;
     }
 }
+
+void DelayState::renderStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0, bool stereoIn) noexcept
+{
+    const double dt = grid.invSr, sr = grid.sr;
+    auto T = [&](int i) { return grid.at(f0 + i); };
+    float dtb[kChunk], gb[kChunk], fq[kChunk], db[kChunk], wb[kChunk];
+    delayTime.renderAt(dtb, count, T, dt);
+    fb.renderAt(gb, count, T, dt);
+    toneF.renderAt(fq, count, T, dt);
+    mixG.dry.renderAt(db, count, T, dt);
+    mixG.wet.renderAt(wb, count, T, dt);
+    for (int i = 0; i < count; ++i)
+    {
+        if (fq[i] != lastF || sr != lastSr)
+        {
+            lastF = fq[i];
+            lastSr = sr;
+            toneL.setLowpass(lastF, sr, 1);
+            toneR.setLowpass(lastF, sr, 1);
+        }
+        const float xl = l[i], xr = r[i], g = gb[i];
+        const double d = std::clamp((double) dtb[i], 0.0, kMaxDelay) * sr;
+        float hl, hr;
+        if (!ping)
+        {
+            hl = toneL.process(dl.process(xl + g * staleL.stale(), d));
+            hr = toneR.process(dr.process(xr + g * staleR.stale(), d));
+        }
+        else
+        {
+            hr = toneR.process(dr.process(stereoIn ? xr + g * staleL.stale() : g * staleL.stale(), d));
+            hl = toneL.process(dl.process(xl + g * hr, d));
+        }
+        staleL.push(hl);
+        staleR.push(hr);
+        if (!std::isfinite(hl) || !std::isfinite(hr))
+        {
+            clearState();
+            hl = hr = 0;
+        }
+        l[i] = db[i] * xl + wb[i] * hl;
+        r[i] = db[i] * xr + wb[i] * hr;
+    }
+}
 } // namespace phase

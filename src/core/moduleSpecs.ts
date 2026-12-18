@@ -52,6 +52,8 @@ const level = knob('level', 'LEVEL', 0, 1, 0.8);
 const mix = (def: number) => knob('mix', 'MIX', 0, 1, def);
 /** Stereo position (-1 left .. 1 right). omitDefault: older patches / presets / generated racks stay byte-identical. */
 const pan: ParamDef = { ...knob('pan', 'PAN', -1, 1, 0), omitDefault: true };
+/** Stereo mode of an effect ('mono' = the classic mono effect). omitDefault: older patches / presets stay byte-identical. */
+const stereoMode: ParamDef = { ...sel('stereo', 'STEREO', optsL(['mono', 'Mono'], ['stereo', 'Stereo']), 'mono'), omitDefault: true };
 
 export const DRUM_STYLES = optsL(
   ['four', 'Four'],
@@ -316,7 +318,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     color: '#8ecae6',
     width: 190,
     ports: [audioIn, audioOut],
-    params: [knob('size', 'SIZE', 0.3, 10, 3, { curve: 'exp', unit: 's' }), knob('damp', 'DAMP', 0, 1, 0.4), knob('predelay', 'PRE', 0, 0.2, 0.02, { unit: 's' }), mix(0.35)],
+    params: [knob('size', 'SIZE', 0.3, 10, 3, { curve: 'exp', unit: 's' }), knob('damp', 'DAMP', 0, 1, 0.4), knob('predelay', 'PRE', 0, 0.2, 0.02, { unit: 's' }), mix(0.35), stereoMode],
     description: 'Algorithmic convolution reverb.',
   },
   delay: {
@@ -333,6 +335,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('tone', 'TONE', 400, 12000, 3500, { curve: 'exp', unit: 'Hz' }),
       tog('pingpong', 'PING', true),
       mix(0.3),
+      stereoMode,
     ],
     description: 'Tempo-synced stereo delay.',
   },
@@ -389,6 +392,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('attack', 'ATK', 0.001, 0.3, 0.01, { curve: 'exp', unit: 's' }),
       knob('release', 'REL', 0.02, 1, 0.2, { curve: 'exp', unit: 's' }),
       knob('makeup', 'GAIN', 0, 24, 4, { unit: 'dB' }),
+      stereoMode,
     ],
     description: 'Dynamics compressor.',
   },
@@ -415,6 +419,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('rate', 'RATE', 0.1, 5, 0.8, { curve: 'exp', unit: 'Hz' }),
       knob('depth', 'DEPTH', 0, 1, 0.5),
       mix(0.5),
+      stereoMode,
     ],
     description: 'Stereo chorus with LFO-modulated delay lines.',
   },
@@ -469,8 +474,8 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     color: '#8ecae6',
     width: 150,
     ports: [audioIn, audioOut],
-    params: [knob('rate', 'RATE', 0.5, 20, 5, { curve: 'exp', unit: 'Hz' }), knob('depth', 'DEPTH', 0, 1, 0.5)],
-    description: 'Wobbles the level up and down.',
+    params: [knob('rate', 'RATE', 0.5, 20, 5, { curve: 'exp', unit: 'Hz' }), knob('depth', 'DEPTH', 0, 1, 0.5), stereoMode],
+    description: 'Wobbles the level up and down. In stereo mode it pans the sound from side to side.',
   },
   ringmod: {
     type: 'ringmod',
@@ -554,6 +559,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('depth', 'DEPTH', 0, 1, 0.5),
       knob('feedback', 'FDBK', 0, 0.95, 0.6),
       mix(0.5),
+      stereoMode,
     ],
     description: 'Flanger with LFO-modulated comb filter and feedback.',
   },
@@ -677,10 +683,25 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ],
     description: 'Monophonic acid bass voice. GATE and CV come from a Sequencer; CUT takes an LFO.',
   },
+  width: {
+    type: 'width',
+    label: 'Width',
+    short: 'WID',
+    category: 'effect',
+    color: '#8ecae6',
+    width: 190,
+    ports: [audioIn, audioOut],
+    params: [
+      knob('width', 'WIDTH', 0, 2, 1),
+      knob('bassHz', 'BASS', 20, 500, 120, { curve: 'exp', unit: 'Hz' }),
+      knob('haas', 'HAAS', 0, 30, 0, { unit: 'ms' }),
+    ],
+    description: 'Stereo width: 0 is mono, 1 leaves the sound as it is, 2 is extra wide. The bass below BASS stays centred. HAAS delays the right side to widen a mono sound.',
+  },
 };
 
 export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid'];
-export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer'];
+export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};

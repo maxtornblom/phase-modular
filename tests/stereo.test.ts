@@ -1,7 +1,9 @@
 // Stereo part 1: `pan` on the source modules and pan1..pan6 on the mixer are omitDefault knobs, so files, presets,
 // generated racks and the golden hashes stay byte-identical; a file that sets them keeps them.
 import { describe, expect, it } from 'vitest';
-import { SPECS, defaultParams } from '../src/core/moduleSpecs';
+import { SPECS, EFFECT_TYPES, defaultParams } from '../src/core/moduleSpecs';
+import { cableIsValid } from '../src/core/semantics';
+import { MODULAR_NATIVE_ONLY } from '../src/engine/registry';
 import { createModule, parsePatch, serializePatch, estimateHeight } from '../src/core/patch';
 import { PARAM_HELP } from '../src/core/help';
 import { patchView } from '../src/logic/view';
@@ -30,7 +32,7 @@ describe('stereo pan params', () => {
     expect(Object.keys(defaultParams('mixer'))).toEqual(['level1', 'level2', 'level3', 'level4', 'level5', 'level6', 'master']);
   });
 
-  it('effects get no pan (not stereo-aware yet)', () => {
+  it('effects get no pan knob (their stereo is the `stereo` switch)', () => {
     for (const t of ['reverb', 'delay', 'chorus', 'lowpass', 'compressor'] as ModuleType[]) expect(SPECS[t].params.some((d) => d.id.startsWith('pan')), t).toBe(false);
   });
 
@@ -66,5 +68,60 @@ describe('stereo pan params', () => {
     const p = parsePatch(JSON.stringify({ version: 1, bpm: 120, modules: [{ id: 'k', type: 'kick', x: 0, y: 0, params: defaultParams('kick'), locked: false }, { id: 'm', type: 'mixer', x: 0, y: 0, params: defaultParams('mixer'), locked: false }], cables: [] }));
     const v = patchView(p);
     for (const l of v.layout) expect(l.params.some((d) => /^pan\d?$/.test(d.id)), l.id).toBe(false);
+  });
+});
+
+// Stereo part 2: the `stereo` select ('mono' | 'stereo') on the stereo-capable effects is omitDefault too, and the
+// native-only `width` module.
+const STEREO_FX: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'tremolo', 'compressor'];
+
+describe('stereo effects and width', () => {
+  it('the stereo-capable effects have an omitDefault stereo select (mono default)', () => {
+    for (const t of STEREO_FX) {
+      const p = SPECS[t].params.find((d) => d.id === 'stereo');
+      expect(p, t).toMatchObject({ kind: 'select', def: 'mono', omitDefault: true });
+      expect(p!.options!.map((o) => o.value), t).toEqual(['mono', 'stereo']);
+      expect(defaultParams(t), t).not.toHaveProperty('stereo');
+      expect(Object.keys(createModule(t, 0, 0).params), t).not.toContain('stereo');
+    }
+    for (const t of ['lowpass', 'highpass', 'distortion', 'bitcrusher', 'fold', 'eq', 'duck', 'ringmod', 'transient', 'mixer'] as ModuleType[])
+      expect(SPECS[t].params.some((d) => d.id === 'stereo'), t).toBe(false);
+    expect(PARAM_HELP.stereo).toBeTruthy();
+  });
+
+  it('the width module: spec, ports, params, short code, help, native only', () => {
+    const s = SPECS.width;
+    expect(s).toMatchObject({ type: 'width', short: 'WID', category: 'effect' });
+    expect(s.ports.map((p) => `${p.dir}:${p.id}:${p.type}`)).toEqual(['in:in:audio', 'out:out:audio']);
+    expect(s.params.map((p) => [p.id, p.min, p.max, p.def])).toEqual([['width', 0, 2, 1], ['bassHz', 20, 500, 120], ['haas', 0, 30, 0]]);
+    expect(defaultParams('width')).toEqual({ width: 1, bassHz: 120, haas: 0 });
+    for (const p of s.params) expect(PARAM_HELP[p.id], p.id).toBeTruthy();
+    expect(EFFECT_TYPES).toContain('width');
+    expect(MODULAR_NATIVE_ONLY).toContain('width');
+    expect(cableIsValid('osc', 'out', 'width', 'in')).toBe(true);
+    expect(cableIsValid('width', 'out', 'output', 'in')).toBe(true);
+    expect(cableIsValid('width', 'out', 'mixer', 'in2')).toBe(true);
+    expect(cableIsValid('lfo', 'out', 'width', 'in')).toBe(false);
+  });
+
+  it('an old effects file loads and re-serializes unchanged, without stereo; a stereo file keeps it', () => {
+    const mods = STEREO_FX.map((t, i) => ({ id: `f${i}`, type: t, x: 0, y: 0, params: defaultParams(t), locked: false }));
+    const old = { version: 1, bpm: 120, modules: mods, cables: [] };
+    const p = parsePatch(JSON.stringify(old));
+    for (const m of p.modules) expect(m.params, m.id).not.toHaveProperty('stereo');
+    expect(JSON.parse(serializePatch(parsePatch(serializePatch(p))))).toEqual(JSON.parse(serializePatch(p)));
+    for (const m of toEnginePatch(p).modules) expect(m.params).not.toHaveProperty('stereo');
+    const st = parsePatch(JSON.stringify({ ...old, modules: [...mods.map((m) => ({ ...m, params: { ...m.params, stereo: 'stereo' } })), { id: 'w', type: 'width', x: 0, y: 0, params: { width: 1.5, bassHz: 150, haas: 6 }, locked: false }] }));
+    const back = parsePatch(serializePatch(st));
+    for (const m of back.modules.filter((x) => x.id.startsWith('f'))) expect(m.params.stereo, m.id).toBe('stereo');
+    const w = toEnginePatch(back).modules.find((m) => m.id === 'w')!;
+    expect(w.type).toBe('width');
+    expect(w.params).toMatchObject({ width: 1.5, bassHz: 150, haas: 6 });
+  });
+
+  it('panel heights and the Qt rack layout ignore the stereo switch (no UI for it yet)', () => {
+    expect(estimateHeight('tremolo')).toBe(40 + 1 * 66 + 12);
+    const p = parsePatch(JSON.stringify({ version: 1, bpm: 120, modules: STEREO_FX.map((t, i) => ({ id: `f${i}`, type: t, x: 0, y: 0, params: { ...defaultParams(t), stereo: 'stereo' }, locked: false })), cables: [] }));
+    for (const l of patchView(p).layout) expect(l.params.some((d) => d.id === 'stereo'), l.id).toBe(false);
   });
 });

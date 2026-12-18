@@ -7,6 +7,10 @@
 //    and reads its previous-quantum output, so  w[n] = x[n] + g[n] * y[n - 128],  y[n] = w(n - d(n)).
 //    The feed-forward delay is d; the comb's loop delay is d + 128 frames (spec/Firefox: max(d, 128)).
 //    |g| <= 0.95 * 0.9 and linear interpolation never amplifies, so the loop is stable (|y| <= 6.9 max|x|).
+//  - Stereo (`stereo` = 'stereo', renderStereo): the comb runs as in mono on the input's mid (y). A second read
+//    tap yB of the same line follows the LFO half a cycle later (delay 0.003 - lfo * gain) and makes the side
+//    s = (yB - y) / 2: wet L = y + s, wet R = y - s, the dry keeps the input's L / R. The mid of the output is
+//    therefore exactly the mono output (up to float rounding), while L / R sweep in opposite directions.
 #pragma once
 
 #include "Tick.h"
@@ -34,6 +38,8 @@ public:
     // --- audio thread ---
     void adopt(const FlangerParams& p, double now) noexcept;
     void render(const float* in, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** Stereo mode, in place on l / r. */
+    void renderStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0) noexcept;
 
 private:
     dsp::AutomatedParam freq { 440 }, lfoGain { 1 }, fb { 1 };
