@@ -360,6 +360,17 @@ int main(int argc, char* argv[])
             collect(w->contentItem());
             std::sort(mods.begin(), mods.end(), [](QQuickItem* a, QQuickItem* b) { return a->y() != b->y() ? a->y() < b->y() : a->x() < b->x(); });
             const int total = int(mods.size());
+            // module items are destroyed and recreated on layout changes: remember ids, re-find the items on every use
+            QStringList modIds;
+            for (QQuickItem* m : mods) modIds << m->property("info").toMap().value("id").toString();
+            auto modItem = [&](int i) -> QQuickItem* {
+                QQuickItem* found = nullptr;
+                std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (!found && r->objectName() == "module" && r->property("info").toMap().value("id").toString() == modIds[i]) found = r; for (QQuickItem* c : r->childItems()) if (!found) walk(c); };
+                walk(w->contentItem());
+                return found;
+            };
+            auto mx = [&](int i) { auto* m = modItem(i); return m ? m->x() : -1e9; };
+            auto my = [&](int i) { auto* m = modItem(i); return m ? m->y() : -1e9; };
             out << "modules: " << total << "\n";
             check(total == 4, "4 modules (output + 3 filters)");
             if (total != 4) { app.exit(1); return; }
@@ -371,9 +382,10 @@ int main(int argc, char* argv[])
                 QTest::mouseRelease(w, Qt::LeftButton, mod, b);
                 QTest::qWait(80);
             };
-            const QRectF r1 = sceneRect(mods[1]), r2 = sceneRect(mods[2]), r3 = sceneRect(mods[3]);   // the three filters, left to right
+            const QRectF r1 = sceneRect(modItem(1)), r2 = sceneRect(modItem(2)), r3 = sceneRect(modItem(3));   // the three filters, left to right
             // marquee around the first two filters from empty space above-left of them to the gap below-right
-            const QPoint a(int(r1.left()) - 15, int(r1.top()) - 15), b(int(r2.right()) + 10, int(r2.bottom()) + 10);
+            const QPointF rackOrigin = rack->mapToScene(QPointF(0, 0));   // the rack does not start at the window edge: stay inside it
+            const QPoint a(std::max(int(r1.left()) - 15, int(rackOrigin.x()) + 3), int(r1.top()) - 15), b(int(r2.right()) + 10, int(r2.bottom()) + 10);
             for (const QString& arg : args)   // --multiselect-shot=file.png: picture of a marquee in progress (button still held)
                 if (arg.startsWith("--multiselect-shot="))
                 {
@@ -397,15 +409,15 @@ int main(int argc, char* argv[])
             const QPoint head(int(r1.left()) + int(r1.width() / 2), int(r1.top()) + 15);
             const double zoom = rack->property("zoom").toDouble();
             const QVariantMap before = ctrl->layout()[1].toMap();
-            const double x0 = mods[1]->x(), x2 = mods[3]->x();
+            const double x0 = mx(1), x2 = mx(3);
             drag(head, head + QPoint(0, 40));
             out << "group drag by 40px at zoom " << zoom << ": module 1 y " << before["y"].toDouble() << "\n";
             check(selCount() == 3, "selection survives a group drag");
-            check(mods[1]->x() == x0 && std::abs(mods[3]->y() - mods[1]->y()) < 1.0 && mods[3]->x() == x2, "group moved together");
-            check(std::abs(mods[1]->y() - (400 + 40 / zoom)) < 2.0, "group moved by the drag distance");
+            check(mx(1) == x0 && std::abs(my(3) - my(1)) < 1.0 && mx(3) == x2, "group moved together");
+            check(std::abs(my(1) - (400 + 40 / zoom)) < 2.0, "group moved by the drag distance");
             ctrl->run("phase.actions.undo()");
             QTest::qWait(80);
-            check(std::abs(mods[1]->y() - 400) < 1.0 && std::abs(mods[3]->y() - 400) < 1.0, "one undo step puts the whole group back");
+            check(std::abs(my(1) - 400) < 1.0 && std::abs(my(3) - 400) < 1.0, "one undo step puts the whole group back");
             // plain click on the header of a selected module in a multi-selection: drag keeps it; a plain click collapses
             QTest::mouseClick(w, Qt::LeftButton, {}, head);
             QTest::qWait(80);
