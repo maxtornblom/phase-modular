@@ -44,6 +44,7 @@ function mixerTracks(p: ReturnType<typeof store.get>['patch']) {
       rack: racks.length ? (m.rack ? racks.find((r) => r.id === m.rack)?.name ?? '' : 'Rack 1') : '',
       off: off.indexOf(m.id) >= 0,
       solo: solo.indexOf(m.id) >= 0,
+      hasPan: SPECS[m.type].params.some((d) => d.id === 'pan'),
       variants: (m.variants ?? []).map((v) => ({ id: v.id, name: v.name })),
     };
   });

@@ -6,7 +6,8 @@ Item {
     id: root
     objectName: "fader"
     property real value: 1          // gain, 0..1
-    property real meterLevel: 0     // 0..1 gain-like level shown by the meter
+    property real meterLevel: 0     // 0..1 gain-like level shown by the meter (the left bar, or both)
+    property real meterLevelR: -1   // the right bar when >= 0 (a panned strip); -1 = both bars show meterLevel
     signal moved(real gain)
 
     readonly property real floorDb: -60
@@ -37,7 +38,7 @@ Item {
                     }
                 }
                 Rectangle { // cover
-                    width: parent.width; height: (1 - root.toPos(root.meterLevel)) * parent.height; radius: 1
+                    width: parent.width; height: (1 - root.toPos(index === 1 && root.meterLevelR >= 0 ? root.meterLevelR : root.meterLevel)) * parent.height; radius: 1
                     color: Theme.bg
                 }
             }

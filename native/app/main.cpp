@@ -240,6 +240,18 @@ int main(int argc, char* argv[])
             if (on) QTest::mouseClick(w, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
             QTest::qWait(150);
             QTextStream(stdout) << "clicked again: off = " << ctrl->mixer()["tracks"].toList().value(0).toMap()["off"].toBool() << "\n";
+            {   // pan: click the right end of the first strip that has a pan slider, then double-click to centre
+                QString pid;
+                for (const QVariant& t : ctrl->mixer()["tracks"].toList()) if (t.toMap()["hasPan"].toBool()) { pid = t.toMap()["id"].toString(); break; }
+                if (auto* p = pid.isEmpty() ? nullptr : findItem(w->contentItem(), "mx-pan-" + pid)) {
+                    QTest::mouseClick(w, Qt::LeftButton, {}, p->mapToScene(QPointF(p->width() - 2, p->height() / 2)).toPoint());
+                    QTest::qWait(150);
+                    QTextStream(stdout) << "pan slider clicked at the right end: pan " << ctrl->valuesOf(pid)["pan"].toDouble() << "\n";
+                    QTest::mouseDClick(w, Qt::LeftButton, {}, p->mapToScene(QPointF(p->width() / 2, p->height() / 2)).toPoint());
+                    QTest::qWait(150);
+                    QTextStream(stdout) << "pan double-click centres: pan " << ctrl->valuesOf(pid)["pan"].toDouble() << "\n";
+                } else QTextStream(stdout) << "no strip with a pan slider\n";
+            }
             {   // multi-solo: Ctrl-click two strips solos both, a plain click then solos just that one
                 auto clickSolo = [&](int i, Qt::KeyboardModifiers mod) {
                     const QString tid = ctrl->mixer()["tracks"].toList().value(i).toMap()["id"].toString();

@@ -55,6 +55,7 @@ Rectangle {
         width: 150; radius: 8; color: "transparent"
         property real volume: root.master.volume !== undefined ? Number(root.master.volume) : 0.8
         property real kick: 0
+        property real kickR: 0
         property real hold: 0
         property real holdAt: 0
         function dbText(g) { return g <= 0.0001 ? "-inf" : (20 * Math.log(g) / Math.LN10).toFixed(1) }
@@ -62,7 +63,8 @@ Rectangle {
             running: root.visible
             onTriggered: {
                 const p = root.engine.peak, now = Date.now()
-                ms.kick = Math.max(ms.kick * 0.92, p)
+                ms.kick = Math.max(ms.kick * 0.92, root.engine.levelL)
+                ms.kickR = Math.max(ms.kickR * 0.92, root.engine.levelR)
                 if (p >= ms.hold || now - ms.holdAt > 1500) { ms.hold = p; ms.holdAt = now }
             }
         }
@@ -80,7 +82,7 @@ Rectangle {
                         Text { anchors.centerIn: parent; text: ms.dbText(ms.hold); color: ms.hold >= 0.99 ? "#ff4d4d" : Theme.dim; font.pixelSize: 11 } }
                     Fader {
                         width: parent.width; height: parent.height - 60
-                        value: ms.volume; meterLevel: ms.kick
+                        value: ms.volume; meterLevel: ms.kick; meterLevelR: ms.kickR
                         onMoved: (g) => root.engine.act("setMaster", [{ volume: g }])
                     }
                 }

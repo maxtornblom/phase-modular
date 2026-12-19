@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // One Mixer channel: title and remove button, the part chip with its dB box, variations, the fader with a meter,
 // and the on/off number and solo buttons at the bottom.
@@ -20,12 +21,16 @@ Rectangle {
 
     // the fader level is a knob value of the part
     property real level: 0.8
-    Component.onCompleted: { const v = engine.valuesOf(track.id).level; level = v !== undefined ? Number(v) : 0.8 }
+    Component.onCompleted: { const v = engine.valuesOf(track.id).level; level = v !== undefined ? Number(v) : 0.8; const p = engine.valuesOf(track.id).pan; pan = p !== undefined ? Number(p) : 0 }
     Connections {
         target: root.engine
-        function onParamChanged(id, key, value) { if (id === root.track.id && key === "level") root.level = Number(value) }
+        function onParamChanged(id, key, value) { if (id !== root.track.id) return; if (key === "level") root.level = Number(value); else if (key === "pan") root.pan = Number(value) }
         function onActivity(id, v) { if (id === root.track.id) root.kick = Math.max(root.kick, Math.min(1, 0.3 + Math.abs(v) * 0.35)) }
     }
+    // the pan (-1..1), only on parts whose module has one
+    property real pan: 0
+    readonly property real theta: (pan + 1) * Math.PI / 4
+    function panText(p) { const a = Math.round(Math.abs(p) * 100); return a === 0 ? "C" : (p < 0 ? "L" : "R") + a }
     // the meter: notes kick it up, it falls back each frame; it follows the fader
     property real kick: 0
     property real shown: 0
@@ -116,9 +121,31 @@ Rectangle {
                     width: parent.width; height: 26; radius: 5; color: Theme.surface2
                     Text { anchors.centerIn: parent; text: root.dbText(root.level); color: Theme.text; font.pixelSize: 12 }
                 }
+                Item { // pan: a slim slider; drag, wheel, double-click = centre
+                    visible: root.track.hasPan === true
+                    width: parent.width; height: visible ? 22 : 0
+                    objectName: "mx-pan-" + root.track.id
+                    property real n: (root.pan + 1) / 2
+                    function setN(v) { root.engine.setParam(root.track.id, "pan", Math.round((Math.max(0, Math.min(1, v)) * 2 - 1) * 100) / 100) }
+                    Rectangle { x: 0; y: 4; width: parent.width; height: 14; radius: 7; color: Theme.surface2 }
+                    Rectangle { x: parent.width / 2 - 1; y: 4; width: 2; height: 14; color: Theme.hover }
+                    Rectangle { x: parent.n * (parent.width - 6); y: 4; width: 6; height: 14; radius: 3; color: root.pan === 0 ? Theme.text2 : Theme.accent }
+                    Text { anchors.centerIn: parent; text: root.panText(root.pan); color: Theme.text; font.pixelSize: 10 }
+                    MouseArea {
+                        id: panArea
+                        anchors.fill: parent; hoverEnabled: true
+                        ToolTip.visible: containsMouse && !pressed; ToolTip.delay: 700
+                        ToolTip.text: "Pan: " + root.panText(root.pan) + "\nStereo position: left, centre or right\nDrag or scroll to change, double-click to centre"
+                        onPressed: (m) => parent.setN(m.x / width)
+                        onPositionChanged: (m) => { if (pressed) parent.setN(m.x / width) }
+                        onDoubleClicked: root.engine.setParam(root.track.id, "pan", 0)
+                        onWheel: (w) => parent.setN(parent.n + (w.angleDelta.y > 0 ? 0.04 : -0.04))
+                    }
+                }
                 Fader {
-                    width: parent.width; height: parent.height - 32
-                    value: root.level; meterLevel: root.shown
+                    width: parent.width; height: parent.height - 32 - (root.track.hasPan === true ? 28 : 0)
+                    value: root.level; meterLevel: root.pan === 0 ? root.shown : Math.min(1, root.shown * Math.SQRT2 * Math.cos(root.theta))
+                    meterLevelR: root.pan === 0 ? -1 : Math.min(1, root.shown * Math.SQRT2 * Math.sin(root.theta))
                     onMoved: (g) => root.engine.setParam(root.track.id, "level", g)
                 }
             }

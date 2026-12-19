@@ -63,6 +63,13 @@ Rectangle {
         items.push({ label: "Randomize knobs only", disabled: locked || info.params.length === 0, run: () => e.act("randomizeKnobs", [id]) })
         items.push({ label: "New pattern", disabled: locked || !info.patterned, run: () => e.act("newPattern", [id]) })
         if (info.variantType) items.push({ label: "Add variation", run: () => e.act("addVariant", [id]) })
+        if (info.hasStereo) items.push({ label: "Stereo", checked: root.vals.stereo === "stereo", run: () => e.setParam(id, "stereo", root.vals.stereo === "stereo" ? "mono" : "stereo") })
+        if (info.hasPan) {
+            const pn = Number(root.vals.pan ?? 0)
+            items.push({ label: "Pan: Left", checked: pn <= -0.99, run: () => e.setParam(id, "pan", -1) })
+            items.push({ label: "Pan: Centre", checked: Math.abs(pn) < 0.01, run: () => e.setParam(id, "pan", 0) })
+            items.push({ label: "Pan: Right", checked: pn >= 0.99, run: () => e.setParam(id, "pan", 1) })
+        }
         items.push({ sep: true })
         items.push({ label: "Lock (Random leaves it alone)", checked: locked, run: () => e.act("toggleLock", [id]) })
         items.push({ label: "Duplicate", hint: "Ctrl+D", run: () => e.act("duplicateModule", [id]) })
@@ -177,6 +184,13 @@ Rectangle {
                 color: root.value === index ? root.info.color : Theme.hover
             }
         }
+    }
+
+    RackText { // stereo effects carry an ST tag, panned parts an L/R mark
+        visible: text !== ""
+        x: 26; y: 11
+        text: (info.hasStereo && root.vals.stereo === "stereo" ? "ST" : "") + (info.hasPan && Number(root.vals.pan ?? 0) !== 0 ? (Number(root.vals.pan) < 0 ? " L" : " R") + Math.round(Math.abs(Number(root.vals.pan)) * 100) : "")
+        color: Theme.dim; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.6
     }
 
     RackText {

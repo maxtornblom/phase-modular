@@ -18,6 +18,8 @@ export function rackLayout(p: Patch) {
     rack: m.rack ?? 'main',
     locked: m.locked,
     patterned: !!SPECS[m.type].patterned,
+    hasPan: SPECS[m.type].params.some((d) => d.id === 'pan'),
+    hasStereo: SPECS[m.type].params.some((d) => d.id === 'stereo'),
     variantType: ['drums', 'bass', 'lead', 'pad'].indexOf(m.type) >= 0,
     // widget area above the knobs (drum grid, step strip, ...): same numbers as estimateHeight
     widgetH: m.type === 'drums' || m.type === 'drumseq' ? 92 : SPECS[m.type].patterned ? 44 : m.type === 'pad' ? 28 : m.type === 'lfo' || m.type === 'compressor' ? 16 : 0,
