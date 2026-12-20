@@ -15,6 +15,7 @@ Item {
     property string unit: ""
     property string help: ""
     property color color: Theme.text2
+    property bool hero: false            // the module's main knob: a filled accent cap, like a lit button
     signal moved(real v)
     signal pressedDown
 
@@ -25,7 +26,9 @@ Item {
 
     readonly property real n: clamp01(exp ? Math.log(value / minimum) / Math.log(maximum / minimum) : (value - minimum) / (maximum - minimum))
     readonly property real cx: 27
-    readonly property real cy: 19
+    readonly property real cy: hero ? 24 : 19
+    readonly property real trackR: hero ? 21 : 15   // the main knob is drawn bigger, in the same 54 x 66 cell
+    readonly property real capR: hero ? 17 : 11
 
     function clamp01(x) { return isNaN(x) ? 0 : Math.max(0, Math.min(1, x)) }
 
@@ -49,31 +52,34 @@ Item {
     Shape {
         preferredRendererType: Shape.CurveRenderer
         ShapePath { // track
-            strokeColor: Theme.hover; strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-            PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: 14; radiusY: 14; startAngle: 135; sweepAngle: 270 }
+            strokeColor: Theme.light ? "#d5d7db" : "#3a3d45"; strokeWidth: 3.5; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+            PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: root.trackR; radiusY: root.trackR; startAngle: 135; sweepAngle: 270 }
         }
         ShapePath { // value
-            strokeColor: area.containsMouse || root.active ? Qt.lighter(root.color, 1.25) : root.color; strokeWidth: area.containsMouse || root.active ? 3.6 : 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-            PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: 14; radiusY: 14; startAngle: 135; sweepAngle: 270 * root.n }
+            strokeColor: area.containsMouse || root.active ? Theme.accent : Theme.light ? "#5b5f66" : "#a9adb5"; strokeWidth: 3.5; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+            PathAngleArc { centerX: root.cx; centerY: root.cy; radiusX: root.trackR; radiusY: root.trackR; startAngle: 135; sweepAngle: 270 * root.n }
         }
     }
+    RackText { x: root.cx - root.trackR - 4; y: root.cy + root.trackR * 0.62; text: "−"; color: Theme.faint; font.pixelSize: 9; font.weight: Font.Bold }   // ends of the arc
+    RackText { x: root.cx + root.trackR - 1; y: root.cy + root.trackR * 0.62; text: "+"; color: Theme.faint; font.pixelSize: 9; font.weight: Font.Bold }
     Rectangle { // cap
-        x: root.cx - 10; y: root.cy - 10; width: 20; height: 20; radius: 10
-        color: area.containsMouse || root.active ? Theme.surface : Theme.well
-        border.width: area.containsMouse || root.active ? 1 : 0; border.color: Theme.border
+        x: root.cx - root.capR; y: root.cy - root.capR; width: 2 * root.capR; height: 2 * root.capR; radius: root.capR
+        color: root.hero ? Theme.accent : Theme.light ? (area.containsMouse || root.active ? "#33363d" : "#1c1e22") : (area.containsMouse || root.active ? Theme.surface : Theme.well)
+        border.width: root.hero ? 0 : 1; border.color: area.containsMouse || root.active ? Theme.border : Theme.line
     }
     Item { // pointer
         x: root.cx; y: root.cy
         rotation: -135 + 270 * root.n
-        Rectangle { x: -1; y: -9; width: 2; height: 9; radius: 1; color: "#ffffff" }
+        Rectangle { x: -1.25; y: -root.capR + 1; width: 2.5; height: root.capR * 0.6; radius: 1; color: root.hero ? "#1c1e22" : "#ffffff" }
     }
     RackText {
-        y: 40; width: root.width
+        y: root.hero ? 50 : 40; width: root.width
         horizontalAlignment: Text.AlignHCenter
         text: root.active || area.containsMouse ? root.fmt(root.value) : root.label
-        color: root.active || area.containsMouse ? Theme.text : Theme.faint
-        font.pixelSize: 12
-        font.letterSpacing: 0.5
+        color: root.active || area.containsMouse ? Theme.accent : Theme.text2
+        font.pixelSize: 10
+        font.weight: Font.Bold
+        font.letterSpacing: 0.6
         elide: Text.ElideRight
     }
 

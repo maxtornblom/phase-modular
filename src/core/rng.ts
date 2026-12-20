@@ -35,6 +35,11 @@ export class Rng {
   seed(): number {
     return (this.next() * 2 ** 32) >>> 0;
   }
+  /** A second generator derived from this one's state without advancing it: new random choices can be added
+   *  without shifting the draws (and so the output) of the existing stream. */
+  fork(salt: number): Rng {
+    return new Rng((this.s ^ salt) >>> 0);
+  }
 }
 
 export const randomSeed = (): number => (Math.random() * 2 ** 32) >>> 0;

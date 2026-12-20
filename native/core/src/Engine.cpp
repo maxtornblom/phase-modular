@@ -36,6 +36,7 @@ constexpr double kPlayLead = 0.08;      // play() starts the transport this far 
 constexpr double kGateLead = 0.012;
 constexpr double kGateTc = 0.002;
 constexpr double kMasterTc = 0.03;      // MasterBus glideTo(…, 0.03)
+constexpr float kMasterHeadroom = 0.5f; // -6 dB on the summed mix before the master chain
 constexpr uint32_t kSongHandle = 1;
 constexpr int kMeterWindow = 2048;
 constexpr int kMaxPendingNotes = 1024;
@@ -149,6 +150,12 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::mixer: return NodeKind::mixer;
         case ModuleType::acid: return NodeKind::bass; // BassState / BassParams, played from `gate` / `cv`
         case ModuleType::width: return NodeKind::width;
+        case ModuleType::hardkick:
+        case ModuleType::deepkick:
+        case ModuleType::asnare:
+        case ModuleType::aclap:
+        case ModuleType::metal:
+        case ModuleType::fmdrum: return NodeKind::synthdrum;
         default: return NodeKind::silent;
     }
 }
@@ -224,7 +231,7 @@ void sumInputsStereo(const CompiledGraph& g, CompiledModule& m, int n) noexcept
 bool isPanSource(NodeKind k) noexcept
 {
     return k == NodeKind::drums || k == NodeKind::drumvoice || k == NodeKind::bass || k == NodeKind::lead
-           || k == NodeKind::pad || k == NodeKind::tone;
+           || k == NodeKind::pad || k == NodeKind::tone || k == NodeKind::synthdrum;
 }
 
 constexpr const char* kMixerPan[kMixerInputs] = { "pan1", "pan2", "pan3", "pan4", "pan5", "pan6" };
@@ -239,6 +246,7 @@ struct PendingNote
 namespace
 {
 std::atomic<bool> gMasterBypass { false };
+std::atomic<float> gMasterHeadroom { kMasterHeadroom };
 }
 
 struct Engine::Impl final : ModuleHost
@@ -267,6 +275,7 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<DrumSeqState> drumseq;
         std::shared_ptr<MixerState> mixer;
         std::shared_ptr<WidthState> width;
+        std::shared_ptr<SynthDrumState> sdrum;
         // Reverb convolvers per IR channel (kReverbMono: the mono downmix; kReverbL / kReverbR: the stereo mode's IR0 / IR1).
         std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs[3]; // every convolver the audio thread may still hold
         std::string reverbKey[3];                                         // IR key of reverbConvs[c].back()
@@ -528,6 +537,7 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::extra) lv.extra = std::make_shared<ExtraFxState>(cm.handle);
                 if (cm.kind == NodeKind::tone) lv.tone = std::make_shared<ToneGenState>(cm.handle);
                 if (cm.kind == NodeKind::width) lv.width = std::make_shared<WidthState>(cm.handle);
+                if (cm.kind == NodeKind::synthdrum) lv.sdrum = std::make_shared<SynthDrumState>(cm.handle);
             }
             // Stereo mode (`stereo` select, 'mono' by default and omitted from files): see CompiledModule::stereoMode.
             if (cm.kind == NodeKind::reverb || cm.kind == NodeKind::delay || cm.kind == NodeKind::chorus || cm.kind == NodeKind::flanger
@@ -896,6 +906,43 @@ struct Engine::Impl final : ModuleHost
                     WidthParams { num(ms, "width", 1), num(ms, "bassHz", 120), num(ms, "haas", 0) });
                 cm.width = lv.width;
             }
+            else if (cm.kind == NodeKind::synthdrum)
+            {
+                auto p = std::make_unique<SynthDrumParams>();
+                p->level = num(ms, "level", 0.8);
+                switch (ms.type)
+                {
+                    case ModuleType::hardkick:
+                        *p = { SynthDrumKind::hardkick, MetalMode::closed, num(ms, "pitch", 48), num(ms, "punch", 0.6), num(ms, "ptime", 0.03), num(ms, "decay", 0.6),
+                               num(ms, "dist", 0.6), num(ms, "tailAt", 0.02), num(ms, "tailTone", 900), num(ms, "clip", 0.3), num(ms, "level", 0.85) };
+                        break;
+                    case ModuleType::deepkick:
+                        *p = { SynthDrumKind::deepkick, MetalMode::closed, num(ms, "tune", 44), num(ms, "sweep", 0.5), num(ms, "pdecay", 0.06), num(ms, "decay", 0.8),
+                               num(ms, "click", 0.3), num(ms, "drive", 0.15), 0, 0, num(ms, "level", 0.9) };
+                        break;
+                    case ModuleType::asnare:
+                        *p = { SynthDrumKind::asnare, MetalMode::closed, num(ms, "tune", 190), num(ms, "decay", 0.22), num(ms, "snappy", 0.6), num(ms, "tone", 0.5),
+                               num(ms, "drop", 0.3), 0, 0, 0, num(ms, "level", 0.6) };
+                        break;
+                    case ModuleType::aclap:
+                        *p = { SynthDrumKind::aclap, MetalMode::closed, num(ms, "tone", 0.5), num(ms, "decay", 0.25), num(ms, "spread", 0.5), num(ms, "body", 0.6),
+                               0, 0, 0, 0, num(ms, "level", 0.55) };
+                        break;
+                    case ModuleType::metal:
+                    {
+                        const std::string mode = str(ms, "metalMode", "closed");
+                        const MetalMode mm = mode == "open" ? MetalMode::open : mode == "ride" ? MetalMode::ride : mode == "crash" ? MetalMode::crash : MetalMode::closed;
+                        *p = { SynthDrumKind::metal, mm, num(ms, "tune", 0.5), num(ms, "decay", 0.4), num(ms, "tone", 0.6), num(ms, "grit", 0.3), 0, 0, 0, 0, num(ms, "level", 0.45) };
+                        break;
+                    }
+                    default:
+                        *p = { SynthDrumKind::fmdrum, MetalMode::closed, num(ms, "pitch", 120), num(ms, "fm", 0.4), num(ms, "modRatio", 1.4), num(ms, "decay", 0.35),
+                               num(ms, "snap", 0.4), num(ms, "drive", 0.1), 0, 0, num(ms, "level", 0.5) };
+                        break;
+                }
+                cm.sdrumParams = std::move(p);
+                cm.sdrum = lv.sdrum;
+            }
             else if (cm.kind == NodeKind::drumseq)
             {
                 auto p = std::make_unique<DrumSeqParams>();
@@ -979,6 +1026,11 @@ struct Engine::Impl final : ModuleHost
                     if (!lv.panState) lv.panState = std::make_shared<PanState>();
                     cm.pan = lv.panState;
                 }
+            }
+            else if (cm.kind != NodeKind::mixer && cm.kind != NodeKind::output && cm.kind != NodeKind::bypass)
+            {   // an effect may carry a pan through (decided once the inputs are known, below); its smoothing lives here
+                if (!lv.panState) lv.panState = std::make_shared<PanState>();
+                cm.carryPan = lv.panState;
             }
             // the mixer has no PanState (its pan gains live in MixerState); `panned` marks it stereo below
             if (cm.kind == NodeKind::mixer && lv.panned) cm.stereoOut = true;
@@ -1083,6 +1135,7 @@ struct Engine::Impl final : ModuleHost
                 case NodeKind::bass:
                 case NodeKind::lead:
                 case NodeKind::pad:
+                case NodeKind::synthdrum:
                 case NodeKind::tone: m.stereoOut = m.pan != nullptr; break;
                 case NodeKind::mixer:
                     m.mixStereoMask = mask;
@@ -1096,6 +1149,18 @@ struct Engine::Impl final : ModuleHost
                     m.stereoIn = anyStereo;
                     m.stereoOut = m.stereoMode;
                     m.foldIn = anyStereo && !m.stereoMode;
+                    m.carried = false;
+                    if (!m.stereoMode && m.carryPan && m.audioInputs.size() == 1)
+                    {
+                        const CompiledModule& src = g->modules[(size_t) m.audioInputs[0]];
+                        if (src.pan && src.stereoOut)   // a panned source, or an effect that already carries one
+                        {
+                            m.carried = true;
+                            m.stereoOut = true;
+                            m.pan = m.carryPan;
+                            m.panPos = src.panPos;
+                        }
+                    }
                     break;
             }
         }
@@ -1276,6 +1341,7 @@ struct Engine::Impl final : ModuleHost
         if (m.seq) m.seq->seed(mixSeed(engineSeed, m.handle));
         if (m.drumseq) m.drumseq->seed(mixSeed(engineSeed, m.handle));
         if (m.voice) m.voice->seed(mixSeed(engineSeed, m.handle));
+        if (m.sdrum) m.sdrum->seed(mixSeed(engineSeed, m.handle));
     }
 
     void doPlay(double now, bool resume = false) noexcept
@@ -1331,7 +1397,10 @@ struct Engine::Impl final : ModuleHost
             }
         if (current)
             for (CompiledModule& m : current->modules)
+            {
                 if (m.voice) m.voice->stopVoices(now);
+                if (m.sdrum) m.sdrum->stopVoices(now);
+            }
         lastBar = -1;
         pendingCount = 0;
     }
@@ -1491,6 +1560,7 @@ struct Engine::Impl final : ModuleHost
                 {
                     case NodeKind::drums: m.drums->render(*m.drumsParams, m.buf, n, grid, frame); break;
                     case NodeKind::drumvoice: m.voice->render(*m.voiceParams, m.buf, n, grid, frame); break;
+                    case NodeKind::synthdrum: m.sdrum->render(*m.sdrumParams, m.buf, n, grid, frame); break;
                     case NodeKind::mixer:
                         if (!m.stereoOut)
                         {
@@ -1525,7 +1595,7 @@ struct Engine::Impl final : ModuleHost
                         break;
                     case NodeKind::pad: m.pad->render(*m.padParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n)); break;
                     case NodeKind::delay:
-                        if (m.stereoOut)
+                        if (m.stereoOut && !m.carried)
                         {
                             sumInputsStereo(G, m, n);
                             m.delay->renderStereo(m.buf, m.bufR, n, grid, frame, m.stereoIn);
@@ -1535,7 +1605,7 @@ struct Engine::Impl final : ModuleHost
                         m.delay->render(m.buf, m.buf, n, grid, frame); // in place: each sample is read before it is written
                         break;
                     case NodeKind::chorus:
-                        if (m.stereoOut)
+                        if (m.stereoOut && !m.carried)
                         {
                             sumInputsStereo(G, m, n);
                             m.chorus->renderStereo(m.buf, m.bufR, n, grid, frame);
@@ -1545,7 +1615,7 @@ struct Engine::Impl final : ModuleHost
                         m.chorus->render(m.buf, m.buf, n, grid, frame);
                         break;
                     case NodeKind::flanger:
-                        if (m.stereoOut)
+                        if (m.stereoOut && !m.carried)
                         {
                             sumInputsStereo(G, m, n);
                             m.flanger->renderStereo(m.buf, m.bufR, n, grid, frame);
@@ -1567,7 +1637,7 @@ struct Engine::Impl final : ModuleHost
                         m.bitcrusher->process(m.buf, n, grid, frame);
                         break;
                     case NodeKind::compressor:
-                        if (m.stereoOut)
+                        if (m.stereoOut && !m.carried)
                         {
                             sumInputsStereo(G, m, n);
                             m.compressor->processStereo(m.buf, m.bufR, n, grid, frame);
@@ -1580,7 +1650,7 @@ struct Engine::Impl final : ModuleHost
                         m.tone->render(*m.toneParams, m.buf, n, grid, frame, G.harmony.key, modSum(G, m, ModPort::cut, cut, n), modSum(G, m, ModPort::pitch, pitch, n));
                         break;
                     case NodeKind::extra:
-                        if (m.stereoOut) // tremolo in stereo mode: auto-pan
+                        if (m.stereoOut && !m.carried) // tremolo in stereo mode: auto-pan
                         {
                             sumInputsStereo(G, m, n);
                             m.extra->autoPan(*m.extraParams, m.buf, m.bufR, n, grid, frame);
@@ -1590,7 +1660,7 @@ struct Engine::Impl final : ModuleHost
                         m.extra->process(*m.extraParams, m.buf, n, grid, frame, G.bpm, tStart.load(std::memory_order_relaxed));
                         break;
                     case NodeKind::reverb:
-                        if (m.stereoOut)
+                        if (m.stereoOut && !m.carried)
                         {
                             sumInputsStereo(G, m, n);
                             m.reverb->renderStereo(m.buf, m.bufR, n, grid, frame);
@@ -1629,7 +1699,14 @@ struct Engine::Impl final : ModuleHost
             }
         }
 
-        if (!gMasterBypass.load(std::memory_order_relaxed)) masterBus.processStereo(mixL, mixR, n, grid, frame);
+        // 6 dB of headroom before the master chain: generated racks sum well above 0 dBFS, and without it the limiter
+        // flattened every hit (about -10 LUFS at 8.5 dB crest; with it about -14 LUFS at 10.6 dB, like reference demos)
+        if (!gMasterBypass.load(std::memory_order_relaxed))
+        {
+            const float hr = gMasterHeadroom.load(std::memory_order_relaxed);
+            for (int i = 0; i < n; ++i) { mixL[i] *= hr; mixR[i] *= hr; }
+            masterBus.processStereo(mixL, mixR, n, grid, frame);
+        }
         const double k = std::exp(-dt / kMasterTc);
         const double mTarget = current ? current->masterVolume * current->masterVolume : masterGain;
         for (int i = 0; i < n; ++i)
@@ -1678,7 +1755,7 @@ struct Engine::Impl final : ModuleHost
             for (const CompiledModule& m : current->modules)
                 voices += (m.drums ? m.drums->activeVoices() : 0) + (m.bass ? m.bass->activeVoices() : 0)
                           + (m.lead ? m.lead->activeVoices() : 0) + (m.pad ? m.pad->activeVoices() : 0)
-                          + (m.voice ? m.voice->activeVoices() : 0);
+                          + (m.voice ? m.voice->activeVoices() : 0) + (m.sdrum ? m.sdrum->activeVoices() : 0);
         voiceCount.store(voices, std::memory_order_relaxed);
         const uint64_t s = tSeq.load(std::memory_order_relaxed);
         tSeq.store(s + 1, std::memory_order_relaxed);
@@ -1721,6 +1798,7 @@ void Engine::prepare(double sampleRate, int maxBlock)
             if (m.lead) m.lead->stopVoices(-1e300);
             if (m.pad) m.pad->stopVoices(-1e300);
             if (m.voice) m.voice->stopVoices(-1e300);
+            if (m.sdrum) m.sdrum->stopVoices(-1.0);
         }
     };
     clearVoices(I.current); // states only in the pending graph are new and have no voices
@@ -1745,6 +1823,7 @@ void Engine::prepare(double sampleRate, int maxBlock)
 }
 
 void Engine::setMasterBypassForTests(bool bypass) { gMasterBypass.store(bypass); }
+void Engine::setMasterHeadroomForTests(float gain) { gMasterHeadroom.store(gain < 0 ? kMasterHeadroom : gain); }
 
 const float* Engine::preMonitor() const noexcept { return impl->preMono.data(); }
 

@@ -4,7 +4,7 @@ import { randomParams, randomizeModule as randomizeOne, regeneratePattern } from
 import { addPartSetup, buildSetup, factoryPreset } from '../core/generate/setup';
 import { getGenre } from '../core/genres';
 import { SPECS, portDef } from '../core/moduleSpecs';
-import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
+import { cableKey, createEmptyPatch, createModule, newId, unstack } from '../core/patch';
 import { Rng } from '../core/rng';
 import { pruneSong, remapSongIds } from '../core/song';
 import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Rack, Variant, ViewState } from '../core/types';
@@ -519,6 +519,9 @@ export function toggleHarmonyLock() {
 }
 
 export function loadPatch(p: Patch) {
+  const modules = p.modules.map((m) => ({ ...m }));
+  unstack(modules); // racks saved with the older, shorter panels would overlap now
+  p = { ...p, modules };
   store.replacePatch(p, { selected: null });
   requestFit();
 }

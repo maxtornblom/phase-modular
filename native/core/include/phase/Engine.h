@@ -82,6 +82,8 @@ public:
     MeterView meters() const;
     /** Tests only (process-wide): skip the master chain so module tests see the raw mix (no latency / limiting). */
     static void setMasterBypassForTests(bool bypass);
+    /** Gain on the mix before the master chain (default 0.5 = -6 dB headroom); a negative value restores the default. */
+    static void setMasterHeadroomForTests(float gain);
     /** Audio thread, valid after process(): the pre-monitor master mix of that call folded to mono, 0.5 * (L + R)
      *  (>= prepare()'s maxBlock frames). */
     const float* preMonitor() const noexcept;

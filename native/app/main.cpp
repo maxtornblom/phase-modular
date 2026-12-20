@@ -55,6 +55,62 @@ int main(int argc, char* argv[])
     // JUCE's own queue is not pumped (only device-change notifications use it; a later step can pump it if needed).
     juce::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
     const QStringList args = app.arguments();
+    // --render=dir --logic=bundle.js [--genres=a,b] [--takes=N] [--bars=N]: headless, randomise each genre N times and
+    // export every take as dir/<genre>-<n>.wav; --seed=N makes the takes reproducible. through the master (the same offline render as the Export dialog)
+    QString renderDir;
+    for (const QString& a : args)
+        if (a.startsWith("--render=")) renderDir = a.mid(9);
+    if (!renderDir.isEmpty())
+    {
+        QString logic, genres, after;
+        int takes = 1, bars = 16, seed = 0;
+        for (const QString& a : args)
+        {
+            if (a.startsWith("--logic=")) logic = a.mid(8);
+            if (a.startsWith("--genres=")) genres = a.mid(9);
+            if (a.startsWith("--takes=")) takes = std::max(1, a.mid(8).toInt());
+            if (a.startsWith("--bars=")) bars = std::max(1, a.mid(7).toInt());
+            if (a.startsWith("--seed=")) seed = a.mid(7).toInt();
+            if (a.startsWith("--js=")) after = a.mid(5);   // run after each randomise (experiments: pan a part, change the master)
+        }
+        EngineController c;
+        c.setAutosaveAllowed(false);   // the renders must not replace the user's autosaved rack
+        if (!c.loadLogic(logic)) { QTextStream(stderr) << "logic failed: " << c.status() << "\n"; return 2; }
+        QDir().mkpath(renderDir);
+        QStringList jobs;
+        for (const QString& g : genres.split(',', Qt::SkipEmptyParts))
+            for (int n = 1; n <= takes; ++n) jobs << g + "|" + QString::number(n);
+        int next = 0, failed = 0;
+        std::function<void()> step = [&] {
+            if (next >= jobs.size()) { app.exit(failed ? 1 : 0); return; }
+            const QStringList j = jobs[next++].split('|');
+            if (seed)   // --seed: take n of a genre is the same rack every run (Math.random drives the generators)
+            {
+                const uint32_t s = (uint32_t) seed * 7919u + [&] { uint32_t h = 2166136261u; for (QChar ch : j[0]) h = (h ^ ch.unicode()) * 16777619u; return h; }() + (uint32_t) j[1].toInt() * 104729u;
+                c.run(QString("Math.random = (function (a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } })(%1)").arg(s));
+                c.setExportSeed(s);
+            }
+            const QString err = c.run("phase.actions.randomizeAll('" + j[0] + "')");
+            if (!err.isEmpty()) { QTextStream(stderr) << j[0] << ": " << err << "\n"; ++failed; QTimer::singleShot(0, step); return; }
+            if (!after.isEmpty()) { const QString e2 = c.run(after); if (!e2.isEmpty()) QTextStream(stderr) << "--js: " << e2 << "\n"; }
+            const QString file = QDir(renderDir).filePath(j[0] + "-" + j[1] + ".wav");
+            {   // the rack next to its render, so a take can be opened in the app
+                QFile pf(QDir(renderDir).filePath(j[0] + "-" + j[1] + ".json"));
+                if (pf.open(QIODevice::WriteOnly)) pf.write(c.eval("phase.serialize()").toString().toUtf8());
+            }
+            c.exportMix(QUrl::fromLocalFile(file), bars, 16);
+            auto conn = std::make_shared<QMetaObject::Connection>();
+            *conn = QObject::connect(&c, &EngineController::exportChanged, [&, conn, file] {
+                if (c.exportBusy()) return;
+                QObject::disconnect(*conn);
+                QTextStream(stdout) << file << ": " << c.exportStatus() << "\n";
+                if (c.exportStatus() != "Saved") ++failed;
+                QTimer::singleShot(0, step);
+            });
+        };
+        QTimer::singleShot(0, step);
+        return app.exec();
+    }
     if (args.contains("--check"))
     {
         EngineController c;

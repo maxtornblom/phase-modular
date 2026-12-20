@@ -31,7 +31,7 @@ qt_add_qml_module(phase
     QML_FILES Prefs.qml Theme.qml Help.qml Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
         DragNumber.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml StyleManager.qml NoteItem.qml TopBar.qml Icon.qml
         Logo.qml BottomBar.qml PanelFrame.qml
-        Choice.qml Knob.qml DrumGrid.qml StepStrip.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml RackText.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
+        Choice.qml Knob.qml DrumGrid.qml StepStrip.qml FilterCurve.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml RackText.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
     SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp Visualizer.h Visualizer.cpp MasterAnalyser.h MasterAnalyser.cpp)
 qt_add_resources(phase icons PREFIX "/" BASE "packaging" FILES packaging/phase.svg)
 target_link_libraries(phase PRIVATE Qt6::Quick Qt6::Test phase_core juce::juce_audio_devices juce::juce_recommended_config_flags)

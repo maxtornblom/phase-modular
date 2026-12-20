@@ -7,7 +7,7 @@ QtObject {
 
     readonly property color bg: light ? "#eef0f3" : "#141519"
     readonly property color topbar: light ? "#ffffff" : "#18191d"
-    readonly property color panel: light ? "#ffffff" : "#1d1f24"
+    readonly property color panel: light ? "#ffffff" : "#222429"
     readonly property color well: light ? "#e4e7eb" : "#181a1e"
     readonly property color surface: light ? "#f3f4f6" : "#26282e"      // buttons and fields (--panel-2)
     readonly property color surface2: light ? "#f3f4f6" : "#26282e"
@@ -20,7 +20,8 @@ QtObject {
     readonly property color text2: light ? "#33363d" : "#cfd0d5"
     readonly property color dim: light ? "#6b7078" : "#8b8f98"          // --muted
     readonly property color faint: light ? "#a3a8b0" : "#626670"        // --dim
-    readonly property color gridDot: light ? "#c9cdd3" : "#2a2d34"
+    readonly property color gridDot: light ? "#dde0e5" : "#1f2126"     // minor rack grid lines
+    readonly property color gridMajor: light ? "#c9cdd3" : "#2a2d33"   // every fourth line
     readonly property color accent: "#ff5a1f"
     readonly property color scrim: light ? "#88000000" : "#aa000000"
 }

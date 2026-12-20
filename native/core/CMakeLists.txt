@@ -47,6 +47,7 @@ add_library(phase_core STATIC
   src/modules/Distortion.cpp
   src/modules/Bitcrusher.cpp
   src/modules/ExtraFx.cpp
+  src/modules/SynthDrum.cpp
   src/modules/ToneGen.cpp
 )
 add_library(phase::core ALIAS phase_core)
@@ -103,6 +104,7 @@ if(PHASE_CORE_TESTS)
     tests/test_extrafx.cpp
     tests/test_modular_clock.cpp
     tests/test_drumseq_voices.cpp
+    tests/test_synthdrum.cpp
     tests/test_mixer_acid.cpp
     tests/test_stereo.cpp
     tests/test_stereo_fx.cpp)

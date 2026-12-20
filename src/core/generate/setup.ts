@@ -1,7 +1,7 @@
 // Builds a complete, wired, musically coherent setup for a genre while preserving locked modules.
 import { getGenre, type Genre } from '../genres';
 import { SPECS } from '../moduleSpecs';
-import { cableKey, createModule, estimateHeight, newId } from '../patch';
+import { cableKey, createModule, estimateHeight, newId, unstack } from '../patch';
 import { Rng } from '../rng';
 import type { Cable, ModuleState, ModuleType, Patch } from '../types';
 import { generateProgression } from './melodic';
@@ -207,6 +207,121 @@ function buildFreeSetup(patch: Patch, g: Genre, rng: Rng, keepHarmony: boolean):
 
 /** Randomize the whole machine in the given genre. Locked modules and harmony survive untouched. */
 export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked): Patch {
+  const mixRng = rng.fork(0x5eed57e0); // (forked before the build draws anything: the rack itself comes out as before)
+  const kitRng = rng.fork(0x6b17d5e9);
+  const rack = buildRack(patch, genreId, rng, forceParts, keepHarmony);
+  return placeInStereo(forceParts.length ? rack : splitKit(rack, getGenre(genreId), kitRng), mixRng);
+}
+
+const HARD_KITS = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat'];
+const DEEP_KITS = ['dub', 'minimal', 'deephouse', 'ambient', 'krautrock'];
+const KIT_PORT: Record<string, string> = { kick: 'bd', snare: 'sd', clap: 'cp', chh: 'ch', ohh: 'oh', perc: 'pc' };
+
+/** Sometimes plays a generated drum machine as separate voices instead, the way a modular rack does it: a drum
+ *  sequencer with the drum machine's pattern, one synth drum module per lane the pattern uses, and a mixer that
+ *  places them in the stereo field (hats and perc off-centre). Hard kicks in industrial styles, deep kicks in dub
+ *  and minimal ones. Draws only from its own forked Rng; racks it leaves alone come out exactly as before. */
+function splitKit(p: Patch, g: Genre, rng: Rng): Patch {
+  const fam = g.family ?? g.id;
+  const chance = HARD_KITS.includes(fam) ? 0.6 : DEEP_KITS.includes(fam) ? 0.5 : 0.35;
+  const drums = p.modules.find((m) => m.type === 'drums' && !m.locked && m.rack !== 'master');
+  if (!drums || !rng.chance(chance)) return p;
+  const R = (a: number, b: number) => Math.round(rng.range(a, b) * 1000) / 1000;
+  const dp = drums.params as Record<string, number | string | boolean>;
+  const num = (k: string, d: number) => (typeof dp[k] === 'number' ? (dp[k] as number) : d);
+  const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+  const pattern = drums.pattern as { length?: number; lanes?: Record<string, { w: number[] }> } | undefined;
+  const used = (lane: string) => !pattern?.lanes || (pattern.lanes[lane]?.w ?? []).some((w) => w > 0);
+  const kickType: ModuleType = HARD_KITS.includes(fam) ? 'hardkick' : DEEP_KITS.includes(fam) ? 'deepkick' : rng.chance(0.5) ? 'deepkick' : 'kick';
+  const tune = num('kickTune', 46), kdec = num('kickDecay', 0.5), kdrv = num('kickDrive', 0.2);
+  const hatTune = R(0.3, 0.7);
+  const voice = (lane: string): [ModuleType, Record<string, number | string>] => {
+    switch (lane) {
+      case 'kick':
+        if (kickType === 'hardkick') return ['hardkick', { pitch: clamp(tune, 35, 80), punch: R(0.4, 0.8), ptime: R(0.015, 0.05), decay: clamp(kdec * 1.1, 0.2, 2), dist: fam === 'industrial' ? R(0.5, 0.9) : R(0.2, 0.6), tailAt: R(0.012, 0.03), tailTone: R(400, 1500), clip: R(0.1, 0.5), level: 1 }];
+        if (kickType === 'deepkick') return ['deepkick', { tune: clamp(tune, 30, 70), sweep: R(0.3, 0.7), pdecay: R(0.03, 0.1), decay: clamp(kdec * 1.3, 0.15, 2.5), click: R(0.1, 0.5), drive: clamp(kdrv * 0.6, 0, 1), level: 1 }];
+        return ['kick', { tune: clamp(tune, 35, 80), decay: clamp(kdec, 0.1, 1.2), drive: kdrv, level: 1 }];
+      case 'snare':
+        return ['asnare', { tune: R(160, 240), decay: R(0.15, 0.3), snappy: R(0.4, 0.8), tone: num('snareTone', 0.5), drop: R(0.1, 0.5), level: 0.6 }];
+      case 'clap':
+        return ['aclap', { tone: R(0.3, 0.7), decay: R(0.15, 0.4), spread: R(0.3, 0.7), body: R(0.4, 0.8), level: 0.55 }];
+      case 'chh':
+        return ['metal', { metalMode: 'closed', tune: hatTune, decay: num('hatDecay', 0.3), tone: num('hatTone', 0.5), grit: R(0.1, 0.4), level: 0.45 }];
+      case 'ohh':
+        return ['metal', { metalMode: 'open', tune: hatTune, decay: R(0.3, 0.7), tone: num('hatTone', 0.5), grit: R(0.1, 0.4), level: 0.4 }];
+      default:
+        return ['fmdrum', { pitch: Math.round(120 * Math.pow(6, num('percTune', 0.5))), fm: R(0.2, 0.7), modRatio: R(1, 4), decay: R(0.1, 0.4), snap: R(0.2, 0.6), drive: R(0, 0.3), level: 0.5 }];
+    }
+  };
+  const laneLevel: Record<string, number> = { kick: num('kickLevel', 0.9), snare: num('snareLevel', 0.6), clap: num('clapLevel', 0.55), chh: num('hatLevel', 0.5), ohh: num('ohhLevel', 0.45), perc: num('percLevel', 0.45) };
+  const rackOf = drums.rack;
+  // the voices and the mixer go in a row right under the drum sequencer; whatever was there moves down (unstack below)
+  const row = drums.y + estimateHeight('drumseq') + 40;
+  const at = (m: ModuleState) => (rackOf ? { ...m, rack: rackOf } : m);
+  const seq = at({ ...createModule('drumseq', drums.x, drums.y), params: { style: dp.style ?? 'four', density: num('density', 0.6), prob: num('prob', 0.2), variation: num('variation', 0.3) }, ...(drums.pattern ? { pattern: drums.pattern } : {}) });
+  const lanes = ['kick', 'snare', 'clap', 'chh', 'ohh', 'perc'].filter(used);
+  let x = drums.x;
+  const voices = lanes.map((lane) => {
+    const [type, params] = voice(lane);
+    const m = at({ ...createModule(type, x, row), params: { ...createModule(type, 0, 0).params, ...params } });
+    x += SPECS[type].width + 12;
+    return { lane, m };
+  });
+  const side = rng.chance(0.5) ? 1 : -1;
+  const panOf = (lane: string) => (lane === 'chh' ? side * R(0.2, 0.35) : lane === 'ohh' ? -side * R(0.2, 0.35) : lane === 'perc' ? -side * R(0.3, 0.5) : 0);
+  const mixer = at({ ...createModule('mixer', x, row), params: { ...createModule('mixer', 0, 0).params, master: num('level', 0.85) } });
+  voices.forEach(({ lane }, i) => {
+    mixer.params[`level${i + 1}`] = Math.round(laneLevel[lane] * 1000) / 1000;
+    const pan = Math.round(panOf(lane) * 100) / 100;
+    if (pan !== 0) mixer.params[`pan${i + 1}`] = pan;
+  });
+  const cable = (from: string, fp: string, to: string, tp: string): Cable => ({ id: newId('c'), from: { module: from, port: fp }, to: { module: to, port: tp } });
+  const cables: Cable[] = [];
+  for (const c of p.cables) {
+    if (c.to.module === drums.id) {
+      if (c.to.port === 'clk' || c.to.port === 'rst') cables.push({ ...c, to: { module: seq.id, port: c.to.port } });
+    } else if (c.from.module === drums.id) cables.push({ ...c, from: { module: mixer.id, port: 'out' } });
+    else cables.push(c);
+  }
+  voices.forEach(({ lane, m }, i) => {
+    cables.push(cable(seq.id, KIT_PORT[lane], m.id, 'trig'));
+    cables.push(cable(m.id, 'out', mixer.id, `in${i + 1}`));
+  });
+  // the kit is stereo now: effects it feeds that have a stereo mode switch to it (a mono effect would fold it back)
+  const fed = new Set(cables.filter((c) => c.from.module === mixer.id).map((c) => c.to.module));
+  const modules = p.modules.filter((m) => m !== drums).map((m) => (fed.has(m.id) && !m.locked && SPECS[m.type].params.some((d) => d.id === 'stereo') ? { ...m, params: { ...m.params, stereo: 'stereo' } } : { ...m }));
+  const all = [...modules, seq, ...voices.map((v) => v.m), mixer];
+  unstack(all.filter((m) => !m.locked));
+  return { ...p, modules: all, cables };
+}
+
+/** Where a generated part sits in the stereo field, as a pan range (sign chosen at random, alternating for repeats).
+ *  Kick, bass, drones and the whole drum kit stay in the centre, like a club mix. */
+const PAN: Partial<Record<ModuleType, [number, number]>> = {
+  hat: [0.15, 0.35], perc: [0.3, 0.6], clap: [0, 0.12], snare: [0, 0.08], lead: [0.08, 0.3], osc: [0.2, 0.5], noise: [0.3, 0.6],
+};
+/** How likely a generated effect runs in stereo (delay ping-pong, chorus and flanger spread, reverb's wide tail, auto-pan). */
+const STEREO_FX: Partial<Record<ModuleType, number>> = { delay: 0.85, chorus: 0.9, flanger: 0.8, reverb: 0.9, tremolo: 0.5 };
+
+/** Spreads a freshly generated rack across the stereo field: pans the parts that would sit off-centre in a mix and
+ *  switches most time/modulation effects to stereo. Locked (kept) modules and saved values are left alone. */
+function placeInStereo(p: Patch, rng: Rng): Patch {
+  const side: Partial<Record<ModuleType, number>> = {};
+  const modules = p.modules.map((m) => {
+    if (m.locked || m.rack === 'master') return m;
+    const range = PAN[m.type];
+    const stereo = STEREO_FX[m.type];
+    if (range) {
+      const s = (side[m.type] = side[m.type] === undefined ? (rng.chance(0.5) ? 1 : -1) : -side[m.type]!);
+      return { ...m, params: { ...m.params, pan: Math.round(s * rng.range(range[0], range[1]) * 100) / 100 } };
+    }
+    if (stereo !== undefined && rng.chance(stereo)) return { ...m, params: { ...m.params, stereo: 'stereo' } };
+    return m;
+  });
+  return { ...p, modules };
+}
+
+function buildRack(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean): Patch {
   const g = getGenre(genreId);
   // free-form styles build their own rack; adding one part (forceParts) falls back to the standard wiring
   if (g.free && !forceParts.length) return buildFreeSetup(patch, g, rng, keepHarmony);

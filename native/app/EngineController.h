@@ -142,7 +142,7 @@ public:
 
     /** Export (EngineExport.cpp): `bars` < 0 renders the whole song. Rendering runs on a thread; progress is in exportStatus. */
     Q_INVOKABLE void exportMix(const QUrl& file, int bars, int bits = 16);
-    Q_INVOKABLE void exportStems(const QUrl& dir, int bars, int bits = 16);
+    Q_INVOKABLE void exportStems(const QUrl& dir, int bars, int bits = 16, bool racks = false);
     Q_INVOKABLE QString exportMidi(const QUrl& file, int bars);
     Q_INVOKABLE void cancelExport() { exportCancel_ = true; }
     QString exportStatus() const { return exportStatus_; }
@@ -150,6 +150,10 @@ public:
 
     /** App settings (the TypeScript settings store, kept in QSettings through the localStorage shim). */
     QVariantMap settings() const { return settings_; }
+    /** Headless tools (--render) turn this off so they never replace the user's autosaved rack. */
+    /** Non-zero: every export renders with this seed (the engine's live random extras), for reproducible test renders. */
+    void setExportSeed(uint64_t s) { exportSeed_ = s; }
+    Q_INVOKABLE void setAutosaveAllowed(bool on) { autosaveAllowed_ = on; if (!on) autosaveTimer_.stop(); }
     Q_INVOKABLE void setSetting(const QString& key, const QVariant& value);
     Q_INVOKABLE void resetSettings();
     /** Audio devices: {types: [{driver, devices}], driver, device, sampleRate, bufferSize, sampleRates, bufferSizes, latencyMs, error}. */
@@ -244,6 +248,8 @@ private:
     QVariantList racks_;
     QVariantMap harmony_;
     QVariantMap settings_;
+    bool autosaveAllowed_ = true;
+    uint64_t exportSeed_ = 0;
     void refreshSettings();
     QString exportStatus_;
     bool exportBusy_ = false;

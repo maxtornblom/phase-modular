@@ -13,12 +13,14 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
 - **Genres** — 24 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
-- **Export** — mix, per-part stems or MIDI; 16 or 24 bit WAV, rendered faster than real time
+- **Export** — mix, per-part stems, per-rack stems or MIDI; 16 or 24 bit WAV, rendered faster than real time in the background
 - **Arrange** — build a track from parts (name, bars) with per-part mutes for drums, bass, lead and pad; AUTO-ARRANGE builds one from the rack; RECORD can capture the whole arrangement
 - **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on RANDOMIZE), interface (knob sensitivity, cable style, meters), light and dark theme, autosave
 - **Mixer** — a strip per part with dB fader and meter, variations, on/off and solo, and a master chain you can patch like any rack
 - **Rack tabs, notes, saved parts and racks, style manager** — several racks on one clock, notes pinned on the canvas, your own styles
 - **Save / load patches** — JSON patch files preserve the full rack state
+- **Stereo mixes** — generated racks pan hats, percussion and leads and run most delays, choruses and reverbs in stereo; kick, bass and the drum kit stay centred. A pan survives a mono effect after it
+- **Hardware-style panels** — a large main knob, labelled jacks in a bay along the bottom of each module (outputs on their own plate), lines from a knob to the jack that modulates it, filter curves, fader-style step strips and a tempo readout on the clock
 
 ## Genres
 
@@ -52,6 +54,7 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 ## Modules
 
 - **Drums** — kick, snare, clap, hi-hats with per-step velocity and swing
+- **Drum sequencer and drum voices** — a drum sequencer whose six rows trigger separate voice modules: Kick, Snare, Clap, Hi-Hat, Perc, plus Hard Kick (clean punch, distorted tail, clipping), Deep Kick, Analog Snare, Analog Clap, Metal (closed and open hats, ride with bell, crash) and FM Drum. RANDOMIZE sometimes builds the drums this way (more often in industrial, Berlin, dub and minimal styles), with a mixer that pans the hats and percussion
 - **Bass** — oscillator + filter with styles: acid, rolling, sub, house, reese, stepbass, and more
 - **Lead** — melodic voice with modes: melody, arp, riff, cell (Kraftwerk-style repeating phrase), plus optional FM for bell and metallic tones
 - **Pad** — chord voice with sustain, pulse, or shimmer movement
@@ -82,13 +85,15 @@ npm run start        # bundles the logic, builds the app (Release) and runs it
 | `npm run test:native` | Engine tests (doctest, allocation guard) and the VST3 hosting test, through ctest |
 | `npm run package` | Release build archived as `dist/phase-linux.tar.gz` (AppImage too when `linuxdeploy` is installed) |
 
-Useful flags for the app: `--logic=<file>` (another logic bundle), `--fresh` (start from a new random rack), `--panels=racks,mixer,arrange`, `--check` (headless engine check), `--shot=<png>` (screenshot), `--theme=light`.
+Useful flags for the app: `--logic=<file>` (another logic bundle), `--fresh` (start from a new random rack), `--panels=racks,mixer,arrange`, `--check` (headless engine check), `--shot=<png>` (screenshot), `--theme=light`, `--no-autosave` (never replace the autosaved rack, for screenshots and tests).
+
+Headless renders for comparing generator changes: `phase --render=<dir> --logic=native/build/app/logic.js --genres=acid,dub --takes=6 --bars=16 --seed=1` writes `<genre>-<n>.wav` and the rack as `<genre>-<n>.json`; the same seed gives the same racks and audio every run. `--js=<code>` runs after each randomise (for experiments). Render mode never autosaves.
 
 CI (`.github/workflows/ci.yml`) runs the unit tests and the engine tests, and builds the app. Windows and macOS builds are not set up yet.
 
 ## Architecture
 
-- `native/core` — the audio engine (plain C++20, no JUCE, doctest suite, allocation-guarded audio thread). Every module, effect and the master bus is ported; the render matches the old Web Audio engine to within about 1 dB of level on all 19 original genre presets.
+- `native/core` — the audio engine (plain C++20, no JUCE, doctest suite, allocation-guarded audio thread). Every module, effect and the master bus is ported, plus native-only modules (stereo width, the synth drum voices in `modules/SynthDrum.*`). The mix gets 6 dB of headroom before the master chain so the limiter does not flatten generated racks (the Chromium parity WAVs predate this and are now about 6 dB hotter).
 - `native/app` — the Qt Quick app: QML panels (rack, mixer, arrange), the controller that owns the engine and the JavaScript logic, JUCE's audio device layer, export and the level display.
 - `src/core`, `src/state`, `src/engine-client`, `src/logic` — the TypeScript logic, bundled by `scripts/bundle-logic.mjs` into one script the app loads at start. `src/engine` is the reference Web Audio engine the parity tests compare against.
 - `native/hosting`, `native/plugins` — VST3 hosting library and a test synth (not yet wired into the app).

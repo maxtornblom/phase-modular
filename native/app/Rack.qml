@@ -173,8 +173,8 @@ Item {
         const a = jack(c.from.module, c.from.port), b = jack(c.to.module, c.to.port)
         if (!a || !b) return 1e9
         const dist = Math.hypot(b.x - a.x, b.y - a.y)
-        const sag = Math.min(140, dist * 0.22) + 18
-        const dx = Math.max(30, Math.abs(b.x - a.x) * 0.35)
+        const sag = Math.min(170, dist * 0.3) + 30
+        const dx = (b.x - a.x) * 0.25
         const x1 = a.x + dx, y1 = a.y + sag, x2 = b.x - dx, y2 = b.y + sag
         let best = 1e9
         for (let i = 0; i <= 24; ++i) {
@@ -189,8 +189,8 @@ Item {
     function cableMidView(c) {
         const a = jack(c.from.module, c.from.port), b = jack(c.to.module, c.to.port)
         const dist = Math.hypot(b.x - a.x, b.y - a.y)
-        const sag = Math.min(140, dist * 0.22) + 18
-        const dx = Math.max(30, Math.abs(b.x - a.x) * 0.35)
+        const sag = Math.min(170, dist * 0.3) + 30
+        const dx = (b.x - a.x) * 0.25
         const x1 = a.x + dx, y1 = a.y + sag, x2 = b.x - dx, y2 = b.y + sag
         const t = 0.5, u = 0.5
         const px = u*u*u*a.x + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*b.x
@@ -324,7 +324,7 @@ Item {
 
     Item { // dotted grid, panned and zoomed with the world (24 unit spacing like the web canvas)
         id: grid
-        readonly property real tile: 24 * root.zoom
+        readonly property real tile: 96 * root.zoom   // one major square of four minor ones
         clip: true; anchors.fill: parent
         Image {
             x: (root.panX % grid.tile) - grid.tile; y: (root.panY % grid.tile) - grid.tile
@@ -333,7 +333,7 @@ Item {
             horizontalAlignment: Image.AlignLeft; verticalAlignment: Image.AlignTop
             sourceSize: Qt.size(grid.tile, grid.tile)
             cache: false
-            source: "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><circle cx='12' cy='12' r='1' fill='" + Theme.gridDot + "'/></svg>")
+            source: "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'><path d='M24 0V96M48 0V96M72 0V96M0 24H96M0 48H96M0 72H96' stroke='" + Theme.gridDot + "' stroke-width='1'/><path d='M0.5 0V96M0 0.5H96' stroke='" + Theme.gridMajor + "' stroke-width='1'/></svg>")
         }
     }
 

@@ -19,6 +19,7 @@ enum class ModuleType : uint8_t
     noise, osc, drone,
     drumseq, kick, snare, clap, hat, perc, mixer, acid, // modular workflow (separate drum voices, mixer, 303)
     width, // stereo width (mid / side)
+    hardkick, deepkick, asnare, aclap, metal, fmdrum, // synth drum voices (modules/SynthDrum.h)
     unknown
 };
 

@@ -31,6 +31,11 @@ void NoteRouter::emit(CompiledGraph& g, uint32_t fromHandle, uint8_t srcPort, co
         else if (d.lead) d.lead->onNote(*d.leadParams, ev, host);
         else if (d.pad) d.pad->onNote(*d.padParams, g.harmony, ev, host);
         else if (d.drums) d.drums->onNote(*d.drumsParams, ev, host);
+        else if (d.sdrum)
+        {
+            d.sdrum->trigger(*d.sdrumParams, ev.time, ev.vel);
+            host.activity(d.handle, ev.time, -1);
+        }
         else if (d.voice)
         {
             d.voice->trigger(*d.voiceParams, d.voiceLane, ev.time, ev.vel, host);

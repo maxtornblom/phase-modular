@@ -1,5 +1,5 @@
 // Patch construction, ids, validation and (de)serialization.
-import { PORT_GAP, PORT_TOP, SPECS, defaultParams } from './moduleSpecs';
+import { SPECS, defaultParams, panelLayout } from './moduleSpecs';
 import { defaultSong, normalizeSong } from './song';
 import type { Cable, ModuleState, ModuleType, Patch, Rack, RackNote, Variant } from './types';
 
@@ -36,26 +36,31 @@ export function cableKey(c: Cable): string {
 }
 
 /** Rough panel height, mirrors the CSS layout of ModulePanel. */
+/** Panel height of a module type (title, widgets, knobs and the jack bay; see panelLayout). */
 export function estimateHeight(type: ModuleType): number {
-  const spec = SPECS[type];
-  const cols = Math.max(1, Math.floor((spec.width - 36) / 54));
-  const rows = Math.ceil(spec.params.filter((p) => !p.omitDefault).length / cols); // (omitDefault params are legacy-invisible: keeps generated layouts as before)
-  const extra = type === 'drums' || type === 'drumseq' ? 92 : spec.patterned ? 44 : type === 'pad' ? 28 : 0;
-  const h = 40 + extra + rows * 66 + 12;
-  // many jacks (drumseq, mixer) need a taller panel. The clock keeps its legacy height here so the generators
-  // lay racks out exactly as before; panelHeight() is the real size.
-  return type === 'clock' ? h : Math.max(h, portHeight(type));
+  return panelLayout(type).h;
 }
 
-function portHeight(type: ModuleType): number {
-  const ports = SPECS[type].ports;
-  const nIn = ports.filter((p) => p.dir === 'in').length;
-  return PORT_TOP + Math.max(nIn, ports.length - nIn) * PORT_GAP + 8;
-}
-
-/** The height the panel is actually drawn at: estimateHeight, grown to fit every jack. */
+/** The height the panel is drawn at (the same as estimateHeight since the jacks moved into the panel). */
 export function panelHeight(type: ModuleType): number {
-  return Math.max(estimateHeight(type), portHeight(type));
+  return estimateHeight(type);
+}
+
+/** Moves modules down until no two panels of a rack overlap (racks saved with shorter panels, before the jack bay
+ *  moved into the panel). Modules that do not overlap anything keep their place. */
+export function unstack(modules: ModuleState[]): void {
+  const gap = 12;
+  const order = [...modules].sort((a, b) => a.y - b.y || a.x - b.x);
+  const placed: ModuleState[] = [];
+  for (const m of order) {
+    const w = SPECS[m.type].width;
+    for (let guard = 0; guard < 200; guard++) {
+      const hit = placed.find((o) => (o.rack ?? 'main') === (m.rack ?? 'main') && m.x < o.x + SPECS[o.type].width && o.x < m.x + w && m.y < o.y + estimateHeight(o.type) + gap && o.y < m.y + estimateHeight(m.type));
+      if (!hit) break;
+      m.y = hit.y + estimateHeight(hit.type) + gap;
+    }
+    placed.push(m);
+  }
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;

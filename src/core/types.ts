@@ -66,7 +66,13 @@ export type ModuleType =
   | 'perc'
   | 'mixer'
   | 'acid'
-  | 'width';
+  | 'width'
+  | 'hardkick'
+  | 'deepkick'
+  | 'asnare'
+  | 'aclap'
+  | 'metal'
+  | 'fmdrum';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {

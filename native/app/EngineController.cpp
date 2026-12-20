@@ -49,13 +49,14 @@ void EngineController::installStorage()
 
 void EngineController::scheduleAutosave()
 {
-    if (!logic_ || settings_.value("autosave", true).toBool() == false) return;
+    if (!logic_ || !autosaveAllowed_ || settings_.value("autosave", true).toBool() == false) return;
     if (!autosaveTimer_.isActive()) autosaveTimer_.start(); // 1.5 s after the last change (restarted on each one)
     else autosaveTimer_.start();
 }
 
 void EngineController::autosaveNow()
 {
+    if (!autosaveAllowed_) return;
     const QJSValue r = js_.evaluate("phase.serialize()");
     if (r.isError() || !r.isString()) return;
     QSettings().setValue("autosave", r.toString());

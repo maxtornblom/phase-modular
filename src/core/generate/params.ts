@@ -40,7 +40,9 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       Object.assign(p, { style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.1, 0.5) });
       break;
     case 'kick':
-      Object.assign(p, { tune: R(42, 60), decay: R(g.kickDecay[0], g.kickDecay[1]), drive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35), level: R(0.85, 0.95) });
+      // a lower, longer kick and more bass sub: generated mixes sat about 4 dB light below 60 Hz and heavy at
+      // 60-250 Hz next to reference techno demos (same draws as before, only the ranges moved)
+      Object.assign(p, { tune: R(36, 51), decay: Math.min(1.2, R(g.kickDecay[0], g.kickDecay[1]) * 1.35), drive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35), level: R(0.85, 0.95) });
       break;
     case 'snare':
       Object.assign(p, { tone: R(0.2, 0.8), level: R(0.45, 0.65) });
@@ -60,7 +62,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     case 'drums':
       Object.assign(p, {
         style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.1, 0.5),
-        kickTune: R(42, 60), kickDecay: R(g.kickDecay[0], g.kickDecay[1]), kickDrive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35),
+        kickTune: R(36, 51), kickDecay: Math.min(1.2, R(g.kickDecay[0], g.kickDecay[1]) * 1.35), kickDrive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35),
         snareTone: R(0.2, 0.8), hatDecay: R(0.1, 0.5), hatTone: R(0.3, 0.8), percTune: R(0.1, 0.9),
         kickLevel: R(0.85, 0.95), snareLevel: R(0.45, 0.65), clapLevel: R(0.45, 0.65), hatLevel: R(0.35, 0.55), ohhLevel: R(0.3, 0.45), percLevel: R(0.3, 0.5),
       });
@@ -69,7 +71,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       const style = rng.pick(g.bassStyles);
       Object.assign(p, {
         style, wave: rng.pick(g.bassWaves), density: Math.min(1, dens() + 0.15), prob: R(0.05, 0.25), variation: R(0.1, 0.4),
-        octave: style === 'acid' ? 2 : 1, sub: style === 'acid' ? 0 : R(0.2, 0.6), cutoff: R(g.bassCutoff[0], g.bassCutoff[1]),
+        octave: style === 'acid' ? 2 : 1, sub: style === 'acid' ? 0 : R(0.45, 0.85), cutoff: R(g.bassCutoff[0], g.bassCutoff[1]),
         res: R(g.bassRes[0], g.bassRes[1]), envAmt: style === 'acid' ? R(0.5, 0.9) : R(0.2, 0.6), decay: style === 'sub' ? R(0.3, 0.8) : R(0.08, 0.35),
         drive: R(g.bassDrive[0], g.bassDrive[1]), glide: style === 'acid' ? R(0.04, 0.09) : R(0.01, 0.05), level: R(0.7, 0.82),
       });

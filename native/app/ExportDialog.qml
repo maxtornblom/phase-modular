@@ -5,10 +5,10 @@ import QtQuick.Dialogs
 Item {
     id: root
     property var engine
-    property string kind: "mix"          // mix | stems | midi
+    property string kind: "mix"          // mix | stems | racks | midi
     property int bits: 24                // 16 or 24 bit WAV
     property var rangeBars: 16           // bars, or -1 for the whole song
-    property var info: ({ songBars: 0, tracks: [], genre: "", bpm: 0 })   // read when the dialog opens
+    property var info: ({ songBars: 0, tracks: [], racks: [], genre: "", bpm: 0 })   // read when the dialog opens
     readonly property int bars: rangeBars < 0 ? Math.max(1, info.songBars) : rangeBars
     readonly property string base: "phase-" + info.genre + "-" + info.bpm + "bpm-" + (rangeBars < 0 ? "arrangement" : rangeBars + "bars")
     property string note: ""
@@ -26,7 +26,7 @@ Item {
         fileMode: FileDialog.SaveFile
         onAccepted: {
             if (root.kind === "midi") { const err = engine.exportMidi(selectedFile, root.rangeBars < 0 ? -1 : root.bars); root.note = err }
-            else engine.exportMix(selectedFile, root.rangeBars < 0 ? -1 : root.bars, root.bits)
+            else engine.exportMix(selectedFile, root.rangeBars < 0 ? -1 : root.bars, root.bits, root.kind === "racks")
         }
     }
     FolderDialog {
@@ -50,7 +50,7 @@ Item {
                 Text { text: "×"; color: Theme.dim; font.pixelSize: 22; MouseArea { anchors.fill: parent; enabled: !engine.exportBusy; onClicked: root.close() } }
             }
             Repeater {
-                model: [{ k: "mix", t: "Mix", s: "One stereo WAV through the master" }, { k: "stems", t: "Part stems", s: "One WAV per part (" + root.info.tracks.length + ")" }, { k: "midi", t: "MIDI", s: "One track per part, drums on channel 10" }]
+                model: [{ k: "mix", t: "Mix", s: "One stereo WAV through the master" }, { k: "stems", t: "Part stems", s: "One WAV per part (" + root.info.tracks.length + ")" }, { k: "racks", t: "Rack stems", s: "One WAV per rack (" + root.info.racks.length + ")" }, { k: "midi", t: "MIDI", s: "One track per part, drums on channel 10" }]
                 Rectangle {
                     required property var modelData
                     width: col.width; height: 50; radius: 8
@@ -96,7 +96,7 @@ Item {
             }
             Text {
                 width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 11
-                text: root.kind === "midi" ? "MIDI holds every step the patterns play; the live random extras are left out." : root.kind === "stems" ? "Stems leave out the other parts but go through the master; you choose the folder." : ""
+                text: root.kind === "midi" ? "MIDI holds every step the patterns play; the live random extras are left out." : (root.kind === "stems" || root.kind === "racks") ? "Stems leave out the other parts but go through the master; you choose the folder." : ""
                 visible: text !== ""
             }
             Row {
@@ -104,10 +104,10 @@ Item {
                 Text { width: parent.width - 130; anchors.verticalCenter: parent.verticalCenter; color: Theme.dim; font.pixelSize: 12; elide: Text.ElideRight; text: engine.exportBusy || engine.exportStatus !== "" ? engine.exportStatus : root.note }
                 Btn {
                     text: engine.exportBusy ? "Cancel" : "Export"; accent: !engine.exportBusy
-                    enabled: engine.exportBusy || root.kind !== "stems" || root.info.tracks.length > 0
+                    enabled: engine.exportBusy || (root.kind !== "stems" && root.kind !== "racks") || (root.kind === "stems" ? root.info.tracks.length : root.info.racks.length) > 0
                     onClicked: {
                         if (engine.exportBusy) { engine.cancelExport(); return }
-                        if (root.kind === "stems") folderDialog.open()
+                        if (root.kind === "stems" || root.kind === "racks") folderDialog.open()
                         else {
                             saveDialog.title = root.kind === "midi" ? "Save the MIDI file" : "Save the mix"
                             saveDialog.defaultSuffix = root.kind === "midi" ? "mid" : "wav"

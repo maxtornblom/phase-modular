@@ -131,12 +131,15 @@ TEST_CASE("Engine: master bus - highcut/lowcut shape the mix, glue + limiter rep
         for (float v : r.left) REQUIRE(std::isfinite(v));
         return r;
     };
+    // these checks are about shaping a hot mix (as the chain saw before the -6 dB headroom): feed it at unity
+    Engine::setMasterHeadroomForTests(1.0f);
     float redOpen = 0, redGlued = 0;
     const Render open = render(20, 20000, 0.0, 0.0, &redOpen);
     const Render glued = render(20, 20000, 0.0, 1.0, &redGlued);
     const Render dull = render(20, 300, 0.0, 0.0, nullptr);
     const Render thin = render(2000, 20000, 0.0, 0.0, nullptr);
     const Render driven = render(20, 20000, 1.0, 0.4, nullptr);
+    Engine::setMasterHeadroomForTests(-1.0f);
     writeWav16(outPath("master_glue.wav"), glued.left, glued.right, 48000);
     const double ro = rms(open.left, 0, open.left.size());
     MESSAGE("open rms " << ro << " glued " << rms(glued.left, 0, glued.left.size()) << " reduction " << redOpen << " / " << redGlued);

@@ -100,7 +100,7 @@ export function patchToMidi(p: Patch, bars: number): Uint8Array {
   ]);
   let melodic = 0;
   const tracks = parts.map((m, i) => {
-    const ch = m.type === 'drums' ? 9 : melodic++ % 9; // channel 10 is drums only
+    const ch = m.type === 'drums' || m.type === 'drumseq' ? 9 : melodic++ % 9; // channel 10 is drums only (the drum machine or a split kit's drum sequencer)
     return trackChunk(SPECS[m.type].label, ch, moduleNotes(p, m, bars, i + 1));
   });
   const header = chunk('MThd', [0, 1, 0, tracks.length + 1, (PPQ >> 8) & 255, PPQ & 255]);

@@ -19,7 +19,7 @@ describe('MIDI export', () => {
   });
 
   it('drums land on General MIDI notes and every note is inside the bars', () => {
-    const drums = p.modules.find((m) => m.type === 'drums')!;
+    const drums = p.modules.find((m) => m.type === 'drums' || m.type === 'drumseq')!; // (a split kit plays from a drum sequencer)
     const notes = moduleNotes(p, drums, 4);
     expect(notes.length).toBeGreaterThan(8);
     expect(notes.every((n) => [36, 37, 38, 39, 42, 46].includes(n.note))).toBe(true);

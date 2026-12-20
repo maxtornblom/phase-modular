@@ -57,7 +57,7 @@ void EngineController::runExport(std::vector<std::pair<QString, phase::PatchSnap
     exportCancel_ = false;
     exportStatus_ = "Rendering…";
     emit exportChanged();
-    const uint64_t seed = QRandomGenerator::global()->generate64();
+    const uint64_t seed = exportSeed_ ? exportSeed_ : QRandomGenerator::global()->generate64();
     const double sr = 48000;
     QPointer<EngineController> self(this);
     exportThread_ = std::thread([self, jobs = std::move(jobs), bars, bits, seed, sr]() {
@@ -93,20 +93,20 @@ void EngineController::exportMix(const QUrl& file, int bars, int bits)
     runExport(std::move(jobs), bars, bits);
 }
 
-void EngineController::exportStems(const QUrl& dir, int bars, int bits)
+void EngineController::exportStems(const QUrl& dir, int bars, int bits, bool racks)
 {
     const QVariantMap info = js_.evaluate("phase.exportInfo()").toVariant().toMap();
     const QString base = QString("phase-%1-%2bpm").arg(info["genre"].toString()).arg(info["bpm"].toInt());
     std::vector<std::pair<QString, phase::PatchSnapshot>> jobs;
     int n = 0;
-    for (const auto& t : info["tracks"].toList())
+    for (const auto& t : info[racks ? "racks" : "tracks"].toList())
     {
         const auto m = t.toMap();
         const auto p = loadPatchJson(js_.evaluate(QString("phase.snapshotJson('%1')").arg(m["id"].toString())).toString().toUtf8());
         if (!p.ok) continue;
         jobs.emplace_back(QDir(dir.toLocalFile()).filePath(QString("%1-%2-%3.wav").arg(base).arg(++n).arg(fileName(m["label"].toString()))), p.snapshot);
     }
-    if (jobs.empty()) { exportStatus_ = "No parts to export"; emit exportChanged(); return; }
+    if (jobs.empty()) { exportStatus_ = "Nothing to export"; emit exportChanged(); return; }
     runExport(std::move(jobs), bars, bits);
 }
 

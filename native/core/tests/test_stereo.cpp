@@ -134,7 +134,13 @@ struct GoldenCase
 std::vector<GoldenCase> goldenCases()
 {
     std::vector<GoldenCase> v;
-    for (size_t i = 0; i < std::size(gen::kPresets); ++i) v.push_back({ gen::kPresetNames[i], gen::kPresets[i](), true });
+    // factory presets with their pan and stereo settings taken out: this stays a regression test of the mono engine
+    auto mono = [](PatchSnapshot s) {
+        for (auto& m : s.modules)
+            std::erase_if(m.params, [](const auto& kv) { return kv.first == "stereo" || kv.first.rfind("pan", 0) == 0; });
+        return s;
+    };
+    for (size_t i = 0; i < std::size(gen::kPresets); ++i) v.push_back({ gen::kPresetNames[i], mono(gen::kPresets[i]()), true });
     v.push_back({ "drumrack", drumRackPatch(modularPattern()), true });
     v.push_back({ "acid-rack", acidPatch(notePattern({ 0, 3, 5, 7, 2, 4 })), true });
     v.push_back({ "fx", fxPatch(), true });
@@ -280,7 +286,7 @@ TEST_CASE("Stereo: a mono source into a stereo output feeds both channels unchan
     CHECK(maxErr < 1e-5);
 }
 
-TEST_CASE("Stereo: a stereo signal into a mono-only effect is folded to 0.5 * (L + R)")
+TEST_CASE("Stereo: a mono-only effect keeps the pan of the one panned chain that feeds it")
 {
     auto chain = [](double pan) {
         PatchSnapshot s = oscPatch({ { 220, pan } });
@@ -290,11 +296,32 @@ TEST_CASE("Stereo: a stereo signal into a mono-only effect is folded to 0.5 * (L
         return renderLive(s, 0.5);
     };
     const Render hard = chain(1.0), mono = chain(0);
+    // pan +1: the lowpass runs on the fold x / sqrt2 and is panned again: L = 0, R = sqrt2 * x / sqrt2 = x (linear lowpass)
+    double maxL = 0, maxErr = 0;
+    for (size_t i = 0; i < hard.left.size(); ++i)
+    {
+        maxL = std::max(maxL, (double) std::fabs(hard.left[i]));
+        maxErr = std::max(maxErr, (double) std::fabs(hard.right[i] - mono.left[i]));
+    }
+    CHECK(maxL < 1e-6);
+    CHECK(maxErr < 1e-5);
+    CHECK(rmsOf(mono.left) > 0.01);
+}
+
+TEST_CASE("Stereo: two panned chains into a mono-only effect are folded to 0.5 * (L + R)")
+{
+    auto rack = [](double pan) {
+        PatchSnapshot s = oscPatch({ { 220, pan }, { 330, -pan } });
+        s.cables.clear();
+        s.modules.push_back(simple("lp", ModuleType::lowpass));
+        s.cables = { cable("a1", "o0", "out", "lp", "in"), cable("a2", "o1", "out", "lp", "in"), cable("a3", "lp", "out", "out", "in") };
+        return renderLive(s, 0.5);
+    };
+    const Render hard = rack(1.0), mono = rack(0);
     CHECK(hard.left == hard.right); // the effect output is mono
-    // pan +1: L = 0, R = sqrt2 x -> fold = x / sqrt2 (the lowpass is linear)
-    CHECK(rmsOf(hard.left) == doctest::Approx(rmsOf(mono.left) / kS2).epsilon(1e-4));
+    // pan +-1: each source folds to x / sqrt2 (the lowpass is linear)
     double maxErr = 0;
-    for (size_t i = 0; i < hard.left.size(); ++i) maxErr = std::max(maxErr, std::fabs(hard.left[i] - mono.left[i] / kS2));
+    for (size_t i = 0; i < hard.left.size(); ++i) maxErr = std::max(maxErr, (double) std::fabs(hard.left[i] - mono.left[i] / kS2));
     CHECK(maxErr < 1e-5);
 }
 

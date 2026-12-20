@@ -27,6 +27,7 @@ Window {
     Engine {
         id: engine
         Component.onCompleted: {
+            if (Qt.application.arguments.indexOf("--no-autosave") >= 0) setAutosaveAllowed(false)   // screenshots and tests: never replace the user's rack
             openAudio()
             if (logicPath !== "" && (window.arg("--fresh") !== "" || Qt.application.arguments.indexOf("--fresh") >= 0 || !restoreAutosave())) run("phase.actions.randomizeAll('acid')")
             if (window.arg("--run=") !== "") run(window.arg("--run="))   // e.g. --run=phase.song.autoArrangeSong()
@@ -65,6 +66,7 @@ Window {
 
     TopBar {
         id: topBar
+        z: 5   // above the rack: the rack's Shapes (cables, knob arcs) can draw past its clip; dialogs and menus are higher still
         enabled: !window.dialogOpen
         engine: engine; menu: menu
         width: parent.width
@@ -82,7 +84,7 @@ Window {
     // while a dialog is open the main window behind it ignores the mouse, wheel included (scrolling a dialog must not zoom the rack)
     readonly property bool dialogOpen: exportDialog.visible || settingsDialog.visible || welcomeDialog.visible || styleManager.visible
 
-    BottomBar { anchors.bottom: parent.bottom; width: parent.width; engine: engine; visible: engine.hasLogic }
+    BottomBar { z: 5; anchors.bottom: parent.bottom; width: parent.width; engine: engine; visible: engine.hasLogic }
 
     Shortcut { sequence: "Ctrl+1"; onActivated: window.showPanel("racks", false) }
     Shortcut { sequence: "Ctrl+2"; onActivated: window.showPanel("mixer", false) }

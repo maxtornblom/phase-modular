@@ -647,6 +647,124 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [knob('tune', 'TUNE', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.45), pan],
     description: 'Synthesized percussion voice. A gate on TRIG plays it.',
   },
+  hardkick: {
+    type: 'hardkick',
+    label: 'Hard Kick',
+    short: 'HKK',
+    category: 'source',
+    color: '#ff5c5c',
+    width: 250,
+    ports: [gateIn, audioOut],
+    params: [
+      knob('pitch', 'PITCH', 35, 80, 48, { curve: 'exp', unit: 'Hz' }),
+      knob('punch', 'PUNCH', 0, 1, 0.6),
+      knob('ptime', 'P TIME', 0.005, 0.12, 0.03, { curve: 'exp', unit: 's' }),
+      knob('decay', 'DECAY', 0.1, 2, 0.6, { unit: 's' }),
+      knob('dist', 'DIST', 0, 1, 0.6),
+      knob('tailAt', 'TAIL AT', 0.005, 0.06, 0.02, { unit: 's' }),
+      knob('tailTone', 'TONE', 150, 6000, 900, { curve: 'exp', unit: 'Hz' }),
+      knob('clip', 'CLIP', 0, 1, 0.3),
+      knob('level', 'LEVEL', 0, 1, 0.85),
+      pan,
+    ],
+    description: 'Hard / industrial kick: a clean punch, then a separately distorted tail, then hard clipping. Kick and rumble in one module.',
+  },
+  deepkick: {
+    type: 'deepkick',
+    label: 'Deep Kick',
+    short: 'DKK',
+    category: 'source',
+    color: '#ff6b6b',
+    width: 200,
+    ports: [gateIn, audioOut],
+    params: [
+      knob('tune', 'TUNE', 30, 70, 44, { curve: 'exp', unit: 'Hz' }),
+      knob('sweep', 'PITCH', 0, 1, 0.5),
+      knob('pdecay', 'P DECAY', 0.01, 0.3, 0.06, { curve: 'exp', unit: 's' }),
+      knob('decay', 'DECAY', 0.15, 2.5, 0.8, { unit: 's' }),
+      knob('click', 'ATTACK', 0, 1, 0.3),
+      knob('drive', 'DRIVE', 0, 1, 0.15),
+      knob('level', 'LEVEL', 0, 1, 0.9),
+      pan,
+    ],
+    description: 'Deep techno kick with a round body, from soft and subby to punchy.',
+  },
+  asnare: {
+    type: 'asnare',
+    label: 'Analog Snare',
+    short: 'ASN',
+    category: 'source',
+    color: '#ff8a7a',
+    width: 200,
+    ports: [gateIn, audioOut],
+    params: [
+      knob('tune', 'TUNE', 100, 400, 190, { curve: 'exp', unit: 'Hz' }),
+      knob('decay', 'DECAY', 0.05, 0.8, 0.22, { unit: 's' }),
+      knob('snappy', 'SNAPPY', 0, 1, 0.6),
+      knob('tone', 'TONE', 0, 1, 0.5),
+      knob('drop', 'DROP', 0, 1, 0.3),
+      knob('level', 'LEVEL', 0, 1, 0.6),
+      pan,
+    ],
+    description: 'Analog-style snare: two tuned sines for the body plus filtered noise for the wires.',
+  },
+  aclap: {
+    type: 'aclap',
+    label: 'Analog Clap',
+    short: 'ACL',
+    category: 'source',
+    color: '#ff7f93',
+    width: 200,
+    ports: [gateIn, audioOut],
+    params: [
+      knob('tone', 'TONE', 0, 1, 0.5),
+      knob('decay', 'DECAY', 0.05, 1, 0.25, { unit: 's' }),
+      knob('spread', 'SPREAD', 0, 1, 0.5),
+      knob('body', 'BODY', 0, 1, 0.6),
+      knob('level', 'LEVEL', 0, 1, 0.55),
+      pan,
+    ],
+    description: 'Analog-style hand clap: band-passed noise in three quick bursts, then a room tail.',
+  },
+  metal: {
+    type: 'metal',
+    label: 'Metal',
+    short: 'MTL',
+    category: 'source',
+    color: '#ff9a8b',
+    width: 200,
+    ports: [gateIn, audioOut],
+    params: [
+      sel('metalMode', 'MODE', optsL(['closed', 'Closed'], ['open', 'Open'], ['ride', 'Ride'], ['crash', 'Crash']), 'closed'),
+      knob('tune', 'TUNE', 0, 1, 0.5),
+      knob('decay', 'DECAY', 0, 1, 0.4),
+      knob('tone', 'TONE', 0, 1, 0.6),
+      knob('grit', 'GRIT', 0, 1, 0.3),
+      knob('level', 'LEVEL', 0, 1, 0.45),
+      pan,
+    ],
+    description: 'Techno hats and cymbals from six metallic square waves plus noise: closed hat, open hat, ride with bell, or crash.',
+  },
+  fmdrum: {
+    type: 'fmdrum',
+    label: 'FM Drum',
+    short: 'FMD',
+    category: 'source',
+    color: '#ff9f7a',
+    width: 200,
+    ports: [gateIn, audioOut],
+    params: [
+      knob('pitch', 'PITCH', 30, 1200, 120, { curve: 'exp', unit: 'Hz' }),
+      knob('fm', 'FM', 0, 1, 0.4),
+      knob('modRatio', 'SPREAD', 0.5, 8, 1.4, { curve: 'exp' }),
+      knob('decay', 'DECAY', 0.03, 2, 0.35, { unit: 's' }),
+      knob('snap', 'SNAP', 0, 1, 0.4),
+      knob('drive', 'DRIVE', 0, 1, 0.1),
+      knob('level', 'LEVEL', 0, 1, 0.5),
+      pan,
+    ],
+    description: 'FM drum voice that goes from kick to tom to metallic hits: the modulator ratio and FM amount decide drum, bell or noise.',
+  },
   mixer: {
     type: 'mixer',
     label: 'Mixer',
@@ -700,7 +818,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum'];
 export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
@@ -713,12 +831,55 @@ export function portDef(type: ModuleType, portId: string, dir: 'in' | 'out'): Po
   return SPECS[type].ports.find((p) => p.id === portId && p.dir === dir);
 }
 
-/** Geometry shared by UI (drawing) and nothing else; kept here so it's deterministic. */
-export const PORT_TOP = 46;
-export const PORT_GAP = 26;
+/** Panel geometry, shared by the rack drawing (src/logic/view.ts) and the generators' placement (estimateHeight).
+ *  A panel is: a 40 px title row, a widget area (drum grid, step strip, filter curve, meter), the knob grid, then a jack bay
+ *  along the bottom with a label under every jack: inputs fill it from the left, outputs from the right. */
+export const PANEL_HEAD = 40;
+export const KNOB_W = 54;
+export const KNOB_H = 66;
+export const JACK_W = 44;
+export const JACK_H = 46;
 
+/** The knobs, selects and toggles a panel draws (pan and the stereo switch live in the module menu). */
+export function panelParams(type: ModuleType): ParamDef[] {
+  return SPECS[type].params.filter((d) => !/^pan\d?$/.test(d.id) && d.id !== 'stereo');
+}
+
+export function widgetHeight(type: ModuleType): number {
+  if (type === 'drums' || type === 'drumseq') return 118;
+  if (SPECS[type].patterned) return 44;
+  if (type === 'lowpass' || type === 'highpass') return 44;
+  if (type === 'pad') return 28;
+  if (type === 'lfo' || type === 'compressor') return 16;
+  if (type === 'clock') return 26; // tempo readout
+  return 0;
+}
+
+export function panelLayout(type: ModuleType) {
+  const spec = SPECS[type];
+  const cols = type === 'clock' ? 2 : Math.max(1, Math.floor((spec.width - 36) / KNOB_W));
+  const cells = panelParams(type).length + (type === 'clock' ? 2 : 0); // the clock also shows the song's BPM and SWING
+  const knobRows = Math.ceil(cells / cols);
+  const widgetH = widgetHeight(type);
+  const jackCols = Math.max(1, Math.floor((spec.width - 16) / JACK_W));
+  const nIn = spec.ports.filter((p) => p.dir === 'in').length;
+  const nOut = spec.ports.length - nIn;
+  // all jacks in one row: inputs from the left, outputs from the right; otherwise the outputs start on their own row
+  const oneRow = nIn + nOut <= jackCols;
+  const outStart = oneRow ? jackCols - nOut : Math.ceil(nIn / jackCols) * jackCols;
+  const jackRows = oneRow ? (nIn + nOut ? 1 : 0) : Math.ceil(nIn / jackCols) + Math.ceil(nOut / jackCols);
+  const jackTop = PANEL_HEAD + widgetH + knobRows * KNOB_H + 4;
+  const h = jackTop + jackRows * JACK_H + (jackRows ? 18 : 14);
+  return { cols, knobRows, widgetH, jackTop, jackCols, jackRows, outStart, h };
+}
+
+/** Centre of a jack inside its panel. */
 export function portOffset(type: ModuleType, portId: string, dir: 'in' | 'out'): { x: number; y: number } {
-  const list = SPECS[type].ports.filter((p) => p.dir === dir);
-  const i = Math.max(0, list.findIndex((p) => p.id === portId));
-  return { x: dir === 'in' ? 0 : SPECS[type].width, y: PORT_TOP + i * PORT_GAP };
+  const spec = SPECS[type];
+  const L = panelLayout(type);
+  const ins = spec.ports.filter((p) => p.dir === 'in');
+  const outs = spec.ports.filter((p) => p.dir === 'out');
+  const slot = dir === 'in' ? Math.max(0, ins.findIndex((p) => p.id === portId)) : L.outStart + Math.max(0, outs.findIndex((p) => p.id === portId));
+  const left = (spec.width - L.jackCols * JACK_W) / 2;
+  return { x: left + (slot % L.jackCols) * JACK_W + JACK_W / 2, y: L.jackTop + Math.floor(slot / L.jackCols) * JACK_H + 28 }; // label above, jack below
 }

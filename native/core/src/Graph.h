@@ -6,6 +6,7 @@
 #include "modules/Bass.h"
 #include "modules/Bitcrusher.h"
 #include "modules/ExtraFx.h"
+#include "modules/SynthDrum.h"
 #include "modules/ToneGen.h"
 #include "modules/Clock.h"
 #include "modules/Compressor.h"
@@ -55,6 +56,7 @@ enum class NodeKind : uint8_t
     extra,   // fold / eq / duck / tremolo (modules/ExtraFx.h)
     drumseq,   // drum sequencer: gate events only, no audio (modules/DrumSeq.h)
     drumvoice, // kick / snare / clap / hat / perc: one drum lane of a DrumsState, played from `trig`
+    synthdrum, // hardkick / deepkick / asnare / aclap / metal / fmdrum: own voice pool (modules/SynthDrum.h), played from `trig`
     mixer,     // in1..in6 -> out (modules/Mixer.h)
     width,     // stereo width: mid / side (modules/Width.h), always stereo out
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
@@ -119,6 +121,8 @@ struct CompiledModule
     std::unique_ptr<DrumsParams> voiceParams;     // NodeKind::drumvoice: a DrumsState playing only voiceLane
     std::shared_ptr<DrumsState> voice;
     int voiceLane = 0;
+    std::unique_ptr<SynthDrumParams> sdrumParams; // NodeKind::synthdrum
+    std::shared_ptr<SynthDrumState> sdrum;
     std::unique_ptr<MixerParams> mixerParams;     // NodeKind::mixer
     std::shared_ptr<MixerState> mixer;
     std::vector<std::pair<int, int>> mixInputs;   // (source module, input port 0..5) per mixer cable (cable order, duplicates kept)
@@ -135,6 +139,10 @@ struct CompiledModule
     uint32_t mixStereoMask = 0;    // mixer: bit k = input port k has a stereo source
     std::shared_ptr<PanState> pan; // panned source (sticky while the module lives); null = never panned
     double panPos = 0;             // pan param (-1..1)
+    // a mono effect fed by one panned chain (a panned lead through a bitcrusher): it runs mono on the folded input and
+    // is then panned like that chain, so a pan survives mono effects. `pan` then points at carryPan, its own smoothing.
+    bool carried = false;
+    std::shared_ptr<PanState> carryPan;
     // Stereo (part 2): reverb / delay / chorus / flanger / tremolo / compressor with `stereo` = 'stereo' are
     // stereoOut and render their stereo path (sumInputsStereo, then renderStereo & co.); width is always stereoOut.
     // In mono mode (the default) they and the other effects stay mono and fold a stereo input (foldIn).

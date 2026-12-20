@@ -93,7 +93,7 @@ const snapshotJson = (soloId?: string) => {
 const exportInfo = () => {
   const p = store.get().patch;
   const tracks = songTracks(p);
-  return { songBars: songTotalBars(p.song), tracks: tracks.map((t) => ({ id: t.id, label: SPECS[t.type].label })), genre: p.genre, bpm: p.bpm };
+  return { songBars: songTotalBars(p.song), tracks: tracks.map((t) => ({ id: t.id, label: SPECS[t.type].label })), genre: p.genre, bpm: p.bpm, racks: [{ id: 'main', name: 'Rack 1' }, ...(p.racks ?? [])].map((r) => ({ id: 'rack:' + r.id, label: r.name })) };
 };
 const midiBytes = (bars: number) => {
   const bytes = patchToMidi(store.get().patch, bars);
