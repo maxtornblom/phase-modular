@@ -304,7 +304,7 @@ Item {
             x1 = Math.max(x1, m.x + m.w); y1 = Math.max(y1, m.y + m.h)
         }
         x0 -= 60; y0 -= 40; x1 += 60; y1 += 40
-        const h = height - topInset
+        const h = height - topInset - 70   // (keeps the rack clear of the floating toolbar at the bottom)
         const z = Math.max(minZoom === undefined ? 0.75 : minZoom, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
         zoom = z
         panX = (width - (x1 - x0) * z) / 2 - x0 * z

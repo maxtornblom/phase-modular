@@ -5,8 +5,9 @@ import QtQuick.Dialogs
 import Phase
 
 Window {
-    width: 1400
-    height: 860
+    // --size=1920x1080 opens at that size (screenshots)
+    width: arg("--size=") !== "" ? parseInt(arg("--size=").split("x")[0]) : 1400
+    height: arg("--size=") !== "" ? parseInt(arg("--size=").split("x")[1]) : 860
     visible: true
     title: "PHASE"
     color: Theme.bg
@@ -110,7 +111,7 @@ Window {
 
     // ---- panels: the rail picks Racks / Mixer / Arrange; several can be stacked with Ctrl+click or Ctrl+Shift+1..3 ----
     property var shown: arg("--panels=") !== "" ? arg("--panels=").split(",") : ["racks"]   // --panels=racks,mixer opens several
-    property bool sidebarOpen: true
+    property bool sidebarOpen: arg("--sidebar=") !== "closed"   // --sidebar=closed starts with the module browser hidden
     readonly property var order: ["racks", "mixer", "arrange"]
     readonly property string firstShown: { for (const id of order) if (shown.indexOf(id) >= 0) return id; return "racks" }
 
