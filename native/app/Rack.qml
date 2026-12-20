@@ -296,7 +296,7 @@ Item {
     function addNote() { const c = centre(); engine.act("notes.add", [c.x - 90, c.y - 40]) }
     function centre() { return { x: (width / 2 - panX) / zoom, y: (height / 2 - panY) / zoom } }
 
-    function fit() {
+    function fit(minZoom) {   // minZoom: how far it may zoom out (default 0.75 keeps the panels readable; --fit uses less)
         if (!layout || layout.length === 0 || width <= 0 || height <= 0) return
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
         for (const m of layout) {
@@ -305,7 +305,7 @@ Item {
         }
         x0 -= 60; y0 -= 40; x1 += 60; y1 += 40
         const h = height - topInset
-        const z = Math.max(0.75, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
+        const z = Math.max(minZoom === undefined ? 0.75 : minZoom, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
         zoom = z
         panX = (width - (x1 - x0) * z) / 2 - x0 * z
         panY = topInset + (h - (y1 - y0) * z) / 2 - y0 * z
