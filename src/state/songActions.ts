@@ -10,7 +10,11 @@ import { store } from './store';
 /** Section edits invalidate the lanes (they are re-derived from the sections); toggling `enabled` keeps them. */
 const setSong = (fn: (song: Song, p: Patch) => Song) =>
   store.updatePatch((p) => {
-    const next = fn(p.song, p);
+    let next = fn(p.song, p);
+    if (next.parts !== p.song.parts && next.auto) { // a hand edit: the arrangement is the user's now
+      const { auto: _auto, ...mine } = next;
+      next = mine;
+    }
     if (next.parts === p.song.parts || !next.lanes) return { ...p, song: next };
     const { lanes: _lanes, ...rest } = next;
     return { ...p, song: rest };
@@ -84,7 +88,10 @@ const compileLanes = (p: Patch, lanes: Lanes): Song =>
 
 /** Arrange: replace all lanes (one undo step) and recompile the sections the engine plays. */
 export function commitLanes(lanes: Lanes) {
-  store.updatePatch((p) => ({ ...p, song: compileLanes(p, lanes) }));
+  store.updatePatch((p) => {
+    const { auto: _auto, ...song } = compileLanes(p, lanes); // (a hand edit: the user's arrangement now)
+    return { ...p, song };
+  });
 }
 
 export interface ClipRef {

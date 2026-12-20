@@ -28,6 +28,8 @@ enum class ModuleType : uint8_t
     rawvcf, lpg, multifold, carve, // filters & shapers (modules/Shapers.h)
     dualfilter, morphfilter, morphxy, sieve, xmod, // more filters & shapers (modules/Filters2.h)
     stepseq, seq16, sliderseq, metroseq, quantizer, coin, twindrum, // more sequencers, TWINDRUM (modules/Sequencers2.h)
+    randmem, // random gates + voltages with memory (modules/Sequencers3.h)
+    harmony, // chord progression + melody harmoniser (modules/Sequencers3.h)
     unknown
 };
 

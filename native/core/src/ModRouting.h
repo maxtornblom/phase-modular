@@ -26,10 +26,10 @@ struct CompiledGraph;
 struct CompiledModule;
 struct ModuleHost;
 
-// cv: VCA level, pwm: VCO pulse width, cv2: VCA CV 2 (multiplies CV); cvA..cvC: a module's own knob CV inputs (raw
+// cv: VCA level, pwm: VCO pulse width, cv2: VCA CV 2 (multiplies CV); cvA..cvE: a module's own knob CV inputs (raw
 // mod units, the module decides what they move: knobCv() names them per type)
-enum class ModPort : uint8_t { cut, pitch, cv, pwm, cv2, cvA, cvB, cvC, cvD };
-constexpr int kModPorts = 9;
+enum class ModPort : uint8_t { cut, pitch, cv, pwm, cv2, cvA, cvB, cvC, cvD, cvE };
+constexpr int kModPorts = 10;
 
 /** Mod input port of `target` by id (false for ids that are not mod inputs of it). */
 bool modPortOf(ModuleType target, std::string_view portId, ModPort& out) noexcept;

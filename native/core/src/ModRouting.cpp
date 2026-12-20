@@ -11,7 +11,7 @@ namespace phase
 namespace
 {
 /** The knob CV inputs: port ids per module type for cvA, cvB, cvC (nullptr = none). */
-struct KnobCv { ModuleType type; const char* id[4]; };
+struct KnobCv { ModuleType type; const char* id[5]; };
 constexpr KnobCv kKnobCv[] = {
     { ModuleType::fold, { "foldcv", nullptr, nullptr } },
     { ModuleType::distortion, { "drivecv", nullptr, nullptr } },
@@ -39,6 +39,7 @@ constexpr KnobCv kKnobCv[] = {
     { ModuleType::xmod, { "algocv", "timbcv", "lvl1cv", "lvl2cv" } },
     { ModuleType::quantizer, { "qcv", nullptr, nullptr, nullptr } },
     { ModuleType::twindrum, { "cva", "cvb", nullptr, nullptr } },
+    { ModuleType::randmem, { "rmratecv", "rmbiascv", "rmsprcv", "rmstpcv", "rmmemcv" } },
 };
 } // namespace
 
@@ -46,7 +47,7 @@ bool modPortOf(ModuleType target, std::string_view portId, ModPort& out) noexcep
 {
     for (const KnobCv& k : kKnobCv)
         if (k.type == target)
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < 5; ++i)
                 if (k.id[i] && portId == k.id[i])
                 {
                     out = (ModPort) ((int) ModPort::cvA + i);
@@ -93,6 +94,7 @@ double modScale(ModuleType target, ModPort port) noexcept
         case ModPort::cvB:
         case ModPort::cvC:
         case ModPort::cvD:
+        case ModPort::cvE:
         {
             for (const KnobCv& k : kKnobCv)
                 if (k.type == target && k.id[(int) port - (int) ModPort::cvA]) return 1;
@@ -152,7 +154,13 @@ void modRenderSources(CompiledGraph& g, int count, const TimeGrid& grid, int64_t
         CompiledModule& m = g.modules[(size_t) i];
         m.adsr->render(*m.adsrParams, m.buf, count, grid, f0, modSum(g, m, ModPort::cvA, a, count), modSum(g, m, ModPort::cvB, b, count));
     }
-    for (int i : g.modTaps) // LFO SIN / TRI / SAW / SQR, RANDOM SMTH, DRUMSEQ BD VEL .. PC VEL
+    for (int i : g.randmems) // RANDMEM: latch the knob CVs (read at the next tick), render XM1..XM3 / RY
+    {
+        CompiledModule& m = g.modules[(size_t) i];
+        for (int k = 0; k < RandMemState::kCv; ++k) m.randmem->latchCv(k, modSum(g, m, (ModPort) ((int) ModPort::cvA + k), a, count), count);
+        m.randmem->render(count, grid, f0);
+    }
+    for (int i : g.modTaps) // LFO SIN / TRI / SAW / SQR, RANDOM SMTH, DRUMSEQ BD VEL .. PC VEL, RANDMEM XM / RY
     {
         CompiledModule& t = g.modules[(size_t) i];
         const CompiledModule& o = g.modules[(size_t) t.tapOwner];
@@ -160,6 +168,7 @@ void modRenderSources(CompiledGraph& g, int count, const TimeGrid& grid, int64_t
         else if (o.rand) o.rand->renderSmooth(t.buf, count, grid, f0);
         else if (o.drumseq) o.drumseq->renderVel(t.tapPort, t.buf, count, grid, f0);
         else if (o.step) o.step->renderVel(t.buf, count, grid, f0);
+        else if (o.randmem) std::memcpy(t.buf, o.randmem->tap(t.tapPort), sizeof(float) * (size_t) count);
     }
 }
 

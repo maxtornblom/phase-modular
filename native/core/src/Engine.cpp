@@ -192,6 +192,8 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::quantizer: return NodeKind::quantizer;
         case ModuleType::coin: return NodeKind::coin;
         case ModuleType::twindrum: return NodeKind::twindrum;
+        case ModuleType::randmem: return NodeKind::randmem;
+        case ModuleType::harmony: return NodeKind::harmony;
         default: return NodeKind::silent;
     }
 }
@@ -216,6 +218,8 @@ uint8_t noteSrcPort(ModuleType t, std::string_view port)
         || t == ModuleType::sliderseq || t == ModuleType::metroseq)
         return (uint8_t) std::max(0, portIndex(t, port) - 2); // (after clk, rst)
     if (t == ModuleType::quantizer) return port == "change" ? 1 : 0;
+    if (t == ModuleType::randmem) return (uint8_t) std::max(0, portIndex(t, port) - 7); // t1..t3 = 0..2, x1..x3 = 3..5 (after the 7 inputs)
+    if (t == ModuleType::harmony) return (uint8_t) std::max(0, portIndex(t, port) - 6); // hbass 0, hchg 1, hout1..4 2..5, hroot..h7th 6..9 (after the 6 inputs)
     if (t == ModuleType::coin) return port == "b" ? 1 : 0;
     return 0;
 }
@@ -287,6 +291,7 @@ int extraAudioOut(ModuleType t, const std::string& port) noexcept
     if (t == ModuleType::carve && port == "env") return 0;
     if ((t == ModuleType::dualfilter && port == "lfo") || (t == ModuleType::xmod && port == "aux") || (t == ModuleType::stepseq && port == "vel")) return 0;
     if (t == ModuleType::twindrum && (port == "outb" || port == "moda" || port == "modb")) return port == "outb" ? 0 : port == "moda" ? 1 : 2;
+    if (t == ModuleType::randmem && (port == "xm1" || port == "xm2" || port == "xm3" || port == "ry")) return port == "ry" ? 3 : port[2] - '1';
     if (t == ModuleType::drumseq && port.size() == 3 && port[2] == 'v')
     {
         static constexpr const char* kLanes[kDrumLanes] = { "bd", "sd", "cp", "ch", "oh", "pc" };
@@ -376,6 +381,8 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<QuantizerState> quant;
         std::shared_ptr<CoinState> coin;
         std::shared_ptr<TwinDrumState> twin;
+        std::shared_ptr<RandMemState> randmem;
+        std::shared_ptr<HarmonyModState> hmod;
         // Reverb convolvers per IR channel (kReverbMono: the mono downmix; kReverbL / kReverbR: the stereo mode's IR0 / IR1).
         std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs[3]; // every convolver the audio thread may still hold
         std::string reverbKey[3];                                         // IR key of reverbConvs[c].back()
@@ -664,6 +671,8 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::quantizer) lv.quant = std::make_shared<QuantizerState>(cm.handle);
                 if (cm.kind == NodeKind::coin) lv.coin = std::make_shared<CoinState>(cm.handle);
                 if (cm.kind == NodeKind::twindrum) lv.twin = std::make_shared<TwinDrumState>(cm.handle);
+                if (cm.kind == NodeKind::randmem) lv.randmem = std::make_shared<RandMemState>(cm.handle);
+                if (cm.kind == NodeKind::harmony) lv.hmod = std::make_shared<HarmonyModState>(cm.handle);
             }
             // Stereo mode (`stereo` select, 'mono' by default and omitted from files): see CompiledModule::stereoMode.
             if (cm.kind == NodeKind::reverb || cm.kind == NodeKind::delay || cm.kind == NodeKind::chorus || cm.kind == NodeKind::flanger
@@ -1155,6 +1164,61 @@ struct Engine::Impl final : ModuleHost
                 cm.chanceParams = std::move(p);
                 cm.chance = lv.chance;
             }
+            else if (cm.kind == NodeKind::randmem)
+            {
+                auto p = std::make_unique<RandMemParams>();
+                auto pick = [&](const char* id, std::initializer_list<const char*> opts, int def) {
+                    const std::string v = str(ms, id, "");
+                    int i = 0;
+                    for (const char* o : opts)
+                    {
+                        if (v == o) return i;
+                        ++i;
+                    }
+                    return def;
+                };
+                p->rate = pick("rmrate", { "s16", "s8", "s4", "s2", "bar" }, 1);
+                p->tbias = num(ms, "tbias", 0.5);
+                p->jitter = num(ms, "jitter", 0);
+                p->tmode = (uint8_t) pick("tmode", { "coin", "cluster", "drums", "indep", "divider", "three", "markov" }, 0);
+                p->trange = (uint8_t) pick("trange", { "quarter", "same", "x4" }, 1);
+                p->memory = num(ms, "memory", 0.35);
+                p->length = (int) std::lround(num(ms, "length", 8));
+                p->spread = num(ms, "xspread", 0.5);
+                p->xbias = num(ms, "xbias", 0.5);
+                p->steps = num(ms, "rsteps", 1);
+                p->xrange = (uint8_t) pick("xrange", { "2v", "5v", "pm5" }, 0);
+                p->scale = pick("rscale", { "patch", "major", "minor", "pent", "pelog", "raga1", "raga2" }, 0) - 1; // -1 = the patch scale
+                p->xmode = (uint8_t) pick("xmode", { "same", "mid", "tilt" }, 0);
+                p->gwidth = num(ms, "gwidth", 0.5);
+                cm.randmemParams = std::move(p);
+                cm.randmem = lv.randmem;
+            }
+            else if (cm.kind == NodeKind::harmony)
+            {
+                auto p = std::make_unique<HarmonyModParams>();
+                const std::string kv = str(ms, "hkey", "patch");
+                p->key = kv == "patch" ? -1 : std::clamp((int) std::lround(num(ms, "hkey", 0)), 0, 11);
+                const std::string sv = str(ms, "hscale", "patch");
+                static constexpr std::pair<const char*, const char*> kHScales[] = { { "minor", "minor" }, { "phrygian", "phrygian" }, { "dorian", "dorian" }, { "major", "major" }, { "harmmin", "harmonicMinor" } };
+                for (const auto& [id, scaleId] : kHScales)
+                    if (sv == id)
+                        for (int i = 0; i < (int) std::size(kScales); ++i)
+                            if (std::string_view(kScales[i].id) == scaleId) p->scale = i;
+                p->bars = std::clamp((int) std::lround(num(ms, "hbars", 2)), 1, 8);
+                p->len = std::clamp((int) std::lround(num(ms, "hlen", 4)), 1, 8);
+                p->push = std::clamp((int) std::lround(num(ms, "hpush", 0)), 0, 4);
+                static constexpr int kHDef[8] = { 0, 5, 2, 6, 0, 5, 2, 6 };
+                for (int i = 0; i < 8; ++i) p->deg[i] = std::clamp((int) std::lround(num(ms, "hd" + std::to_string(i + 1), kHDef[i])), 0, 6);
+                const std::string cv = str(ms, "hcolor", "seventh");
+                p->color = cv == "triad" ? 1 : cv == "ninth" ? 2 : cv == "sus4" ? 3 : cv == "add2" ? 4 : cv == "eleventh" ? 5 : 0;
+                const ParamValue* lp = findParam(ms, "hlead");
+                p->lead = !lp || truthy(*lp);
+                const std::string bv = str(ms, "hbassin", "off");
+                p->bassIn = bv.size() == 1 && bv[0] >= '1' && bv[0] <= '4' ? bv[0] - '1' : -1;
+                cm.hmodParams = std::move(p);
+                cm.hmod = lv.hmod;
+            }
             else if (cm.kind == NodeKind::resonator)
             {
                 cm.resoParams = std::make_unique<ResonatorParams>(ResonatorParams { num(ms, "freq", 220), num(ms, "structure", 0.3), num(ms, "decay", 1.5), num(ms, "bright", 0.5), num(ms, "level", 0.6) });
@@ -1510,7 +1574,7 @@ struct Engine::Impl final : ModuleHost
             t.tapOwner = ia->second;
             t.tapPort = (uint8_t) k;
             CompiledModule& owner = g->modules[(size_t) ia->second];
-            if (owner.kind == NodeKind::lfo || owner.rand || owner.drumseq || owner.step) g->modTaps.push_back((int) g->modules.size()); // filled with the mod sources
+            if (owner.kind == NodeKind::lfo || owner.rand || owner.drumseq || owner.step || owner.randmem) g->modTaps.push_back((int) g->modules.size()); // filled with the mod sources
             else t.audioInputs = { ia->second }; // (orders the tap after its owner)
             if (owner.filterParams) owner.filterParams->bands = true; // VCF BP / HP: the band-pass and high-pass run beside
             taps[key] = (int) g->modules.size();
@@ -1532,11 +1596,14 @@ struct Engine::Impl final : ModuleHost
                 const bool toReset = c.to.port == "rst";
                 const bool target = b.kind == NodeKind::drums || b.kind == NodeKind::bass || b.kind == NodeKind::lead
                                     || b.kind == NodeKind::pad || b.seq || b.drumseq || b.euclid || b.rand || b.acidseq || b.chordarp || b.chance
-                                    || b.step || b.slider || b.metro;
+                                    || b.step || b.slider || b.metro || b.randmem || b.hmod;
                 if (a.kind == NodeKind::clock && target && out >= 0 && out < kClockOuts)
                 {
-                    a.clockTargets.push_back(ClockTarget { ib->second, (uint8_t) out, toReset });
+                    const uint8_t input = c.to.port == "xclk" ? 1 : 0;
+                    a.clockTargets.push_back(ClockTarget { ib->second, (uint8_t) out, toReset, input });
                     a.clockOutMask |= 1u << out;
+                    if (b.randmem) (input ? b.randmemParams->xclkPatched : b.randmemParams->tclkPatched) = true;
+                    if (b.hmod && !toReset) b.hmodParams->clkPatched = true;
                 }
             }
             else if (st == SignalType::note || st == SignalType::gate)
@@ -1552,6 +1619,7 @@ struct Engine::Impl final : ModuleHost
                 if (c.to.port == "acc" && b.type != ModuleType::acid) dst = kNoteDstAcc;      // drum voices / fracture ACC
                 if (c.to.port == "choke") dst = kNoteDstChoke;
                 if (b.type == ModuleType::quantizer && c.to.port == "trig") dst = kNoteDstTrig, b.quantParams->trigCabled = true;
+                if (b.type == ModuleType::harmony && c.to.port.size() == 4 && c.to.port.rfind("hin", 0) == 0) dst = (uint8_t) (kNoteDstTrig1 + (c.to.port[3] - '1')); // IN 1..4
                 if (b.type == ModuleType::twindrum) dst = (uint8_t) (kNoteDstTrig1 + (c.to.port == "trigb" ? 1 : 0));
                 if (b.type == ModuleType::duck && b.extraParams) b.extraParams->duckEvents = true; // duck TRIG: a dip per trigger
                 a.noteRoutes.push_back(NoteRoute { ib->second, noteSrcPort(a.type, c.from.port), dst });
@@ -1623,6 +1691,12 @@ struct Engine::Impl final : ModuleHost
             if (g->modules[i].track) g->tracks.push_back((int) i);
             if (g->modules[i].lfo) g->lfos.push_back((int) i);
             if (g->modules[i].adsr) g->envs.push_back((int) i);
+            if (g->modules[i].randmem)
+            {
+                g->randmems.push_back((int) i);
+                if (!g->modules[i].randmemParams->tclkPatched) g->selfClocked.push_back((int) i);
+            }
+            if (g->modules[i].hmod && !g->modules[i].hmodParams->clkPatched) g->selfClocked.push_back((int) i);
         }
 
         // stereo propagation in audio order (sources before their consumers)
@@ -1814,6 +1888,7 @@ struct Engine::Impl final : ModuleHost
             if (m.step && !m.step->seen) m.step->seen = true, m.step->seed(mixSeed(engineSeed, m.handle));
             if (m.slider && !m.slider->seen) m.slider->seen = true, m.slider->seed(mixSeed(engineSeed, m.handle));
             if (m.coin && !m.coin->seen) m.coin->seen = true, m.coin->seed(mixSeed(engineSeed, m.handle));
+            if (m.randmem && !m.randmem->seen) m.randmem->seen = true, m.randmem->seed(mixSeed(engineSeed, m.handle));
             if (m.voice && !m.voice->seen)
             {
                 m.voice->seen = true;
@@ -1883,6 +1958,7 @@ struct Engine::Impl final : ModuleHost
         if (m.slider) m.slider->seed(mixSeed(engineSeed, m.handle));
         if (m.coin) m.coin->seed(mixSeed(engineSeed, m.handle));
         if (m.chance) m.chance->seed(mixSeed(engineSeed, m.handle));
+        if (m.randmem) m.randmem->seed(mixSeed(engineSeed, m.handle));
         if (m.perc4) m.perc4->seed(mixSeed(engineSeed, m.handle));
         if (m.fracture) m.fracture->seed(mixSeed(engineSeed, m.handle));
         if (m.dual) m.dual->seed(mixSeed(engineSeed, m.handle));
@@ -1926,6 +2002,8 @@ struct Engine::Impl final : ModuleHost
                 if (m.step) m.step->onStart();
                 if (m.slider) m.slider->onStart();
                 if (m.metro) m.metro->onStart();
+                if (m.randmem) m.randmem->onStart();
+                if (m.hmod) m.hmod->onStart();
             }
         modStart(*current, now + kPlayLead); // LfoModule.onStart: phase 0 on the downbeat
         transport.start(now + kPlayLead);
@@ -1959,6 +2037,7 @@ struct Engine::Impl final : ModuleHost
                 if (m.lpg) m.lpg->stop();
                 if (m.carve) m.carve->stop();
                 if (m.twin) m.twin->stop();
+                if (m.randmem) m.randmem->stop();
             }
         lastBar = -1;
         pendingCount = 0;
@@ -2029,8 +2108,12 @@ struct Engine::Impl final : ModuleHost
             onBar(bar, barTime);
         }
         const Tick tick { g, g, time, dur };
+        // song mode: a muted note sequencer (drumseq, acid seq, euclid, chord arp) sends nothing; the voices it plays ring out
+        const int64_t songBar = G.songBarAt(g / 16, songOrigin);
+        const CompiledSongPart* songPart = songBar < 0 ? nullptr : G.partAt(songBar);
         auto clockTo = [&](const ClockTarget& ct, const Tick& t) {
             CompiledModule& d = G.modules[(size_t) ct.idx];
+            if (!ct.toReset && songPart && (d.drumseq || d.acidseq || d.euclid || d.chordarp || d.randmem || d.hmod) && CompiledGraph::isMuted(songPart, d.handle)) return;
             if (ct.toReset)
             {
                 if (d.drumseq) d.drumseq->onReset(t);
@@ -2043,6 +2126,7 @@ struct Engine::Impl final : ModuleHost
                 else if (d.step) d.step->onReset(t);
                 else if (d.slider) d.slider->onReset(t);
                 else if (d.metro) d.metro->onReset(t);
+                else if (d.hmod) d.hmod->onReset(t);
             }
             else if (d.drums) d.drums->onClock(*d.drumsParams, t, G.groove, *this);
             else if (d.bass) d.bass->onClock(*d.bassParams, G.harmony, t, G.groove, *this);
@@ -2058,6 +2142,12 @@ struct Engine::Impl final : ModuleHost
             else if (d.step) d.step->onClock(*d.stepParams, G.harmony, t, *this);
             else if (d.slider) d.slider->onClock(*d.sliderParams, G.harmony, t, *this);
             else if (d.metro) d.metro->onClock(*d.metroParams, G.harmony, t, *this);
+            else if (d.hmod) d.hmod->onClock(*d.hmodParams, G.harmony, t, *this);
+            else if (d.randmem)
+            {
+                if (ct.input == 1) d.randmem->onXClock(*d.randmemParams, G.harmony, t, *this);
+                else d.randmem->onClock(*d.randmemParams, G.harmony, t, *this);
+            }
         };
         for (CompiledModule& m : G.modules)
         {
@@ -2079,6 +2169,19 @@ struct Engine::Impl final : ModuleHost
                     for (const ClockTarget& ct : m.clockTargets)
                         if (ct.out == out) clockTo(ct, t);
                 });
+        }
+        // RANDMEM with T CLK unpatched: its own RATE off the master 16th grid; HARMONY with CLK unpatched: every master 16th
+        for (int i : G.selfClocked)
+        {
+            CompiledModule& d = G.modules[(size_t) i];
+            if (d.hmod)
+            {
+                if (g >= 0 && !(songPart && CompiledGraph::isMuted(songPart, d.handle))) d.hmod->onClock(*d.hmodParams, G.harmony, Tick { g, g, time, dur }, *this);
+                continue;
+            }
+            const int every = d.randmem->selfSteps(*d.randmemParams);
+            if (g < 0 || g % every != 0 || (songPart && CompiledGraph::isMuted(songPart, d.handle))) continue;
+            d.randmem->onClock(*d.randmemParams, G.harmony, Tick { g / every, g, time, dur * every }, *this);
         }
         modStep(G, tick, *this);
     }
@@ -2235,7 +2338,7 @@ struct Engine::Impl final : ModuleHost
                     case NodeKind::tap:
                     {
                         const CompiledModule& o = G.modules[(size_t) m.tapOwner];
-                        if (o.lfo || o.rand || o.drumseq || o.step) break; // a mod tap: filled by modRenderSources
+                        if (o.lfo || o.rand || o.drumseq || o.step || o.randmem) break; // a mod tap: filled by modRenderSources
                         if (m.tapPort == kTapL || m.tapPort == kTapR)
                             std::memcpy(m.buf, m.tapPort == kTapR && o.stereoOut ? o.bufR : o.buf, sizeof(float) * (size_t) n);
                         else if (o.filter) std::memcpy(m.buf, o.filter->band(m.tapPort), sizeof(float) * (size_t) n);

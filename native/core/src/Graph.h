@@ -15,6 +15,7 @@
 #include "modules/Shapers.h"
 #include "modules/Filters2.h"
 #include "modules/Sequencers2.h"
+#include "modules/Sequencers3.h"
 #include "modules/ToneGen.h"
 #include "modules/Clock.h"
 #include "modules/Compressor.h"
@@ -80,6 +81,8 @@ enum class NodeKind : uint8_t
     stepseq, sliderseq, metroseq, // clocked note sources (modules/Sequencers2.h; seq16 is a stepseq)
     quantizer, coin,               // note / gate processors
     twindrum,                      // two drum / envelope / LFO channels
+    randmem,                       // random gates + voltages: no audio, mod taps (modules/Sequencers3.h)
+    harmony,                       // chord progression + melody harmoniser: note outs only (modules/Sequencers3.h)
     perc4,     // four FM percussion voices: OUT is the mix, OUT 1-4 taps (modules/Perc4.h)
     tap,       // a module's extra audio output (VCO SIN / TRI / SAW / SQR): filled from its owner, read like any module
     mixer,     // in1..in6 -> out (modules/Mixer.h)
@@ -94,6 +97,7 @@ struct ClockTarget
     int idx = -1;
     uint8_t out = kClockOut;
     bool toReset = false;
+    uint8_t input = 0; // which clock input of the target: 0 = CLK (T CLK), 1 = the second one (RANDMEM X CLK)
 };
 
 struct CompiledModule
@@ -199,6 +203,10 @@ struct CompiledModule
     std::shared_ptr<CoinState> coin;
     std::unique_ptr<TwinDrumParams> twinParams;
     std::shared_ptr<TwinDrumState> twin;
+    std::unique_ptr<RandMemParams> randmemParams;
+    std::shared_ptr<RandMemState> randmem;
+    std::unique_ptr<HarmonyModParams> hmodParams;
+    std::shared_ptr<HarmonyModState> hmod;
     std::vector<int> sideInputs;                  // a second audio input (ringmod Y, duck SC), summed apart from audioInputs
     int tapOwner = -1;                            // NodeKind::tap: module index of the owner and which of its extra outputs
     uint8_t tapPort = 0;
@@ -258,6 +266,8 @@ struct CompiledGraph
     std::vector<int> lfos;               // mod sources (CompiledModule::lfo is set)
     std::vector<int> envs;               // ... and the ADSRs (CompiledModule::adsr is set)
     std::vector<int> modTaps;            // tap nodes of LFO wave outs (filled in modRenderSources)
+    std::vector<int> randmems;           // RANDMEM modules (CV latched, taps rendered in modRenderSources)
+    std::vector<int> selfClocked;        // RANDMEMs without a T CLK cable (ticked off the master 16th grid at their RATE) and HARMONYs without CLK (every 16th)
     std::vector<float> buffers;
 
     bool songActive() const noexcept { return songEnabled && songTotal > 0; }

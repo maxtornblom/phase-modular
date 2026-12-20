@@ -3,7 +3,10 @@ import { newId } from './patch';
 import { normalizeClips } from './arrangement';
 import type { Clip, ModuleState, ModuleType, Patch, Song, SongPart } from './types';
 
-export const SONG_TRACK_TYPES: ModuleType[] = ['drums', 'bass', 'lead', 'pad'];
+export const SONG_TRACK_TYPES: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'drumseq', 'acidseq', 'euclid', 'chordarp'];
+/** The role a song track plays in an arrangement: a drum sequencer (or a Euclid rhythm) is drums, an acid seq the bass,
+ *  a chord arp a lead. The note sequencers are muted by sending nothing (the voices they play ring out). */
+export const songRole = (t: ModuleType): ModuleType => (t === 'drumseq' || t === 'euclid' ? 'drums' : t === 'acidseq' ? 'bass' : t === 'chordarp' ? 'lead' : t);
 /** Activity id the engine emits once per bar in song mode; value = song bar (0..total-1). */
 export const SONG_ACTIVITY_ID = '__song';
 
@@ -106,6 +109,7 @@ export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
       }
     }
     const song: Song = { enabled: r.enabled === true, parts };
+    if (r.auto === true) song.auto = true;
     if (typeof r.loop === 'object' && r.loop !== null) {
       const start = Math.round(Number((r.loop as Record<string, unknown>).start));
       const len = Math.round(Number((r.loop as Record<string, unknown>).len));
@@ -186,14 +190,14 @@ const ARRANGEMENT: { name: string; mult: number; plays: ModuleType[] }[] = [
 export function autoArrange(p: Patch, unitBars: number): Song {
   const tracks = songTracks(p);
   if (!tracks.length) return { enabled: true, parts: [] };
-  const present = new Set(tracks.map((m) => m.type));
+  const present = new Set(tracks.map((m) => songRole(m.type)));
   const parts = ARRANGEMENT.map((a) => {
     const plays = new Set<ModuleType>(a.plays);
     if (![...plays].some((t) => present.has(t))) {
       const fb = (['pad', 'drums', 'bass', 'lead'] as ModuleType[]).find((t) => present.has(t));
       if (fb) plays.add(fb);
     }
-    const muted = tracks.filter((m) => !plays.has(m.type)).map((m) => m.id);
+    const muted = tracks.filter((m) => !plays.has(songRole(m.type))).map((m) => m.id);
     return createSongPart(a.name, unitBars * a.mult, muted);
   });
   return { enabled: true, parts };

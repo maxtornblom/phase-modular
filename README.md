@@ -8,7 +8,7 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 
 ## Features
 
-- **One-click generation** — RANDOMIZE builds a complete patch biased toward the selected genre
+- **One-click generation** — RANDOMIZE builds a complete patch biased toward the selected genre, and makes it move: an arrangement of sections (groove, full, break, drop, strip, sized per genre) that drops parts out and brings them back, slow 4-8 bar filter sweeps, livelier pattern variation, and in many styles an extra layer from the modular modules (a Euclid polyrhythm on Perc 4, a Chord Arp pluck through a low pass gate and stereo delay, or a sweeping noise texture). An arrangement you made yourself is kept; turn the song off to loop the rack
 - **Modular rack** — drums, bass, lead, pad, sequencer, LFO, and effects modules connected by virtual cables
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
@@ -66,6 +66,7 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 - **Dual Filter, Morph Filter, Morph XY, Sieve, XMod** — two linked filters in series or parallel with a built-in modulator; four morphing resonant peaks (vowels, phaser, comb, metal ...); a stereo 7-stage XY morph through eight sets of four frames; a stereo row of 2-10 notches, peaks or phaser stages with its own sweep; and nine ways to combine two sounds (ring, fold, XOR, compare, three vocoders) with a built-in oscillator
 - **Step Seq, Seq 16, Slider Seq, Metro Seq, Quantizer, Coin** — hand-made lines: Step Seq has a note per step with accents, ratchets, chance, swing, nudge and push (Seq 16 is the plain version); Slider Seq plays eight sliders forward, at random or there and back; Metro Seq gives each of eight stages a pulse count and gate mode; Quantizer snaps a CV or notes to a scale; Coin sends each trigger to A or B
 - **Twin Drum** — two channels, each a bass drum, snare, hat, FM drum, envelope or LFO with four knobs
+- **Rand Mem, Harmony** — Rand Mem makes three random gates (coin toss, clusters, drums, Markov ...) and three random notes with a MEMORY that locks a loop; Harmony plays a chord progression on BASS / ROOT / 3RD / 5TH / 7TH with voice leading and moves melodies on IN 1-4 onto the chord
 - **Perc 4** — four FM percussion voices with pitch bend and noise, one set of knobs, 8 character sets (VARI); TRIG 1-4 in, OUT 1-4 and a soft-limited MIX out
 - **Acid Seq, Chord Arp, Chance Seq** — Acid Seq is a 16-step 303-style line (note, octave up / down, accent, slide, rest, edited on its note grid and flag rows) whose CV plays the Acid Synth with its slides and accents; Chord Arp arpeggiates the patch's own chord progression from a 6-row grid (R, 3, 5 and an octave up) and sends the chord notes (C1-C4, ROOT, C GATE) for pads and bass; Chance Seq is musical random with three rhythm (T1-T3) and three note (X1-X3) outputs and a LOOP control from always new to locked
 - **Euclid, Random** — clocked generators: Euclid spreads PULSES hits over STEPS (TRIG and INV gate outputs), Random loops a 16-step memory of notes and gates that CHANGE slowly rewrites (CV and GATE outputs, notes in the patch key with QUANT)

@@ -1,4 +1,5 @@
 // Builds a complete, wired, musically coherent setup for a genre while preserving locked modules.
+import { addLayers, addMotion, arrangeSong } from './evolve';
 import { getGenre, type Genre } from '../genres';
 import { SPECS } from '../moduleSpecs';
 import { cableKey, createModule, estimateHeight, newId, unstack } from '../patch';
@@ -210,8 +211,17 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), 
   const mixRng = rng.fork(0x5eed57e0); // (forked before the build draws anything: the rack itself comes out as before)
   const kitRng = rng.fork(0x6b17d5e9);
   const acidRng = rng.fork(0x0ac1d5e9);
+  const motionRng = rng.fork(0x30710e5a);
+  const songRng = rng.fork(0x5049aa11);
+  const layerRng = rng.fork(0x1a7e45c3);
   const rack = buildRack(patch, genreId, rng, forceParts, keepHarmony);
-  return placeInStereo(forceParts.length ? rack : splitAcid(splitKit(rack, getGenre(genreId), kitRng), acidRng), mixRng);
+  if (forceParts.length) return placeInStereo(rack, mixRng);
+  const g = getGenre(genreId);
+  const built = placeInStereo(splitAcid(splitKit(rack, g, kitRng), acidRng), mixRng);
+  if (g.free) return built;
+  // movement over time: slow cutoff sweeps and a looping arrangement (forked Rngs: the rack is the one built above)
+  const moving = addLayers(addMotion(built, g, motionRng), g, layerRng);
+  return { ...moving, song: arrangeSong(moving, g, songRng) };
 }
 
 /** Sometimes plays a generated acid bass the modular way: an Acid Seq (a fresh 303 line with accents and slides)

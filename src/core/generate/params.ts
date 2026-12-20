@@ -85,7 +85,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       p.rate = '1';
       break;
     case 'drumseq':
-      Object.assign(p, { style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.1, 0.5) });
+      Object.assign(p, { style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.4, 0.8) });
       break;
     case 'kick':
       // a lower, longer kick and more bass sub: generated mixes sat about 4 dB light below 60 Hz and heavy at
@@ -109,7 +109,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       break;
     case 'drums':
       Object.assign(p, {
-        style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.1, 0.5),
+        style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.4, 0.8),
         kickTune: R(36, 51), kickDecay: Math.min(1.2, R(g.kickDecay[0], g.kickDecay[1]) * 1.35), kickDrive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35),
         snareTone: R(0.2, 0.8), hatDecay: R(0.1, 0.5), hatTone: R(0.3, 0.8), percTune: R(0.1, 0.9),
         kickLevel: R(0.85, 0.95), snareLevel: R(0.45, 0.65), clapLevel: R(0.45, 0.65), hatLevel: R(0.35, 0.55), ohhLevel: R(0.3, 0.45), percLevel: R(0.3, 0.5),
@@ -118,7 +118,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     case 'bass': {
       const style = rng.pick(g.bassStyles);
       Object.assign(p, {
-        style, wave: rng.pick(g.bassWaves), density: Math.min(1, dens() + 0.15), prob: R(0.05, 0.25), variation: R(0.1, 0.4),
+        style, wave: rng.pick(g.bassWaves), density: Math.min(1, dens() + 0.15), prob: R(0.05, 0.25), variation: R(0.3, 0.6),
         octave: style === 'acid' ? 2 : 1, sub: style === 'acid' ? 0 : R(0.45, 0.85), cutoff: R(g.bassCutoff[0], g.bassCutoff[1]),
         res: R(g.bassRes[0], g.bassRes[1]), envAmt: style === 'acid' ? R(0.5, 0.9) : R(0.2, 0.6), decay: style === 'sub' ? R(0.3, 0.8) : R(0.08, 0.35),
         drive: R(g.bassDrive[0], g.bassDrive[1]), glide: style === 'acid' ? R(0.04, 0.09) : R(0.01, 0.05), level: R(0.7, 0.82),
@@ -137,7 +137,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       const [a, d, s, rl] = env[mode];
       Object.assign(p, {
         mode, arpDir: rng.pick(['up', 'down', 'updown', 'random']), wave: rng.pick(g.leadWaves), wave2: rng.pick(['none', 'saw', 'square', 'triangle', 'sine']),
-        density: Math.min(1, dens() + (mode === 'arp' ? 0.25 : 0)), prob: R(0.1, 0.35), variation: R(0.1, 0.45), octave: mode === 'stab' ? 4 : rng.pick([4, 5]),
+        density: Math.min(1, dens() + (mode === 'arp' ? 0.25 : 0)), prob: R(0.1, 0.35), variation: R(0.35, 0.7), octave: mode === 'stab' ? 4 : rng.pick([4, 5]),
         detune: R(3, 20), attack: a, decay: d, sustain: s, release: rl, cutoff: R(900, 5000), res: R(0, 9), envAmt: R(0.2, 0.7),
         modRate: R(0.2, 6), modDepth: R(0, 0.3), modDest: rng.pick(['cutoff', 'cutoff', 'pitch']), level: R(0.38, 0.52),
         fmAmt: rng.chance(0.25) ? R(0.1, 0.5) : 0, fmRatio: rng.pick([0.5, 1, 2, 3, 3.5, 4]),
@@ -220,9 +220,9 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
   }
   if ((g.family ?? g.id) === 'krautrock') {
     // tight steps (no random note dropping), with slow structured change over several bars
-    if (m.type === 'drums') Object.assign(p, { prob: 0, variation: R(0.1, 0.2), hatDecay: R(0.05, 0.2), percTune: R(0.3, 0.8) });
-    if (m.type === 'bass') Object.assign(p, { prob: 0, variation: R(0.05, 0.12) });
-    if (m.type === 'lead') Object.assign(p, { prob: 0, variation: R(0.15, 0.3), modDepth: R(0, 0.06) });
+    if (m.type === 'drums') Object.assign(p, { prob: 0, variation: R(0.2, 0.35), hatDecay: R(0.05, 0.2), percTune: R(0.3, 0.8) });
+    if (m.type === 'bass') Object.assign(p, { prob: 0, variation: R(0.1, 0.2) });
+    if (m.type === 'lead') Object.assign(p, { prob: 0, variation: R(0.25, 0.4), modDepth: R(0, 0.06) });
     if (m.type === 'lfo') Object.assign(p, { shape: rng.pick(['sine', 'triangle']), rate: rng.pick(['16', '32']), depth: R(0.2, 0.5) });
   }
   if ((g.family ?? g.id) === 'dub') {

@@ -1351,6 +1351,65 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ],
     description: 'Two channels, each a bass drum, snare, hat, FM drum, envelope or LFO with four knobs (1 = pitch, attack or rate). Drums play on OUT A / B, the envelope and LFO on MOD A / B.',
   },
+  randmem: {
+    type: 'randmem',
+    label: 'Rand Mem',
+    short: 'RNM',
+    category: 'source',
+    color: '#ffd166',
+    width: 336,
+    ports: [
+      { id: 'tclk', label: 'T CLK', type: 'clock', dir: 'in' }, { id: 'xclk', label: 'X CLK', type: 'clock', dir: 'in' },
+      ...([['rmratecv', 'RATE'], ['rmbiascv', 'BIAS'], ['rmsprcv', 'SPRD'], ['rmstpcv', 'STEPS'], ['rmmemcv', 'MEM']] as const).map(([id, label]): PortDef => ({ id, label, type: 'mod', dir: 'in', aux: true })),
+      gateOut('t1', 'T1'), gateOut('t2', 'T2'), gateOut('t3', 'T3'),
+      ...['x1', 'x2', 'x3'].map((id): PortDef => ({ id, label: id.toUpperCase(), type: 'note', dir: 'out' })),
+      ...['xm1', 'xm2', 'xm3', 'ry'].map((id): PortDef => ({ id, label: id.toUpperCase(), type: 'mod', dir: 'out', aux: true })),
+    ],
+    params: ([
+      sel('rmrate', 'RATE', optsL(['s16', '1/16'], ['s8', '1/8'], ['s4', '1/4'], ['s2', '1/2'], ['bar', '1 bar']), 's8'),
+      knob('tbias', 'T BIAS', 0, 1, 0.5),
+      knob('jitter', 'JITTER', 0, 1, 0),
+      sel('tmode', 'T MODE', optsL(['coin', 'Coin'], ['cluster', 'Clust'], ['drums', 'Drums'], ['indep', 'Indep'], ['divider', 'Div'], ['three', '3 St'], ['markov', 'Markov']), 'coin'),
+      sel('trange', 'T RANGE', optsL(['quarter', '/4'], ['same', 'x1'], ['x4', 'x4']), 'same'),
+      knob('memory', 'MEMORY', 0, 1, 0.35),
+      knob('length', 'LENGTH', 1, 16, 8, { int: true }),
+      knob('xspread', 'SPREAD', 0, 1, 0.5),
+      knob('xbias', 'X BIAS', 0, 1, 0.5),
+      knob('rsteps', 'STEPS', 0, 1, 1),
+      sel('xrange', 'X RANGE', optsL(['2v', '0-2V'], ['5v', '0-5V'], ['pm5', '+-5V']), '2v'),
+      sel('rscale', 'SCALE', optsL(['patch', 'Patch'], ['major', 'Maj'], ['minor', 'Min'], ['pent', 'Pent'], ['pelog', 'Pelog'], ['raga1', 'Raga 1'], ['raga2', 'Raga 2']), 'patch'),
+      sel('xmode', 'X MODE', optsL(['same', 'Same'], ['mid', 'Mid'], ['tilt', 'Tilt']), 'same'),
+      knob('gwidth', 'WIDTH', 0.05, 1, 0.5),
+    ] as ParamDef[]).map((p) => ({ ...p, omitDefault: true })),
+    description: 'Random gates and voltages with a memory. T1-T3 share the beats by T MODE (leaning to T1 or T3 with T BIAS), X1-X3 are random notes (on X CLK, or with the gates), Y a slow random of its own. MEMORY: 0 always new, the middle repeats the last LENGTH steps, 1 new again. Runs at RATE until T CLK is patched.',
+  },
+  harmony: {
+    type: 'harmony',
+    label: 'Harmony',
+    short: 'HRM',
+    category: 'source',
+    color: '#ffd166',
+    width: 468,
+    ports: [
+      clkIn, rstIn,
+      ...[1, 2, 3, 4].map((i): PortDef => ({ id: `hin${i}`, label: `IN ${i}`, type: 'note', dir: 'in', aux: true })),
+      { id: 'hbass', label: 'BASS', type: 'note', dir: 'out' }, { ...gateOut('hchg', 'CHANGE'), aux: true },
+      ...[1, 2, 3, 4].map((i): PortDef => ({ id: `hout${i}`, label: `OUT ${i}`, type: 'note', dir: 'out' })),
+      ...([['hroot', 'ROOT'], ['h3rd', '3RD'], ['h5th', '5TH'], ['h7th', '7TH']] as const).map(([id, label]): PortDef => ({ id, label, type: 'note', dir: 'out' })),
+    ],
+    params: ([
+      sel('hkey', 'KEY', optsL(['patch', 'Patch'], ...['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'].map((n, i): [string, string] => [String(i), n])), 'patch'),
+      sel('hscale', 'SCALE', optsL(['patch', 'Patch'], ['minor', 'Minor'], ['phrygian', 'Phryg'], ['dorian', 'Dorian'], ['major', 'Major'], ['harmmin', 'Harm m']), 'patch'),
+      knob('hbars', 'BARS', 1, 8, 2, { int: true }),
+      knob('hlen', 'LENGTH', 1, 8, 4, { int: true }),
+      knob('hpush', 'PUSH', 0, 4, 0, { int: true }),
+      sel('hcolor', 'COLOR', optsL(['seventh', '7th'], ['triad', 'Triad'], ['ninth', '9th'], ['sus4', 'Sus4'], ['add2', 'Add2'], ['eleventh', '11th']), 'seventh'),
+      tog('hlead', 'LEAD', true),
+      sel('hbassin', 'BASS IN', optsL(['off', 'Off'], ['1', 'IN 1'], ['2', 'IN 2'], ['3', 'IN 3'], ['4', 'IN 4']), 'off'),
+      ...[0, 5, 2, 6, 0, 5, 2, 6].map((d, i) => sel(`hd${i + 1}`, String(i + 1), optsL(['0', 'i'], ['1', 'ii'], ['2', 'III'], ['3', 'iv'], ['4', 'v'], ['5', 'VI'], ['6', 'VII']), String(d))),
+    ] as ParamDef[]).map((p) => ({ ...p, omitDefault: true })),
+    description: 'A chord progression: every BARS bars the next of LENGTH chords (a scale degree per slot, 1-8) sounds on ROOT, 3RD, 5TH and 7TH, shaped by COLOR; BASS is the root an octave down and CHANGE pulses on each chord. LEAD moves each output the least it can. Notes on IN 1-4 are moved along the scale to the nearest tone of the chord (the BASS IN input gets the root). PUSH makes the chord change up to 4 sixteenths early. Counts the master 16ths until CLK is patched.',
+  },
   mixer: {
     type: 'mixer',
     label: 'Mixer',
@@ -1415,7 +1474,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony'];
 export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {

@@ -99,7 +99,9 @@ export type ModuleType =
   | 'metroseq'
   | 'quantizer'
   | 'coin'
-  | 'twindrum';
+  | 'twindrum'
+  | 'randmem'
+  | 'harmony';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {
@@ -226,6 +228,8 @@ export interface Clip {
 export interface Song {
   /** true: play the arrangement; false: loop the rack with every module playing */
   enabled: boolean;
+  /** made by Randomize (the next Randomize may replace it); a hand edit of the sections clears it */
+  auto?: boolean;
   /** Sections the engine plays: derived from `lanes` whenever lanes are edited. */
   parts: SongPart[];
   /** Arrange lanes (track id -> clips). Absent on old files: derived from the sections' mutes. */

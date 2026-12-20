@@ -7,7 +7,7 @@ import { SPECS, portDef } from '../core/moduleSpecs';
 import { cableKey, createEmptyPatch, createModule, newId, unstack } from '../core/patch';
 import { Rng } from '../core/rng';
 import { pruneSong, remapSongIds } from '../core/song';
-import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Rack, Variant, ViewState } from '../core/types';
+import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Rack, Song, Variant, ViewState } from '../core/types';
 import { getRackView, rackOf, setRackView, type RackView } from './rackView';
 import { getSettings } from './settings';
 import { store, type UpdateOpts } from './store';
@@ -484,7 +484,14 @@ export function randomizeAll(genre?: string) {
   const first = store.get().patch.modules.length <= 1;
   store.updatePatch((whole) => {
     const keepHarmony = getSettings().randomizeRespectsHarmonyLock ? whole.harmony.locked : false;
-    const next = inRack(whole, currentRack(), (p) => buildSetup(p, genre ?? p.genre, new Rng(), [], keepHarmony));
+    let made: Song | undefined;
+    const next = inRack(whole, currentRack(), (p) => {
+      const r = buildSetup(p, genre ?? p.genre, new Rng(), [], keepHarmony);
+      made = r.song;
+      return r;
+    });
+    // the generated arrangement replaces an empty or generated song; one the user made is kept (and remapped)
+    if (made && (whole.song.auto || !whole.song.parts.length)) return { ...next, song: made.parts.length ? { ...made, auto: true } : { enabled: false, parts: [] } };
     return { ...next, song: remapSongIds(whole.song, whole.modules, next.modules) };
   });
   if (first || genre) requestFit();

@@ -56,6 +56,7 @@ add_library(phase_core STATIC
   src/modules/Shapers.cpp
   src/modules/Filters2.cpp
   src/modules/Sequencers2.cpp
+  src/modules/Sequencers3.cpp
   src/modules/ToneGen.cpp
 )
 add_library(phase::core ALIAS phase_core)
@@ -122,6 +123,7 @@ if(PHASE_CORE_TESTS)
     tests/test_shapers.cpp
     tests/test_filters2.cpp
     tests/test_sequencers2.cpp
+    tests/test_sequencers3.cpp
     tests/test_mixer_acid.cpp
     tests/test_stereo.cpp
     tests/test_stereo_fx.cpp)
