@@ -32,7 +32,9 @@ Rectangle {
     radius: 3
     color: Theme.panel
     readonly property bool selected: !!(root.rack && root.rack.isSelected(info.id))
-    border.width: selected ? 2 : 1
+    // one screen pixel at any zoom: a 1-unit line at 66 % zoom is 0.66 px and its edges come and go
+    readonly property real px: 1 / Math.min(1, root.rack ? root.rack.zoom : 1)
+    border.width: (selected ? 2 : 1) * px
     border.color: selected ? Qt.rgba(1, 0.35, 0.12, 0.75) : (info.locked ? Qt.darker(info.color, 1.8) : Theme.border)
 
     readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55", gate: "#e0507a" })
@@ -252,7 +254,7 @@ Rectangle {
     Rectangle { // the clock's tempo readout
         visible: root.info.type === "clock"
         x: 12; y: 38; width: root.width - 24; height: 20; radius: 3
-        color: Theme.well; border.width: 1; border.color: Theme.line
+        color: Theme.well; border.width: root.px; border.color: Theme.line
         RackText {
             anchors.centerIn: parent
             text: Math.round(Number(root.engine.globals.bpm || 128)) + " BPM · SW " + Math.round(Number(root.engine.globals.swing || 0) * 100) + " %"
@@ -373,7 +375,7 @@ Rectangle {
     readonly property var outsP: info.ports.filter(p => p.dir === "out")
     Rectangle {
         visible: info.ports.length > 0
-        x: 10; y: info.jackTop - 2; width: root.width - 20; height: 1
+        x: 10; y: info.jackTop - 2; width: root.width - 20; height: root.px
         color: Theme.border
     }
     Rectangle {
@@ -383,7 +385,7 @@ Rectangle {
         x: x0; y: y0; radius: 5
         width: root.outsP.length ? Math.max(...root.outsP.map(p => p.x)) + 21 - x0 : 0
         height: root.outsP.length ? Math.max(...root.outsP.map(p => p.y)) + 15 - y0 : 0
-        color: Theme.well; border.width: 1.5; border.color: Theme.border
+        color: Theme.well; border.width: 1.5 * root.px; border.color: Theme.border
     }
     // a knob that a modulation jack moves is joined to that jack by a thin line with an arrow (CUTOFF -> CUT, FREQ -> PITCH)
     function linkedParam(portId) { return portId === "cut" ? (info.type === "noise" ? "tone" : "cutoff") : portId === "pitch" ? "freq" : "" }
