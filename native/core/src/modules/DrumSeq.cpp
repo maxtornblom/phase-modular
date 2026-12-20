@@ -65,6 +65,8 @@ void DrumSeqState::onClock(const DrumSeqParams& p, const Tick& tick, double groo
     const int64_t bar = (rel - step) / len; // floor(rel / len)
     if (step == 0 || !hasRuntime) vary(p, ((bar % 8) + 8) % 8);
     auto rnd = [this] { return rng.next(); };
+    NoteEvent out[kDrumLanes];
+    bool fired[kDrumLanes] {};
     for (int lane = 0; lane < kDrumLanes; ++lane)
     {
         const double w = runtime.lanes[(size_t) lane].w[(size_t) step];
@@ -72,8 +74,34 @@ void DrumSeqState::onClock(const DrumSeqParams& p, const Tick& tick, double groo
         const double v0 = runtime.lanes[(size_t) lane].v[(size_t) step];
         const double vel = (v0 != 0 && !std::isnan(v0)) ? v0 : 0.8;
         const Humanized h = humanize(tick.time, vel, groove, lane == kKick, rnd);
-        host.emitNotePort(handle, (uint8_t) lane, NoteEvent { h.time, (double) kDrumMidi[lane], h.vel, 0.1, false, false });
+        out[lane] = NoteEvent { h.time, (double) kDrumMidi[lane], h.vel, 0.1, false, false };
+        fired[lane] = true;
+        if (nHits[lane] < kHits) hits[lane][nHits[lane]++] = { h.time, h.vel }; // (the VEL outs)
+        if (vel >= 0.9) accent = true;                                          // an accented step: ACC
     }
+    if (accent) // ACC first (a gate on steps with an accented hit, velocity 0.9 and up), so a voice's ACC input sees it before the hit
+    {
+        host.emitNotePort(handle, kDrumLanes, NoteEvent { tick.time, 60, 1, tick.dur * 0.5, false, true });
+        accent = false;
+    }
+    for (int lane = 0; lane < kDrumLanes; ++lane)
+        if (fired[lane]) host.emitNotePort(handle, (uint8_t) lane, out[lane]);
     host.activity(handle, tick.time, (float) step);
+}
+void DrumSeqState::renderVel(int lane, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
+{
+    Hit* q = hits[lane];
+    int& n = nHits[lane];
+    for (int i = 0; i < count; ++i)
+    {
+        const double t = grid.at(f0 + i);
+        while (n > 0 && q[0].time <= t)
+        {
+            held[lane] = q[0].vel;
+            std::move(q + 1, q + n, q);
+            --n;
+        }
+        out[i] = (float) held[lane];
+    }
 }
 } // namespace phase

@@ -31,11 +31,52 @@ void NoteRouter::emit(CompiledGraph& g, uint32_t fromHandle, uint8_t srcPort, co
         else if (d.lead) d.lead->onNote(*d.leadParams, ev, host);
         else if (d.pad) d.pad->onNote(*d.padParams, g.harmony, ev, host);
         else if (d.drums) d.drums->onNote(*d.drumsParams, ev, host);
+        else if (d.reso)
+        {
+            if (r.dstPort == kNoteDstStrike) d.reso->strike(ev.time, ev.vel), host.activity(d.handle, ev.time, -1);
+            else d.reso->onNote(ev);
+        }
+        else if (d.fracture && r.dstPort == kNoteDstAcc) d.fracture->accent(ev.time);
+        else if (d.fracture)
+        {
+            d.fracture->trigger(ev.time, ev.vel);
+            host.activity(d.handle, ev.time, -1);
+        }
+        else if (d.perc4 && r.dstPort == kNoteDstVoct) d.perc4->in.onPitch(ev);
+        else if (d.perc4)
+        {
+            d.perc4->trigger(r.dstPort - kNoteDstTrig1, ev);
+            host.activity(d.handle, ev.time, -1);
+        }
+        else if (d.vco) d.vco->onNote(ev);
+        else if (d.adsr) d.adsr->onGate(ev);
+        else if (d.extra) d.extra->trigger(ev.time);                     // duck TRIG
+        else if (d.tone) d.tone->trigger(ev.time);                       // noise TRIG (S&H)
+        else if (d.lpg) d.lpg->trigger(ev.time, ev.vel);
+        else if (d.xmod) d.xmod->onNote(ev);                             // XMOD V/OCT
+        else if (d.quant && r.dstPort == kNoteDstTrig) d.quant->trigger(ev.time);
+        else if (d.quant) d.quant->onNote(*d.quantParams, ev, host);
+        else if (d.coin) d.coin->onTrig(d.coinParams->prob, ev, host);
+        else if (d.twin)
+        {
+            d.twin->trigger(r.dstPort - kNoteDstTrig1, ev);
+            host.activity(d.handle, ev.time, -1);
+        }
+        else if (d.carve) d.carve->trigger(ev.time, ev.dur);
+        else if (d.lfo) d.lfo->start(*d.lfoParams, g.bpm, ev.time);      // LFO RESET: the wave restarts
+        else if (d.acidseq && r.dstPort == kNoteDstKey) d.acidseq->onKey(ev);
+        else if (d.chordarp && r.dstPort == kNoteDstKey) d.chordarp->onKey(ev);
+        else if (d.sdrum && r.dstPort == kNoteDstVoct) d.sdrum->in.onPitch(ev);
+        else if (d.sdrum && r.dstPort == kNoteDstAcc) d.sdrum->accent(ev.time);
+        else if (d.sdrum && r.dstPort == kNoteDstChoke) d.sdrum->choke(ev.time);
         else if (d.sdrum)
         {
             d.sdrum->trigger(*d.sdrumParams, ev.time, ev.vel);
             host.activity(d.handle, ev.time, -1);
         }
+        else if (d.voice && r.dstPort == kNoteDstVoct) d.voice->in.onPitch(ev);
+        else if (d.voice && r.dstPort == kNoteDstAcc) d.voice->in.onAccent(ev.time);
+        else if (d.voice && r.dstPort == kNoteDstChoke) d.voice->choke(ev.time);
         else if (d.voice)
         {
             d.voice->trigger(*d.voiceParams, d.voiceLane, ev.time, ev.vel, host);

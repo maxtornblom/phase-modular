@@ -43,6 +43,7 @@ struct DelayParams
 
     double time = 0.75; // Number(time) in quarter notes (NaN for a bogus string)
     double feedback = 0.45, tone = 3500, mix = 0.3;
+    double drive = 0, wow = 0; // DRIVE: tape saturation in the feedback loop, WOW: wow and flutter of the repeats (0..1)
     bool pingpong = true;
 
     /** onGlobal(): the DelayNode delayTime target in seconds (NaN -> not applied). */
@@ -64,9 +65,10 @@ public:
     // --- audio thread ---
     /** apply() + onGlobal() for a newly adopted graph (`now` = engine time at adoption). */
     void adopt(const DelayParams& p, double bpm, double now) noexcept;
-    void render(const float* in, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** `timeCv`: the TIME input (nullptr = unpatched): the delay time x 2^cv. */
+    void render(const float* in, float* out, int count, const TimeGrid& grid, int64_t f0, const float* timeCv = nullptr) noexcept;
     /** Stereo mode, in place on l / r; stereoIn: the input is a stereo signal (else l == r is the mono input). */
-    void renderStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0, bool stereoIn) noexcept;
+    void renderStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0, bool stereoIn, const float* timeCv = nullptr) noexcept;
 
     const dsp::AutomatedParam& delayTimeParam() const noexcept { return delayTime; } // tests
 
@@ -81,5 +83,10 @@ private:
     dsp::QuantumHistory staleL, staleR;
     float lastF = -1;
     double lastSr = 0;
+    double drive = 0, wow = 0;
+    /** The repeat fed back into the line: tape saturation with DRIVE (unity for small signals). */
+    float sat(float v) const noexcept { return drive > 0 ? (float) (std::tanh(v * (1 + drive * 4)) / (1 + drive * 4)) : v; }
+    /** The delay in samples, wobbling with WOW (a slow wow and a faster flutter). */
+    double wobble(double d, double t) const noexcept;
 };
 } // namespace phase

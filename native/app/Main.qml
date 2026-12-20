@@ -63,9 +63,13 @@ Window {
     SettingsDialog { id: settingsDialog; engine: engine; menu: menu }
     StyleManager { id: styleManager; engine: engine }
     WelcomeDialog { id: welcomeDialog; engine: engine; onOpenFileRequested: openDialog.open() }
-    Component.onCompleted: { if (engine.hasLogic) Help.load(engine); Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
+    Component.onCompleted: { if (engine.hasLogic) Help.load(engine); Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--focus=") !== "") focusTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
 
     Timer { id: fitTimer; interval: 700; onTriggered: racksPanel.rack.fit(0.4) }   // --fit: after the start-up fit request
+    Timer { // --focus=bass: zoom to the first module of that type and select it (screenshots)
+        id: focusTimer; interval: 800
+        onTriggered: { for (const m of engine.layout) if (m.type === arg("--focus=")) { racksPanel.rack.zoomToModule(m.id); racksPanel.rack.select(m.id, false); break } }
+    }
     TopBar {
         id: topBar
         z: 5   // above the rack: the rack's Shapes (cables, knob arcs) can draw past its clip; dialogs and menus are higher still
@@ -132,6 +136,7 @@ Window {
         width: parent.width; height: parent.height - y - (engine.hasLogic ? 88 : 0)
 
         Rail {
+            z: 5   // above the panels, like the top bar (the rack's Shapes can draw past its clip)
             height: parent.height
             visible: engine.hasLogic
             shown: window.shown; sidebarOpen: window.sidebarOpen

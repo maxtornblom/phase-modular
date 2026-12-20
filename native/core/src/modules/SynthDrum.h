@@ -4,6 +4,7 @@
 // Audio thread only; nothing allocates after construction.
 #pragma once
 
+#include "DrumInputs.h"
 #include "Tick.h"
 
 #include <cstdint>
@@ -38,6 +39,11 @@ public:
     void seed(uint32_t s) noexcept { rng = s ? s : 0x9e3779b9u; }
     /** A hit at engine time t (velocity 0..1). A closed metal hit chokes a ringing open one of the same module. */
     void trigger(const SynthDrumParams& p, double t, double vel) noexcept;
+    /** CHOKE: every hit fades out from `t`. */
+    void choke(double t) noexcept;
+    /** ACC: hits within 20 ms of `t` play stronger (also one triggered just before, when it has not started yet). */
+    void accent(double t) noexcept;
+    DrumInputs in; // V/OCT, VEL, ACC
     /** Mono output for frames [f0, f0 + count), count <= kChunk; overwrites `out`. */
     void render(const SynthDrumParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
     /** Hits that have started fade out over 5 ms; hits not yet started are dropped. now < 0: silence at once. */
@@ -55,6 +61,8 @@ public:
     {
         bool active = false;
         double start = 0, vel = 1, fadeAt = 1e300; // fadeAt: stopVoices / choke time
+        double pitch = 1;                          // V/OCT: the hit's pitch factor
+        bool accented = false;
         double ph[8] {};                           // oscillator phases (0..1)
         Svf f1, f2;
         double lp = 0;                             // one-pole state (tail tone)
@@ -64,6 +72,7 @@ public:
 
 private:
     static constexpr int kVoices = 8;
+    double renderedTo = 0; // engine time the last render reached
     static double noise(uint32_t& state) noexcept;
     double voiceSample(const SynthDrumParams& p, Voice& v, double t, double sr) noexcept;
 

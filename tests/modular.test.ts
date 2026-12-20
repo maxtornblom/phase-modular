@@ -30,16 +30,16 @@ describe('modular specs', () => {
     expect(ports('sequencer', 'in')).toEqual(['clk', 'rst']);
     expect(ports('sequencer', 'out')).toEqual(['nout', 'cv', 'gate']);
     expect(ports('drumseq', 'in')).toEqual(['clk', 'rst']);
-    expect(ports('drumseq', 'out')).toEqual(['bd', 'sd', 'cp', 'ch', 'oh', 'pc']);
+    expect(ports('drumseq', 'out')).toEqual(['bd', 'sd', 'cp', 'ch', 'oh', 'pc', 'acc', 'bdv', 'sdv', 'cpv', 'chv', 'ohv', 'pcv']);
     for (const t of ['kick', 'snare', 'clap', 'hat', 'perc'] as ModuleType[]) {
-      expect(ports(t, 'in')).toEqual(['trig']);
+      expect(ports(t, 'in')).toEqual(t === 'kick' ? ['trig', 'velin', 'voct', 'acc'] : t === 'hat' ? ['trig', 'velin'] : ['trig']);
       expect(ports(t, 'out')).toEqual(['out']);
     }
     expect(ports('mixer', 'in')).toEqual(['in1', 'in2', 'in3', 'in4', 'in5', 'in6']);
     expect(ports('acid', 'in')).toEqual(['gate', 'cv', 'cut']);
     expect(SPECS.clock.params.map((p) => p.id)).toEqual(['rate', 'run', 'resetEvery']);
     expect(SPECS.mixer.params.map((p) => p.id)).toEqual(['level1', 'level2', 'level3', 'level4', 'level5', 'level6', 'master', 'pan1', 'pan2', 'pan3', 'pan4', 'pan5', 'pan6']);
-    expect(SPECS.acid.params.map((p) => p.id)).toEqual(['wave', 'cutoff', 'res', 'envAmt', 'decay', 'drive', 'glide', 'level', 'pan']);
+    expect(SPECS.acid.params.map((p) => p.id)).toEqual(['wave', 'cutoff', 'res', 'envAmt', 'decay', 'drive', 'glide', 'tune', 'sub', 'accent', 'accdec', 'vcadec', 'tracking', 'filterfm', 'fsweep', 'accsweep', 'muffler', 'softatk', 'level', 'pan']);
     expect(NEW_TYPES.map((t) => SPECS[t].short)).toEqual(['DSQ', 'KCK', 'SNR', 'CLP', 'HAT', 'PRC', 'MIX', 'ACD']);
     expect(SPECS.clock.ports.filter((p) => p.aux).map((p) => p.id)).toEqual(['s16', 's8', 's4', 'bar', 'bar2', 'bar4', 't8', 't16', 'rst']);
   });

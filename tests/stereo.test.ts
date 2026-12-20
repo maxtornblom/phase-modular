@@ -93,7 +93,7 @@ describe('stereo effects and width', () => {
   it('the width module: spec, ports, params, short code, help, native only', () => {
     const s = SPECS.width;
     expect(s).toMatchObject({ type: 'width', short: 'WID', category: 'effect' });
-    expect(s.ports.map((p) => `${p.dir}:${p.id}:${p.type}`)).toEqual(['in:in:audio', 'out:out:audio']);
+    expect(s.ports.map((p) => `${p.dir}:${p.id}:${p.type}`)).toEqual(['in:in:audio', 'out:out:audio', 'out:l:audio', 'out:r:audio']);
     expect(s.params.map((p) => [p.id, p.min, p.max, p.def])).toEqual([['width', 0, 2, 1], ['bassHz', 20, 500, 120], ['haas', 0, 30, 0]]);
     expect(defaultParams('width')).toEqual({ width: 1, bassHz: 120, haas: 0 });
     for (const p of s.params) expect(PARAM_HELP[p.id], p.id).toBeTruthy();

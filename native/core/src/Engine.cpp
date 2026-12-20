@@ -18,6 +18,8 @@
 #include "phase/dsp/WaveShaper.h"
 
 #include <algorithm>
+#include <array>
+#include <map>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -78,6 +80,13 @@ double num(const ModuleSnapshot& m, std::string_view key, double def)
     if (!p) return def; // the store always fills defaults (defaultParams); missing keys fall back to them
     const double v = toNumber(*p);
     return std::isfinite(v) ? v : def;
+}
+
+/** A toggle (false when missing or not a bool). */
+bool flag(const ModuleSnapshot& m, std::string_view key)
+{
+    const ParamValue* p = findParam(m, key);
+    return p && std::holds_alternative<bool>(*p) && std::get<bool>(*p);
 }
 
 bool samePattern(const DrumPattern& a, const DrumPattern& b)
@@ -156,6 +165,33 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::aclap:
         case ModuleType::metal:
         case ModuleType::fmdrum: return NodeKind::synthdrum;
+        case ModuleType::vco: return NodeKind::vco;
+        case ModuleType::vca: return NodeKind::vca;
+        case ModuleType::adsr: return NodeKind::adsr;
+        case ModuleType::euclid: return NodeKind::euclid;
+        case ModuleType::random: return NodeKind::randgen;
+        case ModuleType::acidseq: return NodeKind::acidseq;
+        case ModuleType::chordarp: return NodeKind::chordarp;
+        case ModuleType::chanceseq: return NodeKind::chanceseq;
+        case ModuleType::perc4: return NodeKind::perc4;
+        case ModuleType::resonator: return NodeKind::resonator;
+        case ModuleType::fracture: return NodeKind::fracture;
+        case ModuleType::rawvcf: return NodeKind::rawvcf;
+        case ModuleType::lpg: return NodeKind::lpg;
+        case ModuleType::multifold: return NodeKind::multifold;
+        case ModuleType::carve: return NodeKind::carve;
+        case ModuleType::dualfilter: return NodeKind::dualfilter;
+        case ModuleType::morphfilter: return NodeKind::morphfilter;
+        case ModuleType::morphxy: return NodeKind::morphxy;
+        case ModuleType::sieve: return NodeKind::sieve;
+        case ModuleType::xmod: return NodeKind::xmod;
+        case ModuleType::stepseq:
+        case ModuleType::seq16: return NodeKind::stepseq;
+        case ModuleType::sliderseq: return NodeKind::sliderseq;
+        case ModuleType::metroseq: return NodeKind::metroseq;
+        case ModuleType::quantizer: return NodeKind::quantizer;
+        case ModuleType::coin: return NodeKind::coin;
+        case ModuleType::twindrum: return NodeKind::twindrum;
         default: return NodeKind::silent;
     }
 }
@@ -173,7 +209,14 @@ int portIndex(ModuleType t, std::string_view id)
 uint8_t noteSrcPort(ModuleType t, std::string_view port)
 {
     if (t == ModuleType::sequencer) return port == "cv" ? 1 : port == "gate" ? 2 : 0;
-    if (t == ModuleType::drumseq) return (uint8_t) std::clamp(portIndex(t, port) - 2, 0, kDrumLanes - 1);
+    if (t == ModuleType::drumseq) return port == "acc" ? (uint8_t) kDrumLanes : (uint8_t) std::clamp(portIndex(t, port) - 2, 0, kDrumLanes - 1);
+    if (t == ModuleType::euclid) return port == "inv" ? 1 : 0;
+    if (t == ModuleType::random) return port == "gate" ? 1 : 0;
+    if (t == ModuleType::acidseq || t == ModuleType::chordarp || t == ModuleType::chanceseq || t == ModuleType::stepseq || t == ModuleType::seq16
+        || t == ModuleType::sliderseq || t == ModuleType::metroseq)
+        return (uint8_t) std::max(0, portIndex(t, port) - 2); // (after clk, rst)
+    if (t == ModuleType::quantizer) return port == "change" ? 1 : 0;
+    if (t == ModuleType::coin) return port == "b" ? 1 : 0;
     return 0;
 }
 
@@ -228,10 +271,42 @@ void sumInputsStereo(const CompiledGraph& g, CompiledModule& m, int n) noexcept
 }
 
 /** Source kinds that take a `pan` knob (applied after the module renders its mono signal). */
+constexpr int kTapL = 8, kTapR = 9; // extraAudioOut: the L / R outs of a stereo-capable module
+
+/** Index of an extra output (one with a tap node), or -1 for OUT and other ports. LFO wave outs are mod taps. */
+int extraAudioOut(ModuleType t, const std::string& port) noexcept
+{
+    if (t == ModuleType::perc4 && port.size() == 2 && port[0] == 'o' && port[1] >= '1' && port[1] <= '4') return port[1] - '1';
+    if (port == "l" || port == "r") return portDef(t, port, PortDir::out) ? (port == "l" ? kTapL : kTapR) : -1;
+    if (t == ModuleType::lowpass && (port == "bp" || port == "hp")) return port == "bp" ? 0 : 1;
+    if (t == ModuleType::noise && (port == "white" || port == "pink" || port == "red" || port == "sh")) return port == "white" ? 0 : port == "pink" ? 1 : port == "red" ? 2 : 3;
+    if ((t == ModuleType::ringmod && port == "rect") || (t == ModuleType::duck && port == "env") || (t == ModuleType::compressor && port == "gr")
+        || (t == ModuleType::random && port == "smth"))
+        return 0;
+    if (t == ModuleType::multifold && (port == "outb" || port == "outc")) return port == "outb" ? 0 : 1;
+    if (t == ModuleType::carve && port == "env") return 0;
+    if ((t == ModuleType::dualfilter && port == "lfo") || (t == ModuleType::xmod && port == "aux") || (t == ModuleType::stepseq && port == "vel")) return 0;
+    if (t == ModuleType::twindrum && (port == "outb" || port == "moda" || port == "modb")) return port == "outb" ? 0 : port == "moda" ? 1 : 2;
+    if (t == ModuleType::drumseq && port.size() == 3 && port[2] == 'v')
+    {
+        static constexpr const char* kLanes[kDrumLanes] = { "bd", "sd", "cp", "ch", "oh", "pc" };
+        for (int k = 0; k < kDrumLanes; ++k)
+            if (port.compare(0, 2, kLanes[k]) == 0) return k;
+    }
+    if (t == ModuleType::vco || t == ModuleType::lfo)
+    {
+        if (port == "sin") return 0;
+        if (port == "tri") return 1;
+        if (port == "saw") return 2;
+        if (port == "sqr") return 3;
+    }
+    return -1;
+}
+
 bool isPanSource(NodeKind k) noexcept
 {
     return k == NodeKind::drums || k == NodeKind::drumvoice || k == NodeKind::bass || k == NodeKind::lead
-           || k == NodeKind::pad || k == NodeKind::tone || k == NodeKind::synthdrum;
+           || k == NodeKind::pad || k == NodeKind::tone || k == NodeKind::synthdrum || k == NodeKind::vco || k == NodeKind::perc4;
 }
 
 constexpr const char* kMixerPan[kMixerInputs] = { "pan1", "pan2", "pan3", "pan4", "pan5", "pan6" };
@@ -276,11 +351,37 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<MixerState> mixer;
         std::shared_ptr<WidthState> width;
         std::shared_ptr<SynthDrumState> sdrum;
+        std::shared_ptr<VcoState> vco;
+        std::shared_ptr<AdsrState> adsr;
+        std::shared_ptr<EuclidState> euclid;
+        std::shared_ptr<RandomState> rand;
+        std::shared_ptr<AcidSeqState> acidseq;
+        std::shared_ptr<ChordArpState> chordarp;
+        std::shared_ptr<ChanceSeqState> chance;
+        std::shared_ptr<Perc4State> perc4;
+        std::shared_ptr<ResonatorState> reso;
+        std::shared_ptr<FractureState> fracture;
+        std::shared_ptr<RawVcfState> rawvcf;
+        std::shared_ptr<LpgState> lpg;
+        std::shared_ptr<MultiFoldState> multifold;
+        std::shared_ptr<CarveState> carve;
+        std::shared_ptr<DualFilterState> dual;
+        std::shared_ptr<MorphFilterState> morph;
+        std::shared_ptr<MorphXYState> xy;
+        std::shared_ptr<SieveState> sieve;
+        std::shared_ptr<XModState> xmod;
+        std::shared_ptr<StepSeqState> step;
+        std::shared_ptr<SliderSeqState> slider;
+        std::shared_ptr<MetroSeqState> metro;
+        std::shared_ptr<QuantizerState> quant;
+        std::shared_ptr<CoinState> coin;
+        std::shared_ptr<TwinDrumState> twin;
         // Reverb convolvers per IR channel (kReverbMono: the mono downmix; kReverbL / kReverbR: the stereo mode's IR0 / IR1).
         std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs[3]; // every convolver the audio thread may still hold
         std::string reverbKey[3];                                         // IR key of reverbConvs[c].back()
         double reverbSize[3] {}, reverbRate[3] {};                        // ... and its (clamped) size / sample rate
-        int curveMode = 0; // distortion curve cache key (with curveDrive)
+        std::array<double, 7> curveKey { -1, -1, -1, -1, -1, -1, -1 }; // distortion: drive, mode, bias, shape, split, upper, lower
+        double curveAgc = 1;
         // Pattern revisions are content-based: the same pattern always gets the same revision, so compiling scene
         // graphs (or switching back to an earlier pattern) never makes a module restart its runtime pattern.
         struct SeenNotes { bool has; StepPattern pat; uint32_t rev; };
@@ -538,6 +639,31 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::tone) lv.tone = std::make_shared<ToneGenState>(cm.handle);
                 if (cm.kind == NodeKind::width) lv.width = std::make_shared<WidthState>(cm.handle);
                 if (cm.kind == NodeKind::synthdrum) lv.sdrum = std::make_shared<SynthDrumState>(cm.handle);
+                if (cm.kind == NodeKind::vco) lv.vco = std::make_shared<VcoState>(cm.handle);
+                if (cm.kind == NodeKind::adsr) lv.adsr = std::make_shared<AdsrState>(cm.handle);
+                if (cm.kind == NodeKind::euclid) lv.euclid = std::make_shared<EuclidState>(cm.handle);
+                if (cm.kind == NodeKind::randgen) lv.rand = std::make_shared<RandomState>(cm.handle);
+                if (cm.kind == NodeKind::acidseq) lv.acidseq = std::make_shared<AcidSeqState>(cm.handle);
+                if (cm.kind == NodeKind::chordarp) lv.chordarp = std::make_shared<ChordArpState>(cm.handle);
+                if (cm.kind == NodeKind::chanceseq) lv.chance = std::make_shared<ChanceSeqState>(cm.handle);
+                if (cm.kind == NodeKind::perc4) lv.perc4 = std::make_shared<Perc4State>(cm.handle);
+                if (cm.kind == NodeKind::resonator) lv.reso = std::make_shared<ResonatorState>(cm.handle);
+                if (cm.kind == NodeKind::fracture) lv.fracture = std::make_shared<FractureState>(cm.handle);
+                if (cm.kind == NodeKind::rawvcf) lv.rawvcf = std::make_shared<RawVcfState>(cm.handle);
+                if (cm.kind == NodeKind::lpg) lv.lpg = std::make_shared<LpgState>(cm.handle);
+                if (cm.kind == NodeKind::multifold) lv.multifold = std::make_shared<MultiFoldState>(cm.handle);
+                if (cm.kind == NodeKind::carve) lv.carve = std::make_shared<CarveState>(cm.handle);
+                if (cm.kind == NodeKind::dualfilter) lv.dual = std::make_shared<DualFilterState>(cm.handle);
+                if (cm.kind == NodeKind::morphfilter) lv.morph = std::make_shared<MorphFilterState>(cm.handle);
+                if (cm.kind == NodeKind::morphxy) lv.xy = std::make_shared<MorphXYState>(cm.handle);
+                if (cm.kind == NodeKind::sieve) lv.sieve = std::make_shared<SieveState>(cm.handle);
+                if (cm.kind == NodeKind::xmod) lv.xmod = std::make_shared<XModState>(cm.handle);
+                if (cm.kind == NodeKind::stepseq) lv.step = std::make_shared<StepSeqState>(cm.handle);
+                if (cm.kind == NodeKind::sliderseq) lv.slider = std::make_shared<SliderSeqState>(cm.handle);
+                if (cm.kind == NodeKind::metroseq) lv.metro = std::make_shared<MetroSeqState>(cm.handle);
+                if (cm.kind == NodeKind::quantizer) lv.quant = std::make_shared<QuantizerState>(cm.handle);
+                if (cm.kind == NodeKind::coin) lv.coin = std::make_shared<CoinState>(cm.handle);
+                if (cm.kind == NodeKind::twindrum) lv.twin = std::make_shared<TwinDrumState>(cm.handle);
             }
             // Stereo mode (`stereo` select, 'mono' by default and omitted from files): see CompiledModule::stereoMode.
             if (cm.kind == NodeKind::reverb || cm.kind == NodeKind::delay || cm.kind == NodeKind::chorus || cm.kind == NodeKind::flanger
@@ -590,8 +716,20 @@ struct Engine::Impl final : ModuleHost
             {
                 auto p = std::make_unique<BassParams>();
                 p->wave = oscType(str(ms, "wave", "saw"));
-                p->octave = 1; // onNote plays the incoming pitch unshifted
-                p->sub = 0;
+                p->octave = 1 + num(ms, "tune", 0) / 12; // onNote plays the incoming pitch shifted by TUNE (semitones)
+                p->sub = num(ms, "sub", 0);              // SUB LVL (none by default)
+                p->accent = num(ms, "accent", 0.5);
+                p->accDec = num(ms, "accdec", 0);
+                p->vcaDec = num(ms, "vcadec", 0);
+                p->tracking = num(ms, "tracking", 0);
+                p->filterFm = num(ms, "filterfm", 1);
+                { // SWEEP / ACC SWP: slow, normal, fast
+                    auto speed = [&](const char* k) { const std::string v = str(ms, k, "normal"); return v == "slow" ? 2.0 : v == "fast" ? 0.5 : 1.0; };
+                    p->sweep = speed("fsweep");
+                    p->accSweep = speed("accsweep");
+                }
+                p->muffler = std::clamp((int) num(ms, "muffler", 0), 0, 2);
+                p->softAtk = flag(ms, "softatk");
                 p->cutoff = num(ms, "cutoff", 500);
                 p->res = num(ms, "res", 8);
                 p->envAmt = num(ms, "envAmt", 0.6);
@@ -740,6 +878,8 @@ struct Engine::Impl final : ModuleHost
                 const ParamValue* ping = findParam(ms, "pingpong");
                 p->pingpong = ping ? truthy(*ping) : true;
                 p->mix = num(ms, "mix", 0.3);
+                p->drive = num(ms, "tapedrive", 0);
+                p->wow = num(ms, "wow", 0);
                 cm.delayParams = std::move(p);
                 cm.delay = lv.delay;
             }
@@ -766,7 +906,7 @@ struct Engine::Impl final : ModuleHost
             {
                 const bool hp = ms.type == ModuleType::highpass;
                 cm.filterParams = std::make_unique<FilterParams>(
-                    FilterParams { hp, num(ms, "cutoff", hp ? 200.0 : 4000.0), num(ms, "res", hp ? 1.0 : 2.0) });
+                    FilterParams { hp, num(ms, "cutoff", hp ? 200.0 : 4000.0), num(ms, "res", hp ? 1.0 : 2.0), false, num(ms, "cvamt", 1) });
                 cm.filter = lv.filter;
             }
             else if (cm.kind == NodeKind::distortion)
@@ -777,12 +917,28 @@ struct Engine::Impl final : ModuleHost
                 p->tone = num(ms, "tone", 5000);
                 p->mix = num(ms, "mix", 0.7);
                 p->level = num(ms, "level", 0.7);
-                if (!(p->drive == lv.curveDrive) || p->mode != lv.curveMode || !lv.curve)
-                {
-                    lv.curveDrive = p->drive;
-                    lv.curveMode = p->mode;
-                    lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->drive, p->mode));
+                p->bias = num(ms, "bias", 0);
+                p->shape = num(ms, "dshape", 0);
+                p->split = flag(ms, "split");
+                p->upper = num(ms, "upper", 1);
+                p->lower = num(ms, "lower", 1);
+                p->bits = num(ms, "bits", 16);
+                { // SR fully right (48 kHz) is off
+                    const double srk = num(ms, "srate", 48000);
+                    p->srHz = srk >= 48000 ? 0 : std::max(100.0, srk);
                 }
+                p->rez = num(ms, "rez", 1);
+                p->drop = num(ms, "drop", 0);
+                p->agc = flag(ms, "agc");
+                const std::array<double, 7> key { p->drive, (double) p->mode, p->bias, p->shape, p->split ? 1.0 : 0.0, p->upper, p->lower };
+                if (key != lv.curveKey || !lv.curve)
+                {
+                    lv.curveKey = key;
+                    lv.curveDrive = p->drive;
+                    lv.curve = std::make_shared<const std::vector<float>>(DistortionParams::distCurve(*p));
+                    lv.curveAgc = DistortionParams::agcOf(*lv.curve);
+                }
+                p->agcGain = lv.curveAgc;
                 p->curve = lv.curve;
                 cm.distortionParams = std::move(p);
                 cm.distortion = lv.distortion;
@@ -833,6 +989,8 @@ struct Engine::Impl final : ModuleHost
                         p->kind = ExtraKind::fold;
                         p->a = num(ms, "drive", 3);
                         p->b = num(ms, "mix", 0.7);
+                        p->c = num(ms, "symm", 0);
+                        p->d = flag(ms, "analog") ? 1 : 0;
                         break;
                     case ModuleType::eq:
                         p->kind = ExtraKind::eq;
@@ -840,6 +998,14 @@ struct Engine::Impl final : ModuleHost
                         p->b = num(ms, "mid", 0);
                         p->c = num(ms, "freq", 1000);
                         p->d = num(ms, "high", 0);
+                        { // LOW CUT fully left and HIGH CUT fully right are off
+                            const double lc = num(ms, "lowcut", 20), hc = num(ms, "highcut", 20000);
+                            p->lowCut = lc <= 20 ? 0 : lc;
+                            p->highCut = hc >= 20000 ? 0 : hc;
+                        }
+                        p->midQ = num(ms, "q", 0.9);
+                        p->lowHz = num(ms, "lowfreq", 140);
+                        p->highHz = num(ms, "highfreq", 6500);
                         break;
                     case ModuleType::duck:
                     {
@@ -850,6 +1016,7 @@ struct Engine::Impl final : ModuleHost
                         const double ev = every ? toNumber(*every) : 1.0;
                         p->c = std::isfinite(ev) ? ev : 1.0;
                         p->d = num(ms, "shape", 0.5);
+                        p->thresh = num(ms, "thresh", -20);
                         break;
                     }
                     case ModuleType::ringmod:
@@ -861,6 +1028,8 @@ struct Engine::Impl final : ModuleHost
                         p->kind = ExtraKind::transient;
                         p->a = num(ms, "attack", 0.5);
                         p->b = num(ms, "sustain", 0);
+                        p->speed = num(ms, "speed", 0.06);
+                        p->outDb = num(ms, "outdb", 0);
                         break;
                     default:
                         p->kind = ExtraKind::tremolo;
@@ -874,14 +1043,15 @@ struct Engine::Impl final : ModuleHost
             else if (cm.kind == NodeKind::bitcrusher)
             {
                 cm.bitcrusherParams = std::make_unique<BitcrusherParams>(
-                    BitcrusherParams { num(ms, "bits", 8), num(ms, "rate", 4), num(ms, "mix", 0.5) });
+                    BitcrusherParams { num(ms, "bits", 8), num(ms, "rate", 4), num(ms, "mix", 0.5),
+                                       num(ms, "ratehz", 48000) >= 48000 ? 0 : std::max(100.0, num(ms, "ratehz", 48000)), num(ms, "cdrive", 0), num(ms, "cvamt", 1) });
                 cm.bitcrusher = lv.bitcrusher;
             }
             else if (cm.kind == NodeKind::compressor)
             {
                 cm.compressorParams = std::make_unique<CompressorParams>(CompressorParams {
                     num(ms, "threshold", -18), num(ms, "ratio", 4), num(ms, "attack", 0.01), num(ms, "release", 0.2),
-                    num(ms, "makeup", 4) });
+                    num(ms, "makeup", 4), num(ms, "knee", 6), num(ms, "cmix", 1) });
                 cm.compressor = lv.compressor;
             }
             else if (cm.kind == NodeKind::reverb)
@@ -906,6 +1076,282 @@ struct Engine::Impl final : ModuleHost
                     WidthParams { num(ms, "width", 1), num(ms, "bassHz", 120), num(ms, "haas", 0) });
                 cm.width = lv.width;
             }
+            else if (cm.kind == NodeKind::vco)
+            {
+                auto p = std::make_unique<VcoParams>();
+                const std::string w = str(ms, "wave", "saw");
+                p->wave = w == "sine" ? VcoParams::Wave::sine : w == "triangle" ? VcoParams::Wave::triangle : w == "square" ? VcoParams::Wave::square : VcoParams::Wave::saw;
+                p->coarse = num(ms, "coarse", 0);
+                p->fine = num(ms, "fine", 0);
+                p->pw = num(ms, "pw", 0.5);
+                p->glide = num(ms, "glide", 0);
+                p->level = num(ms, "level", 0.6);
+                p->fm = num(ms, "fm", 1);
+                p->age = num(ms, "age", 0);
+                p->linFm = flag(ms, "linfm");
+                cm.vcoParams = std::move(p);
+                cm.vco = lv.vco;
+            }
+            else if (cm.kind == NodeKind::adsr)
+            {
+                cm.adsrParams = std::make_unique<AdsrParams>(AdsrParams { num(ms, "attack", 0.01), num(ms, "decay", 0.2), num(ms, "sustain", 0.6), num(ms, "release", 0.3), num(ms, "depth", 1), flag(ms, "long") });
+                cm.adsr = lv.adsr;
+            }
+            else if (cm.kind == NodeKind::euclid)
+            {
+                cm.euclidParams = std::make_unique<EuclidParams>(EuclidParams { (int) std::lround(num(ms, "steps", 8)), (int) std::lround(num(ms, "pulses", 3)),
+                                                                                (int) std::lround(num(ms, "rotate", 0)), num(ms, "prob", 1) });
+                cm.euclid = lv.euclid;
+            }
+            else if (cm.kind == NodeKind::randgen)
+            {
+                const ParamValue* q = findParam(ms, "quant");
+                cm.randomParams = std::make_unique<RandomParams>(RandomParams { num(ms, "change", 0.2), num(ms, "range", 0.5), num(ms, "gatePct", 0.7),
+                                                                                num(ms, "octave", 3), (int) std::lround(num(ms, "length", 16)),
+                                                                                !(q && std::holds_alternative<bool>(*q) && !std::get<bool>(*q)) });
+                cm.rand = lv.rand;
+            }
+            else if (cm.kind == NodeKind::acidseq)
+            {
+                auto p = std::make_unique<AcidSeqParams>();
+                p->length = (int) std::lround(num(ms, "length", 16));
+                p->transpose = (int) std::lround(num(ms, "transpose", 0));
+                p->octave = num(ms, "octave", 2);
+                if (const NotePattern* np = std::get_if<NotePattern>(&ms.pattern))
+                {
+                    p->count = (int) std::min<size_t>(np->steps.size(), kMaxSteps);
+                    for (int i = 0; i < p->count; ++i) p->steps[i] = np->steps[(size_t) i];
+                }
+                cm.acidseqParams = std::move(p);
+                cm.acidseq = lv.acidseq;
+            }
+            else if (cm.kind == NodeKind::chordarp)
+            {
+                auto p = std::make_unique<ChordArpParams>();
+                const std::string ty = str(ms, "chordType", "triad");
+                p->type = ty == "seventh" ? ChordArpParams::Type::seventh : ty == "ninth" ? ChordArpParams::Type::ninth : ty == "sus" ? ChordArpParams::Type::sus
+                          : ty == "power" ? ChordArpParams::Type::power : ChordArpParams::Type::triad;
+                p->arpLen = (int) std::lround(num(ms, "arpLen", 8));
+                p->every = (int) std::lround(num(ms, "every", 1));
+                p->oct = (int) std::lround(num(ms, "oct", 0));
+                p->gate = num(ms, "gate", 0.5);
+                if (const DrumPattern* dp = std::get_if<DrumPattern>(&ms.pattern)) p->grid = *dp, p->hasGrid = true;
+                cm.chordarpParams = std::move(p);
+                cm.chordarp = lv.chordarp;
+            }
+            else if (cm.kind == NodeKind::chanceseq)
+            {
+                auto p = std::make_unique<ChanceSeqParams>();
+                p->loop = num(ms, "loop", 0.5);
+                p->length = (int) std::lround(num(ms, "length", 8));
+                p->tbias = num(ms, "tbias", 0.5);
+                p->spread = num(ms, "xspread", 0.5);
+                p->xbias = num(ms, "xbias", 0.5);
+                p->jitter = num(ms, "jitter", 0);
+                const std::string sc = str(ms, "chanceScale", "patch");
+                p->scale = sc == "patch" ? -1 : sc == "chromatic" ? -2 : -1;
+                for (int i = 0; i < (int) std::size(kScales); ++i)
+                    if (sc == kScales[i].id) p->scale = i;
+                cm.chanceParams = std::move(p);
+                cm.chance = lv.chance;
+            }
+            else if (cm.kind == NodeKind::resonator)
+            {
+                cm.resoParams = std::make_unique<ResonatorParams>(ResonatorParams { num(ms, "freq", 220), num(ms, "structure", 0.3), num(ms, "decay", 1.5), num(ms, "bright", 0.5), num(ms, "level", 0.6) });
+                cm.reso = lv.reso;
+            }
+            else if (cm.kind == NodeKind::fracture)
+            {
+                const std::string sf = str(ms, "surface", "clicks");
+                static constexpr const char* kSurf[8] = { "clicks", "sticks", "pingpong", "claps", "snaps", "metal", "wood", "glass" };
+                int si = 0;
+                for (int i = 0; i < 8; ++i)
+                    if (sf == kSurf[i]) si = i;
+                auto fp = std::make_unique<FractureParams>();
+                fp->surface = si;
+                fp->tail = std::clamp((int) num(ms, "tail", 0), 0, 2);
+                fp->punch = std::clamp((int) num(ms, "fpunch", 0), 0, 2);
+                fp->spread = num(ms, "fspread", 0.5);
+                fp->decay = num(ms, "decay", 0.5);
+                fp->freq = num(ms, "freq", 1500);
+                fp->density = num(ms, "density", 0.5);
+                fp->level = num(ms, "level", 0.6);
+                fp->inf = flag(ms, "inf");
+                fp->reverb = num(ms, "reverb", 0);
+                cm.fractureParams = std::move(fp);
+                cm.fracture = lv.fracture;
+            }
+            else if (cm.kind == NodeKind::rawvcf)
+            {
+                cm.rawvcfParams = std::make_unique<RawVcfParams>(RawVcfParams { num(ms, "freq", 1000), num(ms, "res", 0.3), num(ms, "drive", 0.2), num(ms, "cvamt", 1),
+                                                                                str(ms, "mode", "lp") == "bp", flag(ms, "analog") });
+                cm.rawvcf = lv.rawvcf;
+            }
+            else if (cm.kind == NodeKind::lpg)
+            {
+                const std::string md = str(ms, "mode", "both");
+                cm.lpgParams = std::make_unique<LpgParams>(LpgParams { num(ms, "resp", 0.4), num(ms, "offset", 0), md == "vca" ? 0 : md == "lp" ? 1 : 2, flag(ms, "analog") });
+                cm.lpg = lv.lpg;
+            }
+            else if (cm.kind == NodeKind::multifold)
+            {
+                cm.multifoldParams = std::make_unique<MultiFoldParams>(MultiFoldParams { num(ms, "folda", 2), num(ms, "foldb", 2), num(ms, "symm", 0), num(ms, "cvamt", 1), flag(ms, "analog") });
+                cm.multifold = lv.multifold;
+            }
+            else if (cm.kind == NodeKind::carve)
+            {
+                auto cp = std::make_unique<CarveParams>();
+                cp->attack = num(ms, "attack", 0.005);
+                cp->hold = num(ms, "hold", 0);
+                cp->decay = num(ms, "decay", 0.3);
+                cp->thresh = num(ms, "thresh", 0);
+                cp->cutoff = num(ms, "cutoff", 800);
+                cp->res = num(ms, "res", 0.3);
+                cp->envAmt = num(ms, "envAmt", 4);
+                cp->levelDb = num(ms, "leveldb", 0);
+                cp->drive = num(ms, "drive", 0);
+                cp->vca = num(ms, "vca", 1);
+                const std::string f = str(ms, "filter", "lp");
+                cp->filter = f == "bp" ? 1 : f == "hp" ? 2 : 0;
+                cp->gate = flag(ms, "gate");
+                cm.carveParams = std::move(cp);
+                cm.carve = lv.carve;
+            }
+            else if (cm.kind == NodeKind::dualfilter)
+            {
+                auto shapeOf = [&](const char* k) { const std::string v = str(ms, k, "lp"); return v == "bp" ? 1 : v == "hp" ? 2 : v == "notch" ? 3 : 0; };
+                static constexpr const char* kWaves[7] = { "sine", "tri", "sawup", "sawdown", "square", "sh", "env" };
+                const std::string w = str(ms, "wave", "sine");
+                int wi = 0;
+                for (int i = 0; i < 7; ++i)
+                    if (w == kWaves[i]) wi = i;
+                auto dp = std::make_unique<DualFilterParams>();
+                dp->freq1 = num(ms, "freq1", 800), dp->res1 = num(ms, "res1", 0.3), dp->freq2 = num(ms, "freq2", 2400), dp->res2 = num(ms, "res2", 0.3);
+                dp->mod = num(ms, "mod", 0), dp->rate = num(ms, "rate", 1), dp->drive = num(ms, "drive", 0), dp->mix = num(ms, "mix", 1);
+                dp->shape1 = shapeOf("shape1"), dp->shape2 = shapeOf("shape2"), dp->wave = wi;
+                dp->par = flag(ms, "par"), dp->pole1 = flag(ms, "pole1"), dp->pole2 = flag(ms, "pole2"), dp->link = flag(ms, "link"), dp->sync = flag(ms, "sync");
+                dp->analog = flag(ms, "analog");
+                cm.dualParams = std::move(dp);
+                cm.dual = lv.dual;
+            }
+            else if (cm.kind == NodeKind::morphfilter)
+            {
+                static constexpr const char* kFrames[8] = { "au", "io", "phaser", "comb", "sweep", "talkbox", "metal", "dub" };
+                const std::string f = str(ms, "frame", "au");
+                int fi = 0;
+                for (int i = 0; i < 8; ++i)
+                    if (f == kFrames[i]) fi = i;
+                cm.morphParams = std::make_unique<MorphFilterParams>(MorphFilterParams { num(ms, "morph", 0), num(ms, "mfreq", 0), num(ms, "emph", 0.5),
+                                                                                          num(ms, "drive", 0), num(ms, "mix", 1), fi });
+                cm.morph = lv.morph;
+            }
+            else if (cm.kind == NodeKind::morphxy)
+            {
+                cm.xyParams = std::make_unique<MorphXYParams>(MorphXYParams { num(ms, "x", 0.5), num(ms, "y", 0.5), num(ms, "xyfreq", 0), num(ms, "emph", 0.5),
+                                                                               num(ms, "drive", 0), num(ms, "spread", 0), num(ms, "mix", 1), num(ms, "xamt", 1),
+                                                                               num(ms, "yamt", 1), std::clamp((int) num(ms, "set", 0), 0, 7) });
+                cm.xy = lv.xy;
+            }
+            else if (cm.kind == NodeKind::sieve)
+            {
+                const std::string md = str(ms, "mode", "notch");
+                cm.sieveParams = std::make_unique<SieveParams>(SieveParams { num(ms, "freq", 400), num(ms, "spacing", 0.5), num(ms, "smorph", 0), num(ms, "swidth", 0.3),
+                                                                              num(ms, "depth", 1), num(ms, "fdbk", 0), num(ms, "mix", 1), num(ms, "rate", 0.2),
+                                                                              num(ms, "ssweep", 0), num(ms, "spread", 0), (int) num(ms, "count", 6),
+                                                                              md == "peak" ? 1 : md == "phaser" ? 2 : 0 });
+                cm.sieve = lv.sieve;
+            }
+            else if (cm.kind == NodeKind::stepseq)
+            {
+                auto p = std::make_unique<StepSeqParams>();
+                p->simple = ms.type == ModuleType::seq16;
+                p->length = (int) std::lround(num(ms, "length", 16));
+                p->gateLen = num(ms, "gatelen", 0.5), p->human = num(ms, "human", 0), p->chance = num(ms, "chance", 1);
+                p->swing = num(ms, "sswing", 0), p->nudge = num(ms, "nudge", 0), p->push = num(ms, "push", 0), p->octave = num(ms, "octave", 3);
+                if (const NotePattern* np = std::get_if<NotePattern>(&ms.pattern))
+                {
+                    p->count = (int) std::min<size_t>(np->steps.size(), kMaxSteps);
+                    for (int i = 0; i < p->count; ++i) p->steps[i] = np->steps[(size_t) i];
+                }
+                cm.stepParams = std::move(p);
+                cm.step = lv.step;
+            }
+            else if (cm.kind == NodeKind::sliderseq)
+            {
+                auto p = std::make_unique<SliderSeqParams>();
+                for (int i = 0; i < 8; ++i)
+                {
+                    p->slider[i] = num(ms, "s" + std::to_string(i + 1), p->slider[i]);
+                    const ParamValue* g = findParam(ms, "g" + std::to_string(i + 1));
+                    p->gate[i] = g ? truthy(*g) : true;
+                }
+                p->oct = (int) num(ms, "range", 1), p->length = (int) std::lround(num(ms, "length", 8)), p->octave = num(ms, "octave", 3);
+                const std::string o = str(ms, "order", "fwd");
+                p->order = o == "rnd" ? 1 : o == "pen" ? 2 : 0;
+                cm.sliderParams = std::move(p);
+                cm.slider = lv.slider;
+            }
+            else if (cm.kind == NodeKind::metroseq)
+            {
+                auto p = std::make_unique<MetroSeqParams>();
+                for (int i = 0; i < 8; ++i)
+                {
+                    const std::string k = std::to_string(i + 1);
+                    p->pitch[i] = num(ms, "p" + k, 0);
+                    p->pulses[i] = (int) std::lround(num(ms, "pl" + k, 1));
+                    const std::string md = str(ms, "md" + k, "hold");
+                    p->mode[i] = md == "repeat" ? 1 : md == "single" ? 2 : md == "rest" ? 3 : 0;
+                    p->slide[i] = flag(ms, "sl" + k), p->skip[i] = flag(ms, "sk" + k);
+                }
+                p->stages = (int) std::lround(num(ms, "stages", 8)), p->gateLen = num(ms, "gatelen", 0.5), p->octave = num(ms, "octave", 3);
+                cm.metroParams = std::move(p);
+                cm.metro = lv.metro;
+            }
+            else if (cm.kind == NodeKind::quantizer)
+            {
+                static constexpr const char* kScl[9] = { "chromatic", "major", "minor", "dorian", "phrygian", "minpent", "majpent", "harmmin", "blues" };
+                const std::string sc = str(ms, "qscale", "chromatic");
+                int si = 0;
+                for (int i = 0; i < 9; ++i)
+                    if (sc == kScl[i]) si = i;
+                cm.quantParams = std::make_unique<QuantizerParams>(QuantizerParams { si, (int) std::lround(num(ms, "root", 0)), (int) std::lround(num(ms, "oct", 0)), false });
+                cm.quant = lv.quant;
+            }
+            else if (cm.kind == NodeKind::coin)
+            {
+                cm.coinParams = std::make_unique<CoinParams>(CoinParams { num(ms, "prob", 0.5) });
+                cm.coin = lv.coin;
+            }
+            else if (cm.kind == NodeKind::twindrum)
+            {
+                static constexpr const char* kModes[6] = { "bd", "sd", "hh", "fm", "env", "lfo" };
+                auto p = std::make_unique<TwinDrumParams>();
+                for (int c = 0; c < 2; ++c)
+                {
+                    const std::string ch = c ? "b" : "a";
+                    const std::string md = str(ms, "mode" + ch, c ? "sd" : "bd");
+                    for (int i = 0; i < 6; ++i)
+                        if (md == kModes[i]) p->mode[c] = i;
+                    for (int k = 0; k < 4; ++k) p->k[c][k] = num(ms, ch + std::to_string(k + 1), p->k[c][k]);
+                }
+                cm.twinParams = std::move(p);
+                cm.twin = lv.twin;
+            }
+            else if (cm.kind == NodeKind::xmod)
+            {
+                cm.xmodParams = std::make_unique<XModParams>(XModParams { num(ms, "algo", 0), num(ms, "timbre", 0.5), num(ms, "lvl1", 0.5), num(ms, "lvl2", 0.5),
+                                                                           num(ms, "freq", 220), std::clamp((int) num(ms, "osc", 0), 0, 3) });
+                cm.xmod = lv.xmod;
+            }
+            else if (cm.kind == NodeKind::perc4)
+            {
+                cm.perc4Params = std::make_unique<Perc4Params>(Perc4Params { num(ms, "tune", 120), num(ms, "pspread", 0.5), num(ms, "fm", 0.4), num(ms, "fdbk", 0.2),
+                                                                             num(ms, "bend", -0.3), num(ms, "decay", 0.4), num(ms, "noise", 0.2), num(ms, "level", 0.7),
+                                                                             (int) std::lround(num(ms, "vari", 0)) });
+                cm.perc4 = lv.perc4;
+            }
+            else if (cm.kind == NodeKind::vca)
+                cm.vcaParams = std::make_unique<VcaParams>(VcaParams { num(ms, "level", 1), flag(ms, "exp") });
             else if (cm.kind == NodeKind::synthdrum)
             {
                 auto p = std::make_unique<SynthDrumParams>();
@@ -972,6 +1418,13 @@ struct Engine::Impl final : ModuleHost
                         p->kickTune = num(ms, "tune", 50);
                         p->kickDecay = num(ms, "decay", 0.45);
                         p->kickDrive = num(ms, "drive", 0.2);
+                        p->kickSweep = 1 + 10 * num(ms, "sweep", 0.5);
+                        p->kickPTime = num(ms, "ptime", 0.11);
+                        p->kickClick = 0.7 * num(ms, "click", 0.5);
+                        { // TONE: 150 Hz .. 25 kHz low-pass, fully right = off
+                            const double tone = num(ms, "ktone", 1);
+                            p->kickToneHz = tone >= 0.999 ? 0 : 150 * std::pow(2.0, tone * 7.4);
+                        }
                         break;
                     case ModuleType::snare:
                         lane = kSnare;
@@ -982,6 +1435,8 @@ struct Engine::Impl final : ModuleHost
                         lane = str(ms, "mode", "closed") == "open" ? kOhh : kChh;
                         p->hatDecay = num(ms, "decay", 0.3);
                         p->hatTone = num(ms, "tone", 0.5);
+                        p->hatTune = num(ms, "tune", 1);
+                        p->hatNoise = num(ms, "noise", 0.5);
                         break;
                     default:
                         lane = kPerc;
@@ -1040,6 +1495,27 @@ struct Engine::Impl final : ModuleHost
         for (auto it = live.begin(); it != live.end();)
             it = index.count(it->first) ? std::next(it) : live.erase(it);
 
+        // extra audio outputs: one tap node per (module, port) that a cable uses, fed by its owner when it renders
+        std::map<std::string, int> taps; // "module id \n port" -> tap index
+        for (const CableSnapshot& c : s.cables)
+        {
+            auto ia = index.find(c.from.module);
+            if (ia == index.end()) continue;
+            const int k = extraAudioOut(g->modules[(size_t) ia->second].type, c.from.port);
+            const std::string key = c.from.module + "\n" + c.from.port;
+            if (k < 0 || taps.count(key)) continue;
+            CompiledModule t;
+            t.kind = NodeKind::tap;
+            t.type = ModuleType::unknown;
+            t.tapOwner = ia->second;
+            t.tapPort = (uint8_t) k;
+            CompiledModule& owner = g->modules[(size_t) ia->second];
+            if (owner.kind == NodeKind::lfo || owner.rand || owner.drumseq || owner.step) g->modTaps.push_back((int) g->modules.size()); // filled with the mod sources
+            else t.audioInputs = { ia->second }; // (orders the tap after its owner)
+            if (owner.filterParams) owner.filterParams->bands = true; // VCF BP / HP: the band-pass and high-pass run beside
+            taps[key] = (int) g->modules.size();
+            g->modules.push_back(std::move(t));
+        }
         // cables
         for (const CableSnapshot& c : s.cables)
         {
@@ -1055,7 +1531,8 @@ struct Engine::Impl final : ModuleHost
                 const int out = portIndex(a.type, c.from.port);
                 const bool toReset = c.to.port == "rst";
                 const bool target = b.kind == NodeKind::drums || b.kind == NodeKind::bass || b.kind == NodeKind::lead
-                                    || b.kind == NodeKind::pad || b.seq || b.drumseq;
+                                    || b.kind == NodeKind::pad || b.seq || b.drumseq || b.euclid || b.rand || b.acidseq || b.chordarp || b.chance
+                                    || b.step || b.slider || b.metro;
                 if (a.kind == NodeKind::clock && target && out >= 0 && out < kClockOuts)
                 {
                     a.clockTargets.push_back(ClockTarget { ib->second, (uint8_t) out, toReset });
@@ -1067,26 +1544,49 @@ struct Engine::Impl final : ModuleHost
                 // TS bass/lead/pad.onClock return early while their `note` input is cabled: they play the
                 // notes routed to them instead (NoteRouting). Drums keep self-sequencing with `trig` cabled.
                 const bool acid = b.type == ModuleType::acid;
-                const uint8_t dst = acid && c.to.port == "gate" ? kNoteDstGate : acid && c.to.port == "cv" ? kNoteDstCv : kNoteDstNote;
+                uint8_t dst = acid && c.to.port == "gate" ? kNoteDstGate : acid && c.to.port == "cv" ? kNoteDstCv : kNoteDstNote;
+                if (b.type == ModuleType::resonator && c.to.port == "trig") dst = kNoteDstStrike;
+                if (b.type == ModuleType::perc4 && c.to.port.size() == 5 && c.to.port.rfind("trig", 0) == 0) dst = (uint8_t) (kNoteDstTrig1 + (c.to.port[4] - '1'));
+                if (c.to.port == "key") dst = kNoteDstKey;                                   // acid seq / chord arp KEY
+                if (c.to.port == "voct" && b.kind != NodeKind::vco) dst = kNoteDstVoct;     // drum voices / perc4 V/OCT
+                if (c.to.port == "acc" && b.type != ModuleType::acid) dst = kNoteDstAcc;      // drum voices / fracture ACC
+                if (c.to.port == "choke") dst = kNoteDstChoke;
+                if (b.type == ModuleType::quantizer && c.to.port == "trig") dst = kNoteDstTrig, b.quantParams->trigCabled = true;
+                if (b.type == ModuleType::twindrum) dst = (uint8_t) (kNoteDstTrig1 + (c.to.port == "trigb" ? 1 : 0));
+                if (b.type == ModuleType::duck && b.extraParams) b.extraParams->duckEvents = true; // duck TRIG: a dip per trigger
                 a.noteRoutes.push_back(NoteRoute { ib->second, noteSrcPort(a.type, c.from.port), dst });
                 if (b.kind == NodeKind::bass && c.to.port == "note") b.bassParams->noteConnected = true;
                 if (b.kind == NodeKind::lead && c.to.port == "note") b.leadParams->noteConnected = true;
                 if (b.kind == NodeKind::pad && c.to.port == "note") b.padParams->noteConnected = true;
+                if (b.kind == NodeKind::vco && c.to.port == "note") b.vcoParams->noteConnected = true;
                 if (acid) b.bassParams->noteConnected = true;
                 if (acid && dst == kNoteDstGate) b.gateCabled = true;
             }
             else if (st == SignalType::audio)
             {
+                const auto tk = taps.find(c.from.module + "\n" + c.from.port);
+                const int src = tk == taps.end() ? ia->second : tk->second; // an extra output plays from its tap
+                if ((b.type == ModuleType::ringmod && c.to.port == "y") || (b.type == ModuleType::duck && c.to.port == "sc") || (b.type == ModuleType::noise && c.to.port == "in")
+                    || (b.type == ModuleType::multifold && c.to.port == "in2") || ((b.type == ModuleType::morphxy || b.type == ModuleType::sieve) && c.to.port == "inr")
+                    || (b.type == ModuleType::xmod && c.to.port == "mod"))
+                { // a second audio input (ringmod Y, duck SC): summed on its own
+                    if (std::find(b.sideInputs.begin(), b.sideInputs.end(), src) == b.sideInputs.end()) b.sideInputs.push_back(src);
+                    if (b.type == ModuleType::duck && b.extraParams) b.extraParams->duckEvents = true;
+                    continue;
+                }
                 auto& in = b.audioInputs;
-                if (std::find(in.begin(), in.end(), ia->second) == in.end()) in.push_back(ia->second);
+                if (std::find(in.begin(), in.end(), src) == in.end()) in.push_back(src);
                 if (b.kind == NodeKind::mixer)
                 {
                     const int k = portIndex(b.type, c.to.port); // in1..in6 = ports 0..5
-                    if (k >= 0 && k < kMixerInputs) b.mixInputs.emplace_back(ia->second, k);
+                    if (k >= 0 && k < kMixerInputs) b.mixInputs.emplace_back(src, k);
                 }
             }
             else if (st == SignalType::mod)
-                addModCable(b, ia->second, c.to.port);
+            {
+                const auto tk = taps.find(c.from.module + "\n" + c.from.port);
+                addModCable(b, tk == taps.end() ? ia->second : tk->second, c.to.port);
+            }
         }
 
         // audio order (Kahn); nodes on cycles are left out and stay silent
@@ -1094,18 +1594,25 @@ struct Engine::Impl final : ModuleHost
         std::vector<int> indeg(n, 0);
         std::vector<std::vector<int>> outs(n);
         for (size_t b = 0; b < n; ++b)
+        {
             for (int a : g->modules[b].audioInputs)
             {
                 outs[(size_t) a].push_back((int) b);
                 ++indeg[b];
             }
+            for (int a : g->modules[b].sideInputs)
+            {
+                outs[(size_t) a].push_back((int) b);
+                ++indeg[b];
+            }
+        }
         std::vector<int> queue;
         for (size_t i = 0; i < n; ++i)
             if (indeg[i] == 0) queue.push_back((int) i);
         for (size_t q = 0; q < queue.size(); ++q)
         {
             const int i = queue[q];
-            if (g->modules[(size_t) i].kind != NodeKind::clock && g->modules[(size_t) i].kind != NodeKind::lfo)
+            if (g->modules[(size_t) i].kind != NodeKind::clock && g->modules[(size_t) i].kind != NodeKind::lfo && g->modules[(size_t) i].kind != NodeKind::adsr)
                 g->audioOrder.push_back(i);
             for (int o : outs[(size_t) i])
                 if (--indeg[(size_t) o] == 0) queue.push_back(o);
@@ -1115,6 +1622,7 @@ struct Engine::Impl final : ModuleHost
         {
             if (g->modules[i].track) g->tracks.push_back((int) i);
             if (g->modules[i].lfo) g->lfos.push_back((int) i);
+            if (g->modules[i].adsr) g->envs.push_back((int) i);
         }
 
         // stereo propagation in audio order (sources before their consumers)
@@ -1136,6 +1644,8 @@ struct Engine::Impl final : ModuleHost
                 case NodeKind::lead:
                 case NodeKind::pad:
                 case NodeKind::synthdrum:
+                case NodeKind::vco:
+                case NodeKind::perc4:
                 case NodeKind::tone: m.stereoOut = m.pan != nullptr; break;
                 case NodeKind::mixer:
                     m.mixStereoMask = mask;
@@ -1145,6 +1655,13 @@ struct Engine::Impl final : ModuleHost
                 case NodeKind::bypass: m.stereoOut = anyStereo; break;
                 case NodeKind::silent: m.stereoOut = false; break;
                 case NodeKind::width: m.stereoOut = true; break;
+                case NodeKind::tap: m.stereoOut = false; break;
+                case NodeKind::fracture: m.stereoOut = true; break; // (mono: the owner's pan applies to its OUT only)
+                case NodeKind::morphxy:
+                case NodeKind::sieve: // always stereo out; a stereo input is folded into IN L
+                    m.stereoOut = true;
+                    m.foldIn = anyStereo;
+                    break;
                 default: // effects: stereo in stereo mode, else mono (a stereo input is folded)
                     m.stereoIn = anyStereo;
                     m.stereoOut = m.stereoMode;
@@ -1279,6 +1796,24 @@ struct Engine::Impl final : ModuleHost
                     seedTrack(m);
                 }
             }
+            if (m.euclid && !m.euclid->seen)
+            {
+                m.euclid->seen = true;
+                seedTrack(m);
+            }
+            if (m.chance && !m.chance->seen)
+            {
+                m.chance->seen = true;
+                seedTrack(m);
+            }
+            if (m.rand && !m.rand->seen)
+            {
+                m.rand->seen = true;
+                seedTrack(m);
+            }
+            if (m.step && !m.step->seen) m.step->seen = true, m.step->seed(mixSeed(engineSeed, m.handle));
+            if (m.slider && !m.slider->seen) m.slider->seen = true, m.slider->seed(mixSeed(engineSeed, m.handle));
+            if (m.coin && !m.coin->seen) m.coin->seen = true, m.coin->seed(mixSeed(engineSeed, m.handle));
             if (m.voice && !m.voice->seen)
             {
                 m.voice->seen = true;
@@ -1342,6 +1877,15 @@ struct Engine::Impl final : ModuleHost
         if (m.drumseq) m.drumseq->seed(mixSeed(engineSeed, m.handle));
         if (m.voice) m.voice->seed(mixSeed(engineSeed, m.handle));
         if (m.sdrum) m.sdrum->seed(mixSeed(engineSeed, m.handle));
+        if (m.euclid) m.euclid->seed(mixSeed(engineSeed, m.handle));
+        if (m.rand) m.rand->seed(mixSeed(engineSeed, m.handle));
+        if (m.step) m.step->seed(mixSeed(engineSeed, m.handle));
+        if (m.slider) m.slider->seed(mixSeed(engineSeed, m.handle));
+        if (m.coin) m.coin->seed(mixSeed(engineSeed, m.handle));
+        if (m.chance) m.chance->seed(mixSeed(engineSeed, m.handle));
+        if (m.perc4) m.perc4->seed(mixSeed(engineSeed, m.handle));
+        if (m.fracture) m.fracture->seed(mixSeed(engineSeed, m.handle));
+        if (m.dual) m.dual->seed(mixSeed(engineSeed, m.handle));
     }
 
     void doPlay(double now, bool resume = false) noexcept
@@ -1374,6 +1918,14 @@ struct Engine::Impl final : ModuleHost
             {
                 if (m.seq) m.seq->onStart();
                 if (m.drumseq) m.drumseq->onStart();
+                if (m.euclid) m.euclid->onStart();
+                if (m.rand) m.rand->onStart();
+                if (m.acidseq) m.acidseq->onStart();
+                if (m.chordarp) m.chordarp->onStart();
+                if (m.chance) m.chance->onStart();
+                if (m.step) m.step->onStart();
+                if (m.slider) m.slider->onStart();
+                if (m.metro) m.metro->onStart();
             }
         modStart(*current, now + kPlayLead); // LfoModule.onStart: phase 0 on the downbeat
         transport.start(now + kPlayLead);
@@ -1400,6 +1952,13 @@ struct Engine::Impl final : ModuleHost
             {
                 if (m.voice) m.voice->stopVoices(now);
                 if (m.sdrum) m.sdrum->stopVoices(now);
+                if (m.adsr) m.adsr->stop(now);
+                if (m.perc4) m.perc4->stop(now);
+                if (m.reso) m.reso->stop();
+                if (m.fracture) m.fracture->stop();
+                if (m.lpg) m.lpg->stop();
+                if (m.carve) m.carve->stop();
+                if (m.twin) m.twin->stop();
             }
         lastBar = -1;
         pendingCount = 0;
@@ -1476,6 +2035,14 @@ struct Engine::Impl final : ModuleHost
             {
                 if (d.drumseq) d.drumseq->onReset(t);
                 else if (d.seq) d.seq->onReset(t);
+                else if (d.euclid) d.euclid->onReset(t);
+                else if (d.rand) d.rand->onReset(t);
+                else if (d.acidseq) d.acidseq->onReset(t);
+                else if (d.chordarp) d.chordarp->onReset(t);
+                else if (d.chance) d.chance->onReset(t);
+                else if (d.step) d.step->onReset(t);
+                else if (d.slider) d.slider->onReset(t);
+                else if (d.metro) d.metro->onReset(t);
             }
             else if (d.drums) d.drums->onClock(*d.drumsParams, t, G.groove, *this);
             else if (d.bass) d.bass->onClock(*d.bassParams, G.harmony, t, G.groove, *this);
@@ -1483,6 +2050,14 @@ struct Engine::Impl final : ModuleHost
             else if (d.pad) d.pad->onClock(*d.padParams, G.harmony, t, G.bpm, *this);
             else if (d.seq) d.seq->onClock(*d.seqParams, G.harmony, t, G.groove, *this);
             else if (d.drumseq) d.drumseq->onClock(*d.drumseqParams, t, G.groove, *this);
+            else if (d.euclid) d.euclid->onClock(*d.euclidParams, t, *this);
+            else if (d.rand) d.rand->onClock(*d.randomParams, G.harmony, t, *this);
+            else if (d.acidseq) d.acidseq->onClock(*d.acidseqParams, G.harmony, t, *this);
+            else if (d.chordarp) d.chordarp->onClock(*d.chordarpParams, G.harmony, t, *this);
+            else if (d.chance) d.chance->onClock(*d.chanceParams, G.harmony, t, *this);
+            else if (d.step) d.step->onClock(*d.stepParams, G.harmony, t, *this);
+            else if (d.slider) d.slider->onClock(*d.sliderParams, G.harmony, t, *this);
+            else if (d.metro) d.metro->onClock(*d.metroParams, G.harmony, t, *this);
         };
         for (CompiledModule& m : G.modules)
         {
@@ -1552,15 +2127,139 @@ struct Engine::Impl final : ModuleHost
         {
             CompiledGraph& G = *current;
             modRenderSources(G, n, grid, frame);
-            float cut[kChunk], pitch[kChunk];
+            float cut[kChunk], pitch[kChunk], side[kChunk];
             for (int idx : G.audioOrder)
             {
                 CompiledModule& m = G.modules[(size_t) idx];
                 switch (m.kind)
                 {
                     case NodeKind::drums: m.drums->render(*m.drumsParams, m.buf, n, grid, frame); break;
-                    case NodeKind::drumvoice: m.voice->render(*m.voiceParams, m.buf, n, grid, frame); break;
-                    case NodeKind::synthdrum: m.sdrum->render(*m.sdrumParams, m.buf, n, grid, frame); break;
+                    case NodeKind::drumvoice:
+                    {
+                        const float* vel = modSum(G, m, ModPort::cvA, cut, n); // VEL: read at the next triggers
+                        m.voice->in.velCv = vel ? vel[0] : -1.0f;
+                        m.voice->render(*m.voiceParams, m.buf, n, grid, frame);
+                        break;
+                    }
+                    case NodeKind::synthdrum:
+                    {
+                        const float* vel = modSum(G, m, ModPort::cvA, cut, n);
+                        m.sdrum->in.velCv = vel ? vel[0] : -1.0f;
+                        if (const float* fm = modSum(G, m, ModPort::cvB, pitch, n)) // FMDRUM FM CV: on top of FM, for this chunk
+                        {
+                            SynthDrumParams p = *m.sdrumParams;
+                            p.b += fm[0];
+                            m.sdrum->render(p, m.buf, n, grid, frame);
+                        }
+                        else
+                            m.sdrum->render(*m.sdrumParams, m.buf, n, grid, frame);
+                        break;
+                    }
+                    case NodeKind::perc4:
+                    {
+                        const float* vel = modSum(G, m, ModPort::cvC, side, n);
+                        m.perc4->in.velCv = vel ? vel[0] : -1.0f;
+                        m.perc4->render(*m.perc4Params, m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n), modSum(G, m, ModPort::cvB, pitch, n));
+                        break;
+                    }
+                    case NodeKind::fracture:
+                        m.fracture->render(*m.fractureParams, m.buf, m.bufR, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n), modSum(G, m, ModPort::cvB, pitch, n));
+                        break;
+                    case NodeKind::resonator:
+                        sumInputs(G, m, n);
+                        m.reso->process(*m.resoParams, m.buf, n, grid, frame);
+                        break;
+                    case NodeKind::rawvcf:
+                        sumInputs(G, m, n);
+                        m.rawvcf->process(*m.rawvcfParams, m.buf, n, grid, modSum(G, m, ModPort::cut, cut, n));
+                        break;
+                    case NodeKind::lpg:
+                        sumInputs(G, m, n);
+                        m.lpg->process(*m.lpgParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n));
+                        break;
+                    case NodeKind::multifold:
+                        sumInputs(G, m, n);
+                        if (!m.sideInputs.empty()) // IN 2
+                        {
+                            std::memset(side, 0, sizeof(float) * (size_t) n);
+                            for (int s : m.sideInputs)
+                                for (int i = 0; i < n; ++i) side[i] += G.modules[(size_t) s].buf[i];
+                        }
+                        m.multifold->process(*m.multifoldParams, m.buf, n, grid, m.sideInputs.empty() ? nullptr : side, modSum(G, m, ModPort::cvA, cut, n));
+                        break;
+                    case NodeKind::quantizer:
+                        m.quant->render(*m.quantParams, modSum(G, m, ModPort::cvA, cut, n), n, grid, frame, *this);
+                        break;
+                    case NodeKind::twindrum:
+                        m.twin->render(*m.twinParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n), modSum(G, m, ModPort::cvB, pitch, n));
+                        break;
+                    case NodeKind::dualfilter:
+                        sumInputs(G, m, n);
+                        m.dual->process(*m.dualParams, m.buf, n, grid, frame, G.bpm, modSum(G, m, ModPort::cut, cut, n), modSum(G, m, ModPort::cvA, pitch, n));
+                        break;
+                    case NodeKind::morphfilter:
+                        sumInputs(G, m, n);
+                        m.morph->process(*m.morphParams, m.buf, n, grid, modSum(G, m, ModPort::cvA, cut, n), modSum(G, m, ModPort::cvB, pitch, n));
+                        break;
+                    case NodeKind::morphxy:
+                    case NodeKind::sieve:
+                    case NodeKind::xmod:
+                    {
+                        sumInputs(G, m, n);
+                        const bool hasSide = !m.sideInputs.empty(); // IN R / MOD
+                        if (hasSide)
+                        {
+                            std::memset(side, 0, sizeof(float) * (size_t) n);
+                            for (int s : m.sideInputs)
+                                for (int i = 0; i < n; ++i) side[i] += G.modules[(size_t) s].buf[i];
+                        }
+                        float cvC[kChunk], cvD[kChunk];
+                        const float* a = modSum(G, m, ModPort::cvA, cut, n);
+                        const float* b = modSum(G, m, ModPort::cvB, pitch, n);
+                        const float* c = modSum(G, m, ModPort::cvC, cvC, n);
+                        if (m.kind == NodeKind::morphxy) m.xy->process(*m.xyParams, m.buf, m.bufR, hasSide ? side : nullptr, n, grid, a, b, c);
+                        else if (m.kind == NodeKind::sieve) m.sieve->process(*m.sieveParams, m.buf, m.bufR, hasSide ? side : nullptr, n, grid, frame, a, b, c);
+                        else m.xmod->process(*m.xmodParams, m.buf, hasSide ? side : nullptr, n, grid, frame, a, b, c, modSum(G, m, ModPort::cvD, cvD, n));
+                        break;
+                    }
+                    case NodeKind::carve:
+                        sumInputs(G, m, n);
+                        m.carve->process(*m.carveParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n), modSum(G, m, ModPort::cvB, pitch, n),
+                                         modSum(G, m, ModPort::cvC, side, n));
+                        break;
+                    case NodeKind::vco: // audio on SYNC (summed into buf) resets the wave
+                        if (!m.audioInputs.empty()) sumInputs(G, m, n);
+                        m.vco->render(*m.vcoParams, m.buf, n, grid, frame, modSum(G, m, ModPort::pitch, pitch, n), modSum(G, m, ModPort::pwm, cut, n),
+                                      m.audioInputs.empty() ? nullptr : m.buf);
+                        break;
+                    case NodeKind::tap:
+                    {
+                        const CompiledModule& o = G.modules[(size_t) m.tapOwner];
+                        if (o.lfo || o.rand || o.drumseq || o.step) break; // a mod tap: filled by modRenderSources
+                        if (m.tapPort == kTapL || m.tapPort == kTapR)
+                            std::memcpy(m.buf, m.tapPort == kTapR && o.stereoOut ? o.bufR : o.buf, sizeof(float) * (size_t) n);
+                        else if (o.filter) std::memcpy(m.buf, o.filter->band(m.tapPort), sizeof(float) * (size_t) n);
+                        else if (o.tone) std::memcpy(m.buf, o.tone->colour(m.tapPort), sizeof(float) * (size_t) n);
+                        else if (o.extra) std::memcpy(m.buf, o.extra->tap(), sizeof(float) * (size_t) n);
+                        else if (o.multifold) std::memcpy(m.buf, o.multifold->out(m.tapPort), sizeof(float) * (size_t) n);
+                        else if (o.carve) std::memcpy(m.buf, o.carve->env(), sizeof(float) * (size_t) n);
+                        else if (o.dual) std::memcpy(m.buf, o.dual->lfo(), sizeof(float) * (size_t) n);
+                        else if (o.xmod) std::memcpy(m.buf, o.xmod->aux(), sizeof(float) * (size_t) n);
+                        else if (o.twin) std::memcpy(m.buf, m.tapPort == 0 ? o.twin->outB() : o.twin->mod(m.tapPort - 1), sizeof(float) * (size_t) n);
+                        else if (o.compressor) // GR: gain reduction as a mod signal, 0..1 = 0..24 dB
+                        {
+                            const float gr = std::clamp(std::fabs(o.compressor->reduction()) / 24.0f, 0.0f, 1.0f);
+                            std::fill(m.buf, m.buf + n, gr);
+                        }
+                        else if (o.vco) std::memcpy(m.buf, o.vco->wave(m.tapPort), sizeof(float) * (size_t) n);
+                        else if (o.perc4) std::memcpy(m.buf, o.perc4->voice(m.tapPort), sizeof(float) * (size_t) n);
+                        else std::memset(m.buf, 0, sizeof(float) * (size_t) n);
+                        break;
+                    }
+                    case NodeKind::vca:
+                        sumInputs(G, m, n);
+                        vcaProcess(*m.vcaParams, m.buf, n, modSum(G, m, ModPort::cv, cut, n), modSum(G, m, ModPort::cv2, pitch, n));
+                        break;
                     case NodeKind::mixer:
                         if (!m.stereoOut)
                         {
@@ -1598,11 +2297,11 @@ struct Engine::Impl final : ModuleHost
                         if (m.stereoOut && !m.carried)
                         {
                             sumInputsStereo(G, m, n);
-                            m.delay->renderStereo(m.buf, m.bufR, n, grid, frame, m.stereoIn);
+                            m.delay->renderStereo(m.buf, m.bufR, n, grid, frame, m.stereoIn, modSum(G, m, ModPort::cvA, cut, n));
                             break;
                         }
                         sumInputs(G, m, n);
-                        m.delay->render(m.buf, m.buf, n, grid, frame); // in place: each sample is read before it is written
+                        m.delay->render(m.buf, m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n)); // in place: each sample is read before it is written
                         break;
                     case NodeKind::chorus:
                         if (m.stereoOut && !m.carried)
@@ -1630,11 +2329,11 @@ struct Engine::Impl final : ModuleHost
                         break;
                     case NodeKind::distortion:
                         sumInputs(G, m, n);
-                        m.distortion->process(*m.distortionParams, m.buf, n, grid, frame);
+                        m.distortion->process(*m.distortionParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n));
                         break;
                     case NodeKind::bitcrusher:
                         sumInputs(G, m, n);
-                        m.bitcrusher->process(m.buf, n, grid, frame);
+                        m.bitcrusher->process(m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n), modSum(G, m, ModPort::cvB, pitch, n));
                         break;
                     case NodeKind::compressor:
                         if (m.stereoOut && !m.carried)
@@ -1647,7 +2346,14 @@ struct Engine::Impl final : ModuleHost
                         m.compressor->process(m.buf, n, grid, frame);
                         break;
                     case NodeKind::tone:
-                        m.tone->render(*m.toneParams, m.buf, n, grid, frame, G.harmony.key, modSum(G, m, ModPort::cut, cut, n), modSum(G, m, ModPort::pitch, pitch, n));
+                        if (!m.sideInputs.empty()) // noise IN: the S&H source
+                        {
+                            std::memset(side, 0, sizeof(float) * (size_t) n);
+                            for (int s : m.sideInputs)
+                                for (int i = 0; i < n; ++i) side[i] += G.modules[(size_t) s].buf[i];
+                        }
+                        m.tone->render(*m.toneParams, m.buf, n, grid, frame, G.harmony.key, modSum(G, m, ModPort::cut, cut, n), modSum(G, m, ModPort::pitch, pitch, n),
+                                       m.sideInputs.empty() ? nullptr : side);
                         break;
                     case NodeKind::extra:
                         if (m.stereoOut && !m.carried) // tremolo in stereo mode: auto-pan
@@ -1657,7 +2363,14 @@ struct Engine::Impl final : ModuleHost
                             break;
                         }
                         sumInputs(G, m, n);
-                        m.extra->process(*m.extraParams, m.buf, n, grid, frame, G.bpm, tStart.load(std::memory_order_relaxed));
+                        if (!m.sideInputs.empty()) // ringmod Y, duck SC
+                        {
+                            std::memset(side, 0, sizeof(float) * (size_t) n);
+                            for (int s : m.sideInputs)
+                                for (int i = 0; i < n; ++i) side[i] += G.modules[(size_t) s].buf[i];
+                        }
+                        m.extra->process(*m.extraParams, m.buf, n, grid, frame, G.bpm, tStart.load(std::memory_order_relaxed),
+                                         m.sideInputs.empty() ? nullptr : side, modSum(G, m, ModPort::cvA, cut, n));
                         break;
                     case NodeKind::reverb:
                         if (m.stereoOut && !m.carried)
@@ -1755,7 +2468,7 @@ struct Engine::Impl final : ModuleHost
             for (const CompiledModule& m : current->modules)
                 voices += (m.drums ? m.drums->activeVoices() : 0) + (m.bass ? m.bass->activeVoices() : 0)
                           + (m.lead ? m.lead->activeVoices() : 0) + (m.pad ? m.pad->activeVoices() : 0)
-                          + (m.voice ? m.voice->activeVoices() : 0) + (m.sdrum ? m.sdrum->activeVoices() : 0);
+                          + (m.voice ? m.voice->activeVoices() : 0) + (m.sdrum ? m.sdrum->activeVoices() : 0) + (m.perc4 ? m.perc4->activeVoices() : 0);
         voiceCount.store(voices, std::memory_order_relaxed);
         const uint64_t s = tSeq.load(std::memory_order_relaxed);
         tSeq.store(s + 1, std::memory_order_relaxed);
@@ -1799,6 +2512,8 @@ void Engine::prepare(double sampleRate, int maxBlock)
             if (m.pad) m.pad->stopVoices(-1e300);
             if (m.voice) m.voice->stopVoices(-1e300);
             if (m.sdrum) m.sdrum->stopVoices(-1.0);
+            if (m.adsr) m.adsr->stop(-1.0);
+            if (m.perc4) m.perc4->stop(-1.0);
         }
     };
     clearVoices(I.current); // states only in the pending graph are new and have no voices

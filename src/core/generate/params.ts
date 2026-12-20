@@ -1,7 +1,7 @@
 // Genre-aware randomization of a single module's sound and pattern.
 import type { Genre } from '../genres';
 import { Rng } from '../rng';
-import type { ModuleState, ParamValue } from '../types';
+import { DRUM_LANES, type DrumPattern, type ModuleState, type NotePattern, type ParamValue } from '../types';
 import { generateDrums } from './drums';
 import { generateBass, generateLead, generateSequence } from './melodic';
 
@@ -9,6 +9,47 @@ type P = Record<string, ParamValue>;
 const r2 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Regenerate only the pattern of a module from its current params. */
+/** A random acid line: 16 steps over minor-ish semitones, some rests, octave jumps, accents and slides. */
+export function generateAcidLine(rng: Rng): NotePattern {
+  const notes = [0, 0, 0, 3, 5, 7, 7, 10, 12];
+  const steps = Array.from({ length: 16 }, (_, i) => ({
+    w: i === 0 || rng.chance(0.75) ? 1 : 0,
+    deg: rng.pick(notes),
+    oct: rng.chance(0.15) ? 1 : rng.chance(0.1) ? -1 : 0,
+    len: 1,
+    acc: rng.chance(0.25),
+    slide: rng.chance(0.2),
+  }));
+  return { kind: 'notes', length: 16, steps };
+}
+
+/** A random STEPSEQ / SEQ16 line: notes of a minor scale, a few rests; STEPSEQ also accents and ratchets (the slide flag). */
+export function generateStepLine(rng: Rng, extras: boolean): NotePattern {
+  const notes = [0, 2, 3, 5, 7, 8, 10, 12];
+  const steps = Array.from({ length: 16 }, (_, i) => ({
+    w: i === 0 || rng.chance(0.7) ? 1 : 0,
+    deg: rng.pick(notes),
+    oct: rng.chance(0.1) ? 1 : 0,
+    len: 1,
+    acc: extras && rng.chance(0.2),
+    slide: extras && rng.chance(0.1),
+  }));
+  return { kind: 'notes', length: 16, steps };
+}
+
+/** A random arpeggio grid for CHORD ARP (rows R 3 5 ^R ^3 ^5 in the drum lanes): one chord note per step, a few rests. */
+export function generateArpGrid(rng: Rng): DrumPattern {
+  const lanes = Object.fromEntries(DRUM_LANES.map((l) => [l, { w: Array(16).fill(0), v: Array(16).fill(0.8) }])) as DrumPattern['lanes'];
+  const shape = rng.pick(['up', 'updown', 'random'] as const);
+  for (let i = 0; i < 16; i++) {
+    if (i > 0 && rng.chance(0.15)) continue; // a rest
+    const row = shape === 'up' ? i % 6 : shape === 'updown' ? [0, 1, 2, 3, 4, 5, 4, 3, 2, 1][i % 10] : rng.int(0, 5);
+    lanes[DRUM_LANES[row]].w[i] = 1;
+    lanes[DRUM_LANES[row]].v[i] = i % 4 === 0 ? 1 : 0.75;
+  }
+  return { kind: 'drums', length: 16, lanes };
+}
+
 export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['pattern'] {
   const p = m.params;
   switch (m.type) {
@@ -20,6 +61,13 @@ export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['patter
       return generateLead(rng, String(p.mode));
     case 'drumseq':
       return generateDrums(rng, String(p.style));
+    case 'acidseq':
+      return generateAcidLine(rng);
+    case 'stepseq':
+    case 'seq16':
+      return generateStepLine(rng, m.type === 'stepseq');
+    case 'chordarp':
+      return generateArpGrid(rng);
     case 'sequencer':
       return generateSequence(rng, Number(p.length), Number(p.range), String(p.mode), p.rhythm === 'euclid' ? Number(p.pulses ?? 5) : 0);
     default:

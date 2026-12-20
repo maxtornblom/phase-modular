@@ -6,7 +6,8 @@
 
 namespace phase
 {
-void ToneGenState::render(const ToneParams& p, float* out, int n, const TimeGrid& grid, int64_t, int key, const float* cutCents, const float* pitchCents) noexcept
+void ToneGenState::render(const ToneParams& p, float* out, int n, const TimeGrid& grid, int64_t f0, int key, const float* cutCents, const float* pitchCents,
+                          const float* in) noexcept
 {
     const double dt = grid.invSr, sr = grid.sr;
     auto lowpass = [&](double x, double cutoffHz, int i) {
@@ -22,24 +23,28 @@ void ToneGenState::render(const ToneParams& p, float* out, int n, const TimeGrid
             const double level = std::clamp(p.c, 0.0, 1.0);
             for (int i = 0; i < n; ++i)
             {
+                // every colour each sample (the filter states only depend on the white noise): the colour outs read them
                 const double w = white.next();
-                double v = w;
-                if (colour == 1) // pink: Paul Kellet's filter
+                pink[0] = 0.99886 * pink[0] + w * 0.0555179;
+                pink[1] = 0.99332 * pink[1] + w * 0.0750759;
+                pink[2] = 0.96900 * pink[2] + w * 0.1538520;
+                pink[3] = 0.86650 * pink[3] + w * 0.3104856;
+                pink[4] = 0.55000 * pink[4] + w * 0.5329522;
+                pink[5] = -0.7616 * pink[5] - w * 0.0168980;
+                const double pk = (pink[0] + pink[1] + pink[2] + pink[3] + pink[4] + pink[5] + pink[6] + w * 0.5362) * 0.11;
+                pink[6] = w * 0.115926;
+                brown = (brown + 0.02 * w) / 1.02;
+                const double rd = brown * 3.5;
+                cols[0][i] = (float) (w * level * 0.5), cols[1][i] = (float) (pk * level * 0.5), cols[2][i] = (float) (rd * level * 0.5);
+                const double now = grid.at(f0 + i);
+                while (nTrig > 0 && trigs[0] <= now) // S&H: a new sample of IN (or the white noise) at each TRIG
                 {
-                    pink[0] = 0.99886 * pink[0] + w * 0.0555179;
-                    pink[1] = 0.99332 * pink[1] + w * 0.0750759;
-                    pink[2] = 0.96900 * pink[2] + w * 0.1538520;
-                    pink[3] = 0.86650 * pink[3] + w * 0.3104856;
-                    pink[4] = 0.55000 * pink[4] + w * 0.5329522;
-                    pink[5] = -0.7616 * pink[5] - w * 0.0168980;
-                    v = (pink[0] + pink[1] + pink[2] + pink[3] + pink[4] + pink[5] + pink[6] + w * 0.5362) * 0.11;
-                    pink[6] = w * 0.115926;
+                    held = in ? in[i] : (float) w;
+                    std::move(trigs + 1, trigs + nTrig, trigs);
+                    --nTrig;
                 }
-                else if (colour == 2) // brown: leaky integrator
-                {
-                    brown = (brown + 0.02 * w) / 1.02;
-                    v = brown * 3.5;
-                }
+                cols[3][i] = held;
+                const double v = colour == 1 ? pk : colour == 2 ? rd : w;
                 out[i] = (float) (lowpass(v, p.b, i) * level * 0.5);
             }
             break;

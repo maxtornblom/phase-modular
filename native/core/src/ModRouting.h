@@ -26,11 +26,13 @@ struct CompiledGraph;
 struct CompiledModule;
 struct ModuleHost;
 
-enum class ModPort : uint8_t { cut, pitch };
-constexpr int kModPorts = 2;
+// cv: VCA level, pwm: VCO pulse width, cv2: VCA CV 2 (multiplies CV); cvA..cvC: a module's own knob CV inputs (raw
+// mod units, the module decides what they move: knobCv() names them per type)
+enum class ModPort : uint8_t { cut, pitch, cv, pwm, cv2, cvA, cvB, cvC, cvD };
+constexpr int kModPorts = 9;
 
-/** Mod input port by id (false for ids that are not mod inputs). */
-bool modPortOf(std::string_view portId, ModPort& out) noexcept;
+/** Mod input port of `target` by id (false for ids that are not mod inputs of it). */
+bool modPortOf(ModuleType target, std::string_view portId, ModPort& out) noexcept;
 /** Gain of the target's input GainNode (cents per unit of mod signal); 0 = the target has no such input. */
 double modScale(ModuleType target, ModPort port) noexcept;
 
@@ -49,7 +51,7 @@ struct ModInputs
 /** Compile: record a mod cable from module index `srcIndex` into `target`'s input `portId`. */
 void addModCable(CompiledModule& target, int srcIndex, std::string_view portId);
 
-// --- audio thread (Engine glue; LFOs are the only mod sources for now) ---
+// --- audio thread (Engine glue; the mod sources are the LFOs and the ADSRs) ---
 /** Adopt every LFO of a newly published graph (first sight: seed from engineSeed / handle). */
 void modAdopt(CompiledGraph& g, double now, uint64_t engineSeed) noexcept;
 void modReseed(CompiledGraph& g, uint64_t engineSeed) noexcept;

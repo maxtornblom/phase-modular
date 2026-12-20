@@ -46,8 +46,16 @@ public:
         stepBase = 0;
         resetPending = false;
     }
+    /** BD VEL .. PC VEL outs (mod, 0..1): the velocity of each lane's last hit, held. */
+    void renderVel(int lane, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
 
 private:
+    struct Hit { double time, vel; };
+    static constexpr int kHits = 16;
+    Hit hits[kDrumLanes][kHits] {};
+    int nHits[kDrumLanes] {};
+    double held[kDrumLanes] {};
+    bool accent = false;
     void vary(const DrumSeqParams& p, int64_t bar) noexcept;
 
     Rng rng;

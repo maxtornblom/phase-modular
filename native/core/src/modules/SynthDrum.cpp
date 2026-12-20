@@ -89,11 +89,29 @@ void SynthDrumState::trigger(const SynthDrumParams& p, double t, double vel) noe
     *slot = Voice {};
     slot->active = true;
     slot->start = t;
-    slot->vel = std::clamp(vel, 0.0, 1.0);
+    slot->vel = std::clamp(in.velAt(t, std::clamp(vel, 0.0, 1.0), &slot->accented), 0.0, 1.3); // (ACC may push it to 1.3)
+    slot->pitch = in.pitchAt(t);
     slot->mode = p.metal;
     noise(rng);
     slot->noise = rng ? rng : 1;
     for (int i = 0; i < 8; ++i) slot->ph[i] = p.kind == SynthDrumKind::metal ? std::fabs(noise(slot->noise)) : 0.0; // metal: free-running squares
+}
+
+void SynthDrumState::choke(double t) noexcept
+{
+    for (Voice& v : voices)
+        if (v.active) v.fadeAt = std::min(v.fadeAt, t);
+}
+
+void SynthDrumState::accent(double t) noexcept
+{
+    in.onAccent(t);
+    for (Voice& v : voices)
+        if (v.active && !v.accented && std::fabs(v.start - t) < 0.02 && v.start >= renderedTo) // (not sounding yet)
+        {
+            v.vel = std::min(1.3, v.vel * 1.3);
+            v.accented = true;
+        }
 }
 
 double SynthDrumState::voiceSample(const SynthDrumParams& p, Voice& v, double t, double sr) noexcept
@@ -103,7 +121,7 @@ double SynthDrumState::voiceSample(const SynthDrumParams& p, Voice& v, double t,
     {
         case SynthDrumKind::hardkick:
         {
-            const double f = p.a * (1 + p.b * 7 * std::exp(-t / std::max(0.002, p.c)));
+            const double f = v.pitch * p.a * (1 + p.b * 7 * std::exp(-t / std::max(0.002, p.c)));
             advance(v.ph[0], f, sr);
             const double s = std::sin(kTwoPi * v.ph[0]);
             const double tail = std::tanh(s * (1 + p.e * 12));
@@ -120,7 +138,7 @@ double SynthDrumState::voiceSample(const SynthDrumParams& p, Voice& v, double t,
         }
         case SynthDrumKind::deepkick:
         {
-            const double f = p.a * (1 + p.b * 5 * std::exp(-t / std::max(0.002, p.c)));
+            const double f = v.pitch * p.a * (1 + p.b * 5 * std::exp(-t / std::max(0.002, p.c)));
             advance(v.ph[0], f, sr);
             const double attack = std::min(1.0, t / 0.002); // a 2 ms rise keeps the body round
             double lo, bp, hi;
@@ -131,7 +149,7 @@ double SynthDrumState::voiceSample(const SynthDrumParams& p, Voice& v, double t,
         }
         case SynthDrumKind::asnare:
         {
-            const double f = p.a * (1 + p.e * 1.5 * std::exp(-t / 0.012));
+            const double f = v.pitch * p.a * (1 + p.e * 1.5 * std::exp(-t / 0.012));
             advance(v.ph[0], f, sr);
             advance(v.ph[1], f * 1.62, sr);
             const double body = (0.6 * std::sin(kTwoPi * v.ph[0]) + 0.4 * std::sin(kTwoPi * v.ph[1])) * env(t, p.b * 0.55);
@@ -148,13 +166,13 @@ double SynthDrumState::voiceSample(const SynthDrumParams& p, Voice& v, double t,
                 if (t >= i * gap) e += std::exp(-(t - i * gap) / 0.0035);
             if (t >= 3 * gap) e += (0.4 + p.d * 0.8) * env(t - 3 * gap, p.b);
             double lo, bp, hi;
-            v.f1.tick(noise(v.noise), std::tan(std::numbers::pi * (700 + p.a * 2500) / sr), 0.4, lo, bp, hi);
+            v.f1.tick(noise(v.noise), std::tan(std::numbers::pi * std::min(0.45 * sr, (700 + p.a * 2500) * v.pitch) / sr), 0.4, lo, bp, hi);
             y = bp * e * 1.2;
             break;
         }
         case SynthDrumKind::metal:
         {
-            const double base = 180 + p.a * 520;
+            const double base = (180 + p.a * 520) * v.pitch;
             double m = 0;
             for (int i = 0; i < 6; ++i)
             {
@@ -169,7 +187,7 @@ double SynthDrumState::voiceSample(const SynthDrumParams& p, Voice& v, double t,
             y = hi2 * env(t, metalDecay(v.mode, p.b)) * 1.6;
             if (v.mode == MetalMode::ride) // the bell: two inharmonic partials
             {
-                const double bell = 600 + p.a * 500;
+                const double bell = (600 + p.a * 500) * v.pitch;
                 advance(v.ph[6], bell, sr);
                 advance(v.ph[7], bell * 1.52, sr);
                 y += 0.25 * (std::sin(kTwoPi * v.ph[6]) + std::sin(kTwoPi * v.ph[7])) * std::exp(-t / 0.35);
@@ -178,7 +196,7 @@ double SynthDrumState::voiceSample(const SynthDrumParams& p, Voice& v, double t,
         }
         case SynthDrumKind::fmdrum:
         {
-            const double f = p.a * (1 + p.e * 3 * std::exp(-t / 0.01));
+            const double f = v.pitch * p.a * (1 + p.e * 3 * std::exp(-t / 0.01));
             advance(v.ph[0], f, sr);
             advance(v.ph[1], f * p.c, sr);
             const double index = p.b * 10 * env(t, p.d * 0.5);
@@ -192,6 +210,7 @@ double SynthDrumState::voiceSample(const SynthDrumParams& p, Voice& v, double t,
 
 void SynthDrumState::render(const SynthDrumParams& p, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
 {
+    renderedTo = grid.at(f0 + count);
     std::fill(out, out + count, 0.0f);
     const double sr = grid.sr;
     for (Voice& v : voices)

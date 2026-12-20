@@ -5,7 +5,7 @@ import { cableKey, createModule, estimateHeight, newId, unstack } from '../patch
 import { Rng } from '../rng';
 import type { Cable, ModuleState, ModuleType, Patch } from '../types';
 import { generateProgression } from './melodic';
-import { randomizeModule, regeneratePattern } from './params';
+import { generateAcidLine, randomizeModule, regeneratePattern } from './params';
 
 const COL = { ctl: 40, srcA: 250, srcB: 620, fx1: 960, fx2: 1190, out: 1420 };
 const SRC_COL: Partial<Record<ModuleType, number>> = { drums: COL.srcA, lead: COL.srcA, bass: COL.srcB, pad: COL.srcB, sequencer: COL.ctl };
@@ -209,8 +209,49 @@ function buildFreeSetup(patch: Patch, g: Genre, rng: Rng, keepHarmony: boolean):
 export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked): Patch {
   const mixRng = rng.fork(0x5eed57e0); // (forked before the build draws anything: the rack itself comes out as before)
   const kitRng = rng.fork(0x6b17d5e9);
+  const acidRng = rng.fork(0x0ac1d5e9);
   const rack = buildRack(patch, genreId, rng, forceParts, keepHarmony);
-  return placeInStereo(forceParts.length ? rack : splitKit(rack, getGenre(genreId), kitRng), mixRng);
+  return placeInStereo(forceParts.length ? rack : splitAcid(splitKit(rack, getGenre(genreId), kitRng), acidRng), mixRng);
+}
+
+/** Sometimes plays a generated acid bass the modular way: an Acid Seq (a fresh 303 line with accents and slides)
+ *  driving an Acid Synth that takes over the bass's sound (wave, cutoff, resonance, envelope, decay, drive, glide,
+ *  level) and its cables (clock, LFO on CUT, audio out). Own forked Rng: racks it leaves alone come out as before. */
+function splitAcid(p: Patch, rng: Rng): Patch {
+  const bass = p.modules.find((m) => m.type === 'bass' && !m.locked && m.rack !== 'master' && m.params.style === 'acid');
+  if (!bass || !rng.chance(0.55)) return p;
+  const bp = bass.params as Record<string, number | string | boolean>;
+  const num = (k: string, d: number) => (typeof bp[k] === 'number' ? (bp[k] as number) : d);
+  const at = (m: ModuleState) => (bass.rack ? { ...m, rack: bass.rack } : m);
+  const seq = at({ ...createModule('acidseq', bass.x, bass.y), params: { ...createModule('acidseq', 0, 0).params, octave: Math.max(1, Math.min(4, Math.round(num('octave', 1) + 1))) }, pattern: generateAcidLine(rng) });
+  const acid = at({
+    ...createModule('acid', bass.x, bass.y + estimateHeight('acidseq') + 40),
+    params: {
+      ...createModule('acid', 0, 0).params,
+      wave: bp.wave === 'square' ? 'square' : 'saw',
+      cutoff: Math.min(8000, Math.max(40, num('cutoff', 600))),
+      res: Math.min(20, num('res', 8)),
+      envAmt: num('envAmt', 0.6),
+      decay: Math.min(1, Math.max(0.03, num('decay', 0.2))),
+      drive: num('drive', 0.3),
+      glide: Math.min(0.2, num('glide', 0.04)),
+      level: num('level', 0.8),
+    },
+  });
+  const cable = (from: string, fp: string, to: string, tp: string): Cable => ({ id: newId('c'), from: { module: from, port: fp }, to: { module: to, port: tp } });
+  const cables: Cable[] = [];
+  for (const c of p.cables) {
+    if (c.to.module === bass.id) {
+      if (c.to.port === 'clk') cables.push({ ...c, to: { module: seq.id, port: 'clk' } });
+      else if (c.to.port === 'cut') cables.push({ ...c, to: { module: acid.id, port: 'cut' } });
+    } else if (c.from.module === bass.id) {
+      if (c.from.port === 'out') cables.push({ ...c, from: { module: acid.id, port: 'out' } });
+    } else cables.push(c);
+  }
+  cables.push(cable(seq.id, 'cv', acid.id, 'cv'), cable(seq.id, 'gate', acid.id, 'gate'));
+  const all = [...p.modules.filter((m) => m !== bass).map((m) => ({ ...m })), seq, acid];
+  unstack(all.filter((m) => !m.locked));
+  return { ...p, modules: all, cables };
 }
 
 const HARD_KITS = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat'];

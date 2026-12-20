@@ -29,7 +29,16 @@ public:
 
     /** Fills `out` for frames [f0, f0 + n). `key` is the patch's key (0..11); cutCents / pitchCents are the summed mod
      *  inputs in cents (nullptr = nothing patched). */
-    void render(const ToneParams& p, float* out, int n, const TimeGrid& grid, int64_t f0, int key, const float* cutCents, const float* pitchCents) noexcept;
+    /** `in`: noise IN (the S&H source; nullptr = unpatched: white noise). */
+    void render(const ToneParams& p, float* out, int n, const TimeGrid& grid, int64_t f0, int key, const float* cutCents, const float* pitchCents,
+                const float* in = nullptr) noexcept;
+    /** Noise: the last render's WHITE (0), PINK (1) and RED (2) outs, raw (no TONE), x LEVEL, and S&H (3, a mod signal). */
+    const float* colour(int k) const noexcept { return cols[k]; }
+    /** Noise TRIG: S&H takes a new sample at `t`. */
+    void trigger(double t) noexcept
+    {
+        if (nTrig < kTrig) trigs[nTrig++] = t;
+    }
 
 private:
     dsp::WhiteNoise white;
@@ -37,5 +46,10 @@ private:
     dsp::Osc::Wave oscWave = dsp::Osc::Wave::saw;
     bool oscReady = false;
     double pink[7] = {}, brown = 0, lp = 0;
+    float cols[4][kChunk] {};
+    static constexpr int kTrig = 16;
+    double trigs[kTrig] {};
+    int nTrig = 0;
+    float held = 0; // S&H
 };
 } // namespace phase

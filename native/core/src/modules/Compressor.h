@@ -22,6 +22,7 @@ namespace phase
 struct CompressorParams
 {
     double threshold = -18, ratio = 4, attack = 0.01, release = 0.2, makeup = 4; // moduleSpecs defaults (dB, s)
+    double knee = 6, mix = 1; // KNEE (dB), MIX (dry / compressed: parallel compression below 1)
 
     bool operator==(const CompressorParams&) const = default;
 };

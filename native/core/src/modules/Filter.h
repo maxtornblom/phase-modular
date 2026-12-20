@@ -19,6 +19,8 @@ struct FilterParams
 {
     bool highpass = false;
     double cutoff = 4000, res = 2; // Hz, Q in dB
+    bool bands = false;            // native: the BP / HP outs are cabled (band-pass and high-pass run beside the low-pass)
+    double cvAmt = 1;              // native: CV AMT, how far CUT / CV 2 / CV 3 move the cutoff (negative inverts)
 
     bool operator==(const FilterParams&) const = default;
 };
@@ -35,13 +37,16 @@ public:
     /** Filter `buf` in place for frames [f0, f0 + count); cutCents: summed `cut` modulation or nullptr. */
     void process(const FilterParams& p, float* buf, int count, const TimeGrid& grid, int64_t f0,
                  const float* cutCents = nullptr) noexcept;
+    /** With FilterParams::bands: the last process()'s band-pass (0) and high-pass (1) of the input. */
+    const float* band(int k) const noexcept { return bandBuf[k]; }
 
 private:
     bool applied = false;
     FilterParams last;
     dsp::AutomatedParam freq { 350 }; // BiquadFilterNode.frequency default
     dsp::AutomatedParam q { 1 };      // BiquadFilterNode.Q default
-    dsp::Biquad bq;
+    dsp::Biquad bq, bp, hp;
     float lastF = -1, lastQ = -1, lastDet = 0;
+    float bandBuf[2][kChunk] {};
 };
 } // namespace phase

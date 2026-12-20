@@ -36,12 +36,15 @@ void CompressorState::process(float* buf, int count, const TimeGrid& grid, int64
     auto T = [&](int i) { return grid.at(f0 + i); };
     float mb[kChunk];
     makeup.renderAt(mb, count, T, grid.invSr);
+    const float wet = (float) std::clamp(last.mix, 0.0, 1.0);
+    float dry[kChunk];
+    if (wet < 1) std::copy(buf, buf + count, dry);
     for (int done = 0; done < count;)
     {
         if (comp.framesToQuantumEnd() == dsp::DynamicsCompressor::kQuantum)
         {
             const double t = T(done);
-            quantum = { (float) threshold.foldValueAt(t), kKnee, (float) ratio.foldValueAt(t), (float) attack.foldValueAt(t),
+            quantum = { (float) threshold.foldValueAt(t), (float) std::clamp(last.knee, 0.0, 40.0), (float) ratio.foldValueAt(t), (float) attack.foldValueAt(t),
                         (float) release.foldValueAt(t) };
         }
         const int n = std::min(count - done, comp.framesToQuantumEnd());
@@ -49,6 +52,8 @@ void CompressorState::process(float* buf, int count, const TimeGrid& grid, int64
         done += n;
     }
     for (int i = 0; i < count; ++i) buf[i] *= mb[i];
+    if (wet < 1)
+        for (int i = 0; i < count; ++i) buf[i] = dry[i] * (1 - wet) + buf[i] * wet;
     reductionDb.store(comp.reduction(), std::memory_order_relaxed);
 }
 
@@ -62,12 +67,15 @@ void CompressorState::processStereo(float* l, float* r, int count, const TimeGri
     auto T = [&](int i) { return grid.at(f0 + i); };
     float mb[kChunk];
     makeup.renderAt(mb, count, T, grid.invSr);
+    const float wet = (float) std::clamp(last.mix, 0.0, 1.0);
+    float dry[kChunk], dryR[kChunk];
+    if (wet < 1) std::copy(l, l + count, dry), std::copy(r, r + count, dryR);
     for (int done = 0; done < count;)
     {
         if (comp.framesToQuantumEnd() == dsp::DynamicsCompressor::kQuantum)
         {
             const double t = T(done);
-            quantum = { (float) threshold.foldValueAt(t), kKnee, (float) ratio.foldValueAt(t), (float) attack.foldValueAt(t),
+            quantum = { (float) threshold.foldValueAt(t), (float) std::clamp(last.knee, 0.0, 40.0), (float) ratio.foldValueAt(t), (float) attack.foldValueAt(t),
                         (float) release.foldValueAt(t) };
         }
         const int n = std::min(count - done, comp.framesToQuantumEnd());
@@ -76,6 +84,8 @@ void CompressorState::processStereo(float* l, float* r, int count, const TimeGri
     }
     for (int i = 0; i < count; ++i) l[i] *= mb[i];
     for (int i = 0; i < count; ++i) r[i] *= mb[i];
+    if (wet < 1)
+        for (int i = 0; i < count; ++i) l[i] = dry[i] * (1 - wet) + l[i] * wet, r[i] = dryR[i] * (1 - wet) + r[i] * wet;
     reductionDb.store(comp.reduction(), std::memory_order_relaxed);
 }
 } // namespace phase

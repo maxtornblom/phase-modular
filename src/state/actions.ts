@@ -224,11 +224,19 @@ export function randomKnobs() {
 export type PartMode = 'replace' | 'add' | 'solo';
 export const PART_TYPES: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'sequencer'];
 const SOURCE_SET = new Set<ModuleType>(PART_TYPES);
+/** Modules that play a part the modular way (a split drum kit, an Acid Seq + Acid Synth) count as that part. */
+const PART_OF: Partial<Record<ModuleType, ModuleType>> = {
+  drumseq: 'drums', kick: 'drums', snare: 'drums', clap: 'drums', hat: 'drums', perc: 'drums',
+  hardkick: 'drums', deepkick: 'drums', asnare: 'drums', aclap: 'drums', metal: 'drums', fmdrum: 'drums', perc4: 'drums',
+  acid: 'bass', acidseq: 'bass',
+};
+/** The part a module belongs to (drums, bass, lead, pad, sequencer), or null for effects, clocks and the rest. */
+export const partOf = (t: ModuleType): ModuleType | null => (SOURCE_SET.has(t) ? t : PART_OF[t] ?? null);
 
 /** Drop every source except `keep` and the effects that no longer receive anything. */
 function soloPatch(p: Patch, keep: ModuleType): Patch {
-  const alive = new Set(p.modules.filter((m) => !SOURCE_SET.has(m.type) || m.type === keep).map((m) => m.id));
-  const fed = new Set(p.modules.filter((m) => m.type === keep || m.type === 'clock' || m.type === 'lfo' || m.type === 'output' || m.rack === 'master').map((m) => m.id));
+  const alive = new Set(p.modules.filter((m) => partOf(m.type) === null || partOf(m.type) === keep).map((m) => m.id));
+  const fed = new Set(p.modules.filter((m) => partOf(m.type) === keep || m.type === 'clock' || m.type === 'lfo' || m.type === 'output' || m.rack === 'master').map((m) => m.id));
   for (let changed = true; changed; ) {
     changed = false;
     for (const c of p.cables) {
@@ -252,10 +260,13 @@ export function rollPart(type: ModuleType, mode: PartMode, rack: RackView = curr
   store.updatePatch((whole) => inRack(whole, rack, (p) => {
     const rng = new Rng();
     let base = mode === 'solo' ? soloPatch(p, type) : p;
-    const existing = base.modules.filter((m) => m.type === type);
+    const existing = base.modules.filter((m) => partOf(m.type) === type);
     if (existing.length === 0) return addPartSetup(base, type, rng);
     if (mode === 'add') {
-      const src = existing[existing.length - 1];
+      // a second copy of the part's main module; a part played the modular way (no module of that type) gets a new standard one
+      const own = existing.filter((m) => m.type === type);
+      if (own.length === 0) return addPartSetup(base, type, rng);
+      const src = own[own.length - 1];
       const copy = randomizeOne({ ...src, id: newId(type), x: src.x + 40, y: src.y + 120, locked: false }, getGenre(base.genre), rng);
       const extra = base.cables
         .filter((c) => c.from.module === src.id || c.to.module === src.id)
@@ -263,7 +274,7 @@ export function rollPart(type: ModuleType, mode: PartMode, rack: RackView = curr
         .map((c) => ({ ...c, id: newId('c'), from: c.from.module === src.id ? { ...c.from, module: copy.id } : c.from, to: c.to.module === src.id ? { ...c.to, module: copy.id } : c.to }));
       return { ...base, modules: [...base.modules, copy], cables: [...base.cables, ...extra] };
     }
-    return { ...base, modules: base.modules.map((m) => (m.type === type ? randomizeOne(m, getGenre(base.genre), rng) : m)) };
+    return { ...base, modules: base.modules.map((m) => (partOf(m.type) === type ? randomizeOne(m, getGenre(base.genre), rng) : m)) };
   }));
   requestFit();
 }
@@ -355,6 +366,15 @@ export function toggleNoteStep(id: string, step: number) {
   mapModule(id, (m) => {
     if (m.pattern?.kind !== 'notes') return m;
     const steps = m.pattern.steps.map((s, i) => (i === step ? { ...s, w: s.w > 0 ? 0 : 1 } : s));
+    return { ...m, pattern: { ...m.pattern, steps } };
+  });
+}
+
+/** Edit one step of a note pattern (the Acid Seq grid): note, octave, accent, slide or on / rest. */
+export function setNoteStep(id: string, step: number, part: { deg?: number; oct?: number; acc?: boolean; slide?: boolean; w?: number }) {
+  mapModule(id, (m) => {
+    if (m.pattern?.kind !== 'notes' || step < 0 || step >= m.pattern.steps.length) return m;
+    const steps = m.pattern.steps.map((s, i) => (i === step ? { ...s, ...part } : s));
     return { ...m, pattern: { ...m.pattern, steps } };
   });
 }

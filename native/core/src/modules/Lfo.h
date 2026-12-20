@@ -55,12 +55,18 @@ public:
     /** LfoModule.onStep (every master step while the transport runs). */
     void onStep(const LfoParams& p, const Tick& tick, ModuleHost& host) noexcept;
     /** Write the LFO output (the out GainNode) for frames [f0, f0 + count). */
-    void render(float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** `rateCv`: the RATE input (nullptr = unpatched), 1 unit = 1 octave faster. */
+    void render(float* out, int count, const TimeGrid& grid, int64_t f0, const float* rateCv = nullptr) noexcept;
+    /** SIN / TRI / SAW / SQR outs (0..3) of the last render, times the depth; they share the cycle of the main out. */
+    const float* wave(int k) const noexcept { return waves[k]; }
 
 private:
     void build(const LfoParams& p, double bpm, double at) noexcept;
     void glideFreq(const LfoParams& p, double bpm, double now) noexcept;
-    void renderSource(float* v, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    void renderSource(float* v, int count, const TimeGrid& grid, int64_t f0, int off) noexcept;
+    float waves[4][kChunk] {};
+    double wph = 0; // phase of the SIN / TRI / SAW / SQR outs (restarts with the main source)
+    const float* rateCv_ = nullptr; // (render's RATE input, for renderSource)
     bool builtRandom() const noexcept { return nq ? queue[nq - 1].random : random; }
 
     Rng rng;

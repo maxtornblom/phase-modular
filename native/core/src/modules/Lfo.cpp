@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <numbers>
 
 namespace phase
 {
@@ -85,23 +86,36 @@ void LfoState::onStep(const LfoParams& p, const Tick& tick, ModuleHost& host) no
     host.activity(handle, tick.time, 0);
 }
 
-void LfoState::renderSource(float* v, int count, const TimeGrid& grid, int64_t f0) noexcept
+void LfoState::renderSource(float* v, int count, const TimeGrid& grid, int64_t f0, int off) noexcept
 {
     if (count <= 0) return;
     const double dt = grid.invSr;
     auto T = [&](int i) { return grid.at(f0 + i); };
+    float fr[kChunk];
+    freq.renderAt(fr, count, T, dt);
+    if (rateCv_)
+        for (int i = 0; i < count; ++i) fr[i] *= (float) std::exp2(std::clamp((double) rateCv_[off + i], -6.0, 6.0));
+    for (int i = 0; i < count; ++i) // the four wave outs: naive shapes from one phase (Web Audio wave starts)
+    {
+        const double ph = wph;
+        waves[0][off + i] = (float) std::sin(2 * std::numbers::pi * ph);
+        waves[1][off + i] = (float) (ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4);
+        waves[2][off + i] = (float) (ph < 0.5 ? 2 * ph : 2 * ph - 2);
+        waves[3][off + i] = ph < 0.5 ? 1.0f : -1.0f;
+        if (std::isfinite(fr[i])) wph += fr[i] * dt;
+        wph -= std::floor(wph);
+    }
     if (random)
     {
         offset.renderAt(v, count, T, dt);
         return;
     }
-    float fr[kChunk];
-    freq.renderAt(fr, count, T, dt);
     for (int i = 0; i < count; ++i) v[i] = osc.tick(fr[i], dt);
 }
 
-void LfoState::render(float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
+void LfoState::render(float* out, int count, const TimeGrid& grid, int64_t f0, const float* rateCv) noexcept
 {
+    rateCv_ = rateCv;
     float g[kChunk], v[kChunk];
     gain.renderAt(g, count, [&](int i) { return grid.at(f0 + i); }, grid.invSr);
     int i0 = 0;
@@ -110,15 +124,18 @@ void LfoState::render(float* out, int count, const TimeGrid& grid, int64_t f0) n
         int k = i0; // first frame of the next queued source (it replaces the running one from there)
         while (k < count && grid.at(f0 + k) < queue[0].at) ++k;
         if (k == count) break;
-        renderSource(v + i0, k - i0, grid, f0 + i0);
+        renderSource(v + i0, k - i0, grid, f0 + i0, i0);
         random = queue[0].random;
+        wph = 0;
         osc.reset(queue[0].wave);
         freq.reset(queue[0].freq);
         for (int j = 1; j < nq; ++j) queue[j - 1] = queue[j];
         --nq;
         i0 = k;
     }
-    renderSource(v + i0, count - i0, grid, f0 + i0);
+    renderSource(v + i0, count - i0, grid, f0 + i0, i0);
     for (int i = 0; i < count; ++i) out[i] = v[i] * g[i];
+    for (auto& w : waves)
+        for (int i = 0; i < count; ++i) w[i] *= g[i];
 }
 } // namespace phase

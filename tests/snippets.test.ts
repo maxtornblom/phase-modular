@@ -39,6 +39,8 @@ describe('notes', () => {
 
 describe('saved parts and racks', () => {
   it('saves a part and adds it again with new ids, clocked from the rack clock', () => {
+    // (a random acid rack may play its bass as an Acid Seq + Acid Synth: make sure there is a bass module to save)
+    if (!store.get().patch.modules.some((m) => m.type === 'bass')) actions.addModule('bass', 400, 400);
     const bass = store.get().patch.modules.find((m) => m.type === 'bass')!;
     savePart(bass.id, 'My bass');
     expect(listSnippets()).toHaveLength(1);

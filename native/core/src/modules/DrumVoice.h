@@ -37,16 +37,23 @@ struct DrumVoice
     dsp::Biquad f1, f2;
     double fixedFreq[6] {}; // hat squares | perc modulator
     bool hasNoise = false;
+    bool kickLp = false;    // kick TONE below full: f2 low-passes the kick
+    float hatNoise = 0.5f;  // hat NOISE: share of white noise under the metal
 
     // ---- triggers (noiseSeed drawn by the caller where TS draws Math.random for the noise offset) ----
 
-    void kick(double t, double vel, double tune, double decay, uint32_t noiseSeed, double sr) noexcept
+    /** `sweep` = start pitch / TUNE, `ptime` = pitch drop time, `click` = click level, `toneHz` = low-pass (0: off). */
+    void kick(double t, double vel, double tune, double decay, uint32_t noiseSeed, double sr, double sweep = 6, double ptime = 0.11, double click = 0.35,
+              double toneHz = 0) noexcept
     {
         begin(0, t);
+        sweep = std::max(1.0, sweep), ptime = std::max(0.005, ptime);
         freq.reset(440);
-        freq.setValueAtTime(tune * 6, t);
-        freq.exponentialRampToValueAtTime(tune * 1.7, t + 0.025);
-        freq.exponentialRampToValueAtTime(tune, t + 0.11);
+        freq.setValueAtTime(tune * sweep, t);
+        // (the classic kick, sweep 6 / ptime 0.11, keeps its exact 1.7x at 25 ms)
+        const double midRatio = sweep == 6 ? 1.7 : 1 + (sweep - 1) * 0.14, midT = ptime == 0.11 ? 0.025 : ptime * (0.025 / 0.11);
+        freq.exponentialRampToValueAtTime(tune * midRatio, t + midT);
+        freq.exponentialRampToValueAtTime(tune, t + ptime);
         gain.reset(1);
         gain.setValueAtTime(kEps, t);
         gain.exponentialRampToValueAtTime(vel, t + 0.003);
@@ -58,8 +65,10 @@ struct DrumVoice
         startNoise(noiseSeed, t + 0.02);
         f1.setHighpass(2500, sr);
         aux1.reset(1);
-        aux1.setValueAtTime(vel * 0.35, t);
+        aux1.setValueAtTime(vel * click, t);
         aux1.exponentialRampToValueAtTime(kEps, t + 0.012);
+        kickLp = toneHz > 0;
+        if (kickLp) f2.setLowpass(toneHz, sr);
     }
 
     void snare(double t, double vel, double tone, uint32_t noiseSeed, double sr) noexcept
@@ -100,10 +109,12 @@ struct DrumVoice
         oscStop = t;
     }
 
-    void hat(int laneIdx, double t, double vel, double decay, double tone, uint32_t noiseSeed, double sr) noexcept
+    /** `tune` scales the metal's pitch, `noiseAmt` the white noise under it. */
+    void hat(int laneIdx, double t, double vel, double decay, double tone, uint32_t noiseSeed, double sr, double tune = 1, double noiseAmt = 0.5) noexcept
     {
         begin(laneIdx, t);
-        const double base = 40 * (0.8 + tone * 0.6);
+        hatNoise = (float) std::clamp(noiseAmt, 0.0, 1.0);
+        const double base = 40 * (0.8 + tone * 0.6) * tune;
         f1.setBandpass(9000 + tone * 3000, sr, 0.8);
         f2.setHighpass(6500, sr);
         gain.reset(1);
@@ -177,7 +188,7 @@ struct DrumVoice
                     if (t < oscStop) s += osc[0].tick(fr[i], dt) * g[i];
                     const float n = t < noiseStop ? noise.next() : 0.0f;
                     s += f1.process(n) * a1[i];
-                    out[i] += s;
+                    out[i] += kickLp ? f2.process(s) : s;
                 }
                 break;
             case 1: // snare
@@ -216,7 +227,7 @@ struct DrumVoice
                         for (int k = 0; k < 6; ++k) metal += osc[k].tick(fixedFreq[k], dt);
                         metal *= 0.25f;
                     }
-                    const float n = t < noiseStop ? noise.next() * 0.5f : 0.0f;
+                    const float n = t < noiseStop ? noise.next() * hatNoise : 0.0f;
                     out[i] += f2.process(f1.process(metal + n)) * g[i];
                 }
                 break;
@@ -242,6 +253,8 @@ private:
         lane = laneIdx;
         start = t;
         hasNoise = false;
+        kickLp = false;
+        hatNoise = 0.5f;
         noiseStop = t;
         oscStop = t;
         f1.reset();

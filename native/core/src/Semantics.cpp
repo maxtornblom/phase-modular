@@ -22,8 +22,13 @@ constexpr PortDef pClock[] = { { "out", S::clock, D::out },  { "s16", S::clock, 
 constexpr PortDef rstIn { "rst", S::clock, D::in };
 // Index in this array - 2 = drum lane (bd sd cp ch oh pc = kick snare clap chh ohh perc).
 constexpr PortDef pDrumSeq[] = { clkIn, rstIn, { "bd", S::gate, D::out }, { "sd", S::gate, D::out }, { "cp", S::gate, D::out },
-                                 { "ch", S::gate, D::out }, { "oh", S::gate, D::out }, { "pc", S::gate, D::out } };
+                                 { "ch", S::gate, D::out }, { "oh", S::gate, D::out }, { "pc", S::gate, D::out }, { "acc", S::gate, D::out },
+                                 { "bdv", S::mod, D::out }, { "sdv", S::mod, D::out }, { "cpv", S::mod, D::out }, { "chv", S::mod, D::out },
+                                 { "ohv", S::mod, D::out }, { "pcv", S::mod, D::out } };
 constexpr PortDef pVoice[] = { { "trig", S::gate, D::in }, audioOut };
+// the KICK / HATS / synth drum modules: + V/OCT, ACC, CHOKE, VEL (and FMDRUM's FM CV)
+constexpr PortDef pDrumVoice[] = { { "trig", S::gate, D::in }, audioOut, { "voct", S::note, D::in }, { "acc", S::gate, D::in }, { "choke", S::gate, D::in },
+                                   { "velin", S::mod, D::in }, { "fmcv", S::mod, D::in } };
 constexpr PortDef pMixer[] = { { "in1", S::audio, D::in }, { "in2", S::audio, D::in }, { "in3", S::audio, D::in },
                                { "in4", S::audio, D::in }, { "in5", S::audio, D::in }, { "in6", S::audio, D::in }, audioOut };
 constexpr PortDef pAcid[] = { { "gate", S::gate, D::in }, { "cv", S::note, D::in }, cutMod, audioOut };
@@ -32,11 +37,58 @@ constexpr PortDef pBass[] = { clkIn, noteIn, cutMod, audioOut, noteOut };
 constexpr PortDef pLead[] = { clkIn, noteIn, cutMod, { "pitch", S::mod, D::in }, audioOut, noteOut };
 constexpr PortDef pPad[] = { clkIn, noteIn, cutMod, audioOut };
 constexpr PortDef pSeq[] = { clkIn, noteOut, { "rst", S::clock, D::in }, { "cv", S::note, D::out }, { "gate", S::gate, D::out } };
-constexpr PortDef pLfo[] = { { "out", S::mod, D::out } };
+constexpr PortDef pLfo[] = { { "rst", S::gate, D::in }, { "out", S::mod, D::out }, { "sin", S::mod, D::out }, { "tri", S::mod, D::out }, { "saw", S::mod, D::out }, { "sqr", S::mod, D::out }, { "ratein", S::mod, D::in } };
 constexpr PortDef pFx[] = { audioIn, audioOut };
-constexpr PortDef pFilter[] = { audioIn, cutMod, audioOut };
+constexpr PortDef lOut { "l", S::audio, D::out };
+constexpr PortDef rOut { "r", S::audio, D::out };
+constexpr PortDef pFxLR[] = { audioIn, audioOut, lOut, rOut }; // stereo-capable effects: L and R on their own
+constexpr PortDef pDelay[] = { audioIn, audioOut, lOut, rOut, { "timecv", S::mod, D::in } };
+constexpr PortDef pFold[] = { audioIn, audioOut, { "foldcv", S::mod, D::in } };
+constexpr PortDef pDist[] = { audioIn, audioOut, { "drivecv", S::mod, D::in } };
+constexpr PortDef pCrush[] = { audioIn, audioOut, { "ratecv", S::mod, D::in }, { "bitscv", S::mod, D::in } };
+constexpr PortDef pLowpass[] = { audioIn, cutMod, audioOut, { "bp", S::audio, D::out }, { "hp", S::audio, D::out }, { "cv2", S::mod, D::in }, { "cv3", S::mod, D::in } };
+constexpr PortDef pNoise[] = { cutMod, audioOut, { "white", S::audio, D::out }, { "pink", S::audio, D::out }, { "red", S::audio, D::out }, { "in", S::audio, D::in }, { "trig", S::gate, D::in }, { "sh", S::mod, D::out } };
+constexpr PortDef pRing[] = { audioIn, { "y", S::audio, D::in }, audioOut, { "rect", S::audio, D::out } };
+constexpr PortDef pDuck[] = { audioIn, { "sc", S::audio, D::in }, { "trig", S::gate, D::in }, audioOut, lOut, rOut, { "env", S::mod, D::out } };
+constexpr PortDef pComp[] = { audioIn, audioOut, lOut, rOut, { "gr", S::mod, D::out } };
+constexpr PortDef pFilter[] = { audioIn, cutMod, audioOut, { "cv2", S::mod, D::in }, { "cv3", S::mod, D::in } };
 constexpr PortDef pTone[] = { cutMod, audioOut };                         // noise, drone
 constexpr PortDef pOsc[] = { { "pitch", S::mod, D::in }, audioOut };
+constexpr PortDef pVco[] = { { "note", S::note, D::in }, { "pitch", S::mod, D::in }, { "pwm", S::mod, D::in }, { "sync", S::audio, D::in }, audioOut,
+                             { "sin", S::audio, D::out }, { "tri", S::audio, D::out }, { "saw", S::audio, D::out }, { "sqr", S::audio, D::out } };
+constexpr PortDef pVca[] = { audioIn, { "amp", S::mod, D::in }, { "amp2", S::mod, D::in }, audioOut };
+constexpr PortDef pEuclid[] = { clkIn, rstIn, { "hit", S::gate, D::out }, { "inv", S::gate, D::out } };
+constexpr PortDef pRandom[] = { clkIn, rstIn, { "cv", S::note, D::out }, { "gate", S::gate, D::out }, { "smth", S::mod, D::out } };
+constexpr PortDef pAcidSeq[] = { clkIn, rstIn, { "cv", S::note, D::out }, { "gate", S::gate, D::out }, { "acc", S::gate, D::out }, { "slide", S::gate, D::out }, { "key", S::note, D::in } };
+constexpr PortDef pChordArp[] = { clkIn, rstIn, { "cv", S::note, D::out }, { "gate", S::gate, D::out }, { "c1", S::note, D::out }, { "c2", S::note, D::out },
+                                  { "c3", S::note, D::out }, { "c4", S::note, D::out }, { "root", S::note, D::out }, { "cgate", S::gate, D::out }, { "key", S::note, D::in } };
+constexpr PortDef pChanceSeq[] = { clkIn, rstIn, { "t1", S::gate, D::out }, { "t2", S::gate, D::out }, { "t3", S::gate, D::out },
+                                   { "x1", S::note, D::out }, { "x2", S::note, D::out }, { "x3", S::note, D::out } };
+constexpr PortDef pPerc4[] = { { "trig1", S::gate, D::in }, { "trig2", S::gate, D::in }, { "trig3", S::gate, D::in }, { "trig4", S::gate, D::in }, audioOut,
+                               { "o1", S::audio, D::out }, { "o2", S::audio, D::out }, { "o3", S::audio, D::out }, { "o4", S::audio, D::out }, { "voct", S::note, D::in }, { "fmcv", S::mod, D::in }, { "deccv", S::mod, D::in }, { "velcv", S::mod, D::in } };
+constexpr PortDef pResonator[] = { audioIn, { "trig", S::gate, D::in }, { "note", S::note, D::in }, audioOut };
+constexpr PortDef pFracture[] = { { "trig", S::gate, D::in }, audioOut, lOut, rOut, { "acc", S::gate, D::in }, { "denscv", S::mod, D::in }, { "fdeccv", S::mod, D::in } };
+constexpr PortDef pRawVcf[] = { audioIn, cutMod, audioOut };
+constexpr PortDef pLpg[] = { audioIn, { "trig", S::gate, D::in }, { "lpgcv", S::mod, D::in }, audioOut };
+constexpr PortDef pMultiFold[] = { audioIn, { "in2", S::audio, D::in }, { "mfcv", S::mod, D::in }, audioOut, { "outb", S::audio, D::out }, { "outc", S::audio, D::out } };
+constexpr PortDef pCarve[] = { audioIn, { "trig", S::gate, D::in }, { "cutin", S::mod, D::in }, { "deccv", S::mod, D::in }, { "drivecv", S::mod, D::in },
+                               audioOut, lOut, rOut, { "env", S::mod, D::out } };
+constexpr PortDef pDualFilter[] = { audioIn, cutMod, { "modcv", S::mod, D::in }, audioOut, { "lfo", S::mod, D::out } };
+constexpr PortDef pMorphFilter[] = { audioIn, { "morphcv", S::mod, D::in }, { "freqcv", S::mod, D::in }, audioOut };
+constexpr PortDef pMorphXY[] = { audioIn, { "inr", S::audio, D::in }, { "xcv", S::mod, D::in }, { "ycv", S::mod, D::in }, { "freqcv", S::mod, D::in },
+                                 audioOut, lOut, rOut };
+constexpr PortDef pSieve[] = { audioIn, { "inr", S::audio, D::in }, { "freqcv", S::mod, D::in }, { "spacecv", S::mod, D::in }, { "morphcv", S::mod, D::in },
+                               audioOut, lOut, rOut };
+constexpr PortDef pXMod[] = { audioIn, { "mod", S::audio, D::in }, { "algocv", S::mod, D::in }, { "timbcv", S::mod, D::in }, { "voct", S::note, D::in },
+                              { "lvl1cv", S::mod, D::in }, { "lvl2cv", S::mod, D::in }, audioOut, { "aux", S::audio, D::out } };
+constexpr PortDef pStepSeq[] = { clkIn, rstIn, { "cv", S::note, D::out }, { "gate", S::gate, D::out }, { "acc", S::gate, D::out }, { "vel", S::mod, D::out } };
+constexpr PortDef pSeq16[] = { clkIn, rstIn, { "cv", S::note, D::out }, { "gate", S::gate, D::out } };
+constexpr PortDef pMetroSeq[] = { clkIn, rstIn, { "cv", S::note, D::out }, { "gate", S::gate, D::out }, { "stage", S::gate, D::out } };
+constexpr PortDef pQuantizer[] = { { "qcv", S::mod, D::in }, noteIn, { "trig", S::gate, D::in }, { "cv", S::note, D::out }, { "change", S::gate, D::out } };
+constexpr PortDef pCoin[] = { { "trig", S::gate, D::in }, { "a", S::gate, D::out }, { "b", S::gate, D::out } };
+constexpr PortDef pTwinDrum[] = { { "triga", S::gate, D::in }, { "trigb", S::gate, D::in }, { "cva", S::mod, D::in }, { "cvb", S::mod, D::in }, audioOut,
+                                  { "outb", S::audio, D::out }, { "moda", S::mod, D::out }, { "modb", S::mod, D::out } };
+constexpr PortDef pAdsr[] = { { "gate", S::gate, D::in }, { "out", S::mod, D::out }, { "acv", S::mod, D::in }, { "dcv", S::mod, D::in } };
 
 template <size_t N>
 constexpr PortList L(const PortDef (&a)[N]) { return { a, (int) N }; }
@@ -45,7 +97,9 @@ constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "
                                    "reverb", "delay", "distortion", "lowpass", "highpass", "compressor",
                                    "bitcrusher", "chorus", "flanger", "fold", "eq", "duck", "tremolo", "ringmod", "transient", "noise", "osc", "drone",
                                    "drumseq", "kick", "snare", "clap", "hat", "perc", "mixer", "acid", "width",
-                                   "hardkick", "deepkick", "asnare", "aclap", "metal", "fmdrum" };
+                                   "hardkick", "deepkick", "asnare", "aclap", "metal", "fmdrum", "vco", "vca", "adsr", "euclid", "random", "acidseq", "chordarp", "chanceseq", "perc4", "resonator", "fracture",
+                                   "rawvcf", "lpg", "multifold", "carve", "dualfilter", "morphfilter", "morphxy", "sieve", "xmod",
+                                   "stepseq", "seq16", "sliderseq", "metroseq", "quantizer", "coin", "twindrum" };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == (size_t) ModuleType::unknown, "kNames must list every ModuleType");
 } // namespace
 
@@ -61,39 +115,66 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::pad: return L(pPad);
         case ModuleType::sequencer: return L(pSeq);
         case ModuleType::lfo: return L(pLfo);
-        case ModuleType::lowpass:
+        case ModuleType::lowpass: return L(pLowpass);
         case ModuleType::highpass: return L(pFilter);
-        case ModuleType::noise:
+        case ModuleType::noise: return L(pNoise);
         case ModuleType::drone: return L(pTone);
         case ModuleType::osc: return L(pOsc);
         case ModuleType::drumseq: return L(pDrumSeq);
-        case ModuleType::kick:
         case ModuleType::snare:
         case ModuleType::clap:
+        case ModuleType::perc: return L(pVoice);
+        case ModuleType::kick:
         case ModuleType::hat:
-        case ModuleType::perc:
         case ModuleType::hardkick:
         case ModuleType::deepkick:
         case ModuleType::asnare:
         case ModuleType::aclap:
         case ModuleType::metal:
-        case ModuleType::fmdrum: return L(pVoice);
+        case ModuleType::fmdrum: return L(pDrumVoice);
         case ModuleType::mixer: return L(pMixer);
         case ModuleType::acid: return L(pAcid);
+        case ModuleType::delay: return L(pDelay);
+        case ModuleType::compressor: return L(pComp);
+        case ModuleType::duck: return L(pDuck);
         case ModuleType::reverb:
-        case ModuleType::delay:
-        case ModuleType::distortion:
-        case ModuleType::compressor:
-        case ModuleType::bitcrusher:
         case ModuleType::chorus:
         case ModuleType::flanger:
-        case ModuleType::fold:
         case ModuleType::eq:
-        case ModuleType::duck:
         case ModuleType::tremolo:
-        case ModuleType::ringmod:
         case ModuleType::transient:
-        case ModuleType::width: return L(pFx);
+        case ModuleType::width: return L(pFxLR);
+        case ModuleType::distortion: return L(pDist);
+        case ModuleType::bitcrusher: return L(pCrush);
+        case ModuleType::fold: return L(pFold);
+        case ModuleType::ringmod: return L(pRing);
+        case ModuleType::vco: return L(pVco);
+        case ModuleType::vca: return L(pVca);
+        case ModuleType::adsr: return L(pAdsr);
+        case ModuleType::euclid: return L(pEuclid);
+        case ModuleType::random: return L(pRandom);
+        case ModuleType::acidseq: return L(pAcidSeq);
+        case ModuleType::chordarp: return L(pChordArp);
+        case ModuleType::chanceseq: return L(pChanceSeq);
+        case ModuleType::perc4: return L(pPerc4);
+        case ModuleType::resonator: return L(pResonator);
+        case ModuleType::fracture: return L(pFracture);
+        case ModuleType::rawvcf: return L(pRawVcf);
+        case ModuleType::lpg: return L(pLpg);
+        case ModuleType::multifold: return L(pMultiFold);
+        case ModuleType::carve: return L(pCarve);
+        case ModuleType::dualfilter: return L(pDualFilter);
+        case ModuleType::morphfilter: return L(pMorphFilter);
+        case ModuleType::morphxy: return L(pMorphXY);
+        case ModuleType::sieve: return L(pSieve);
+        case ModuleType::xmod: return L(pXMod);
+        case ModuleType::stepseq: return L(pStepSeq);
+        case ModuleType::seq16:
+        case ModuleType::sliderseq: return L(pSeq16);
+        case ModuleType::metroseq: return L(pMetroSeq);
+        case ModuleType::quantizer: return L(pQuantizer);
+        case ModuleType::coin: return L(pCoin);
+        case ModuleType::twindrum: return L(pTwinDrum);
         case ModuleType::unknown: break;
     }
     return { nullptr, 0 };

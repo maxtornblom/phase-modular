@@ -96,7 +96,7 @@ describe('setup builder', () => {
         for (const m of p.modules.filter((m) => ['drums', 'bass', 'lead', 'pad', 'sequencer'].includes(m.type))) {
           expect(p.cables.some((c) => c.to.module === m.id && c.to.port === 'clk')).toBe(true);
         }
-        if (!g.free) expect(p.modules.some((m) => m.type === 'bass')).toBe(true);
+        if (!g.free) expect(p.modules.some((m) => m.type === 'bass' || m.type === 'acid')).toBe(true); // (an acid bass may be an Acid Seq + Acid Synth)
       }
     }
   });
@@ -129,8 +129,9 @@ describe('setup builder', () => {
   });
 
   it('genres steer the sound', () => {
-    const acid = buildSetup(createEmptyPatch(), 'acid', new Rng(4)).modules.find((m) => m.type === 'bass')!;
-    expect(acid.params.style).toBe('acid');
+    const mods = buildSetup(createEmptyPatch(), 'acid', new Rng(4)).modules;
+    const acid = mods.find((m) => m.type === 'bass') ?? mods.find((m) => m.type === 'acid')!; // (or played by an Acid Seq + Acid Synth)
+    if (acid.type === 'bass') expect(acid.params.style).toBe('acid');
     expect(Number(acid.params.res)).toBeGreaterThanOrEqual(12);
     const amb = buildSetup(createEmptyPatch(), 'ambient', new Rng(4));
     expect(amb.bpm).toBeLessThanOrEqual(100);

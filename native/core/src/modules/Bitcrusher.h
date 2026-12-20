@@ -20,6 +20,8 @@ namespace phase
 struct BitcrusherParams
 {
     double bits = 8, rate = 4, mix = 0.5;
+    double rateHz = 0, drive = 0; // native: RATE (crushed sample rate in Hz, continuous; 0 = the DOWN factor), DRIVE (pushes the input)
+    double cvAmt = 1;             // native: CV AMT, how far RATE CV moves the rate (full = 4 octaves; negative inverts)
 
     bool operator==(const BitcrusherParams&) const = default;
 };
@@ -35,10 +37,11 @@ public:
     // --- audio thread ---
     void adopt(const BitcrusherParams& p, double now) noexcept;
     /** Process `buf` (the summed input) in place for frames [f0, f0 + count). */
-    void process(float* buf, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    /** `rateCv` / `bitsCv`: the RATE CV and BITS CV inputs (nullptr = unpatched), read at each quantum latch. */
+    void process(float* buf, int count, const TimeGrid& grid, int64_t f0, const float* rateCv = nullptr, const float* bitsCv = nullptr) noexcept;
 
     /** PhaseBitcrusher.process() over `n` frames with fixed (k-rate) param values; `in` may alias `out`. */
-    void crush(const float* in, float* out, int n, float bits, float down, float mix) noexcept;
+    void crush(const float* in, float* out, int n, float bits, float down, float mix, double rateMul = 1) noexcept;
 
 private:
     bool applied = false;
@@ -49,5 +52,7 @@ private:
     float kBits = 8, kDown = 4, kMix = 0.5; // values of the current render quantum
     double hold = 0;
     int count = 0;
+    double ratePh = 1; // RATE: phase of the sample and hold
+    double sr = 48000;
 };
 } // namespace phase

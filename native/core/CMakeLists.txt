@@ -48,6 +48,14 @@ add_library(phase_core STATIC
   src/modules/Bitcrusher.cpp
   src/modules/ExtraFx.cpp
   src/modules/SynthDrum.cpp
+  src/modules/ModularCore.cpp
+  src/modules/Generators.cpp
+  src/modules/Sequencers.cpp
+  src/modules/Perc4.cpp
+  src/modules/Physical.cpp
+  src/modules/Shapers.cpp
+  src/modules/Filters2.cpp
+  src/modules/Sequencers2.cpp
   src/modules/ToneGen.cpp
 )
 add_library(phase::core ALIAS phase_core)
@@ -105,6 +113,15 @@ if(PHASE_CORE_TESTS)
     tests/test_modular_clock.cpp
     tests/test_drumseq_voices.cpp
     tests/test_synthdrum.cpp
+    tests/test_modularcore.cpp
+    tests/test_generators.cpp
+    tests/test_sequencers.cpp
+    tests/test_perc4.cpp
+    tests/test_physical.cpp
+    tests/test_extra_ports.cpp
+    tests/test_shapers.cpp
+    tests/test_filters2.cpp
+    tests/test_sequencers2.cpp
     tests/test_mixer_acid.cpp
     tests/test_stereo.cpp
     tests/test_stereo_fx.cpp)

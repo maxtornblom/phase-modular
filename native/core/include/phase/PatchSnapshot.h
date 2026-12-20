@@ -20,6 +20,14 @@ enum class ModuleType : uint8_t
     drumseq, kick, snare, clap, hat, perc, mixer, acid, // modular workflow (separate drum voices, mixer, 303)
     width, // stereo width (mid / side)
     hardkick, deepkick, asnare, aclap, metal, fmdrum, // synth drum voices (modules/SynthDrum.h)
+    vco, vca, adsr, // modular building blocks (modules/ModularCore.h)
+    euclid, random, // clocked gate / note generators (modules/Generators.h)
+    acidseq, chordarp, chanceseq, // pattern sequencers (modules/Sequencers.h)
+    perc4, // four-voice FM percussion (modules/Perc4.h)
+    resonator, fracture, // modal resonator, particle percussion (modules/Physical.h)
+    rawvcf, lpg, multifold, carve, // filters & shapers (modules/Shapers.h)
+    dualfilter, morphfilter, morphxy, sieve, xmod, // more filters & shapers (modules/Filters2.h)
+    stepseq, seq16, sliderseq, metroseq, quantizer, coin, twindrum, // more sequencers, TWINDRUM (modules/Sequencers2.h)
     unknown
 };
 

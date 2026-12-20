@@ -10,7 +10,7 @@ Item {
     signal toggled(string lane, int step)
 
     readonly property var lanes: ["kick", "snare", "clap", "chh", "ohh", "perc"]
-    readonly property var labels: ["BD", "SD", "CP", "CH", "OH", "PC"]
+    property var labels: ["BD", "SD", "CP", "CH", "OH", "PC"]   // (CHORD ARP: the chord notes R 3 5 ^R ^3 ^5)
     readonly property int length: pattern.length !== undefined ? pattern.length : 16
     readonly property real gap: 4                                  // extra space between groups of four
     readonly property real cellW: (width - 28 - gap * (Math.ceil(length / 4) - 1)) / Math.max(1, length)

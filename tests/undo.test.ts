@@ -51,10 +51,12 @@ describe('part buttons', () => {
     randomizeAll('acid');
     rollPart('bass', 'solo');
     const solo = store.get().patch;
-    expect(solo.modules.filter((m) => ['drums', 'lead', 'pad', 'sequencer'].includes(m.type))).toHaveLength(0);
-    expect(solo.modules.filter((m) => m.type === 'bass')).toHaveLength(1);
+    // (a random acid rack may play its bass as an Acid Seq + Acid Synth and its drums as split voices: count part voices)
+    const voices = (types: string[]) => store.get().patch.modules.filter((m) => types.includes(m.type)).length;
+    expect(solo.modules.filter((m) => ['drums', 'drumseq', 'lead', 'pad', 'sequencer'].includes(m.type))).toHaveLength(0);
+    expect(voices(['bass', 'acid'])).toBe(1);
     rollPart('bass', 'add');
-    expect(store.get().patch.modules.filter((m) => m.type === 'bass')).toHaveLength(2);
+    expect(voices(['bass', 'acid'])).toBe(2);
     const cables = store.get().patch.cables.length;
     rollPart('bass', 'replace');
     expect(store.get().patch.cables).toHaveLength(cables);

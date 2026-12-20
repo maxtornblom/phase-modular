@@ -85,11 +85,13 @@ void BassState::play(const BassParams& p, double time, double midi, double vel, 
     nowT = now;
     const double t = std::max(time, now);
     const double freq = midiToHz(midi);
-    const double cut = p.cutoff;
-    const double amt = p.envAmt * (accent ? 1.5 : 1);
+    const double cut = p.tracking > 0 ? std::min(18000.0, p.cutoff * std::pow(freq / 130.81, std::clamp(p.tracking, 0.0, 1.0))) : p.cutoff;
+    const double amt = p.envAmt * (accent ? 1 + p.accent : 1);
+    const double decay = (accent && p.accDec > 0 ? p.accDec : p.decay) * (accent ? p.accSweep * p.sweep : p.sweep);
+    if (accent && p.accent > 0.5) vel = std::min(1.0, vel * (1 + (p.accent - 0.5) * 0.8)); // ACCENT above half: louder too
     ffreq.cancelAndHoldAtTime(t);
     ffreq.setValueAtTime(std::min(18000.0, cut * (1 + amt * 10)), t);
-    ffreq.setTargetAtTime(cut, t + 0.002, std::max(0.01, p.decay / 3));
+    ffreq.setTargetAtTime(cut, t + 0.002, std::max(0.01, decay / 3));
 
     // continue a sliding note (303-style glide)
     BassVoice* sl = live(slideV, slideSerial);
@@ -121,7 +123,9 @@ void BassState::play(const BassParams& p, double time, double midi, double vel, 
     v.freq.reset(freq);
     v.vca.reset(1);
     v.vca.setValueAtTime(0, t);
-    v.vca.linearRampToValueAtTime(vel * 0.5, t + 0.004);
+    const double atk = p.softAtk ? 0.02 : 0.004;
+    v.vca.linearRampToValueAtTime(vel * 0.5, t + atk);
+    if (p.vcaDec > 0) v.vca.setTargetAtTime(0, t + atk, p.vcaDec / 3); // VCA DEC: the level falls while the note is held
     if (slide)
     {
         slideV = &v;
@@ -154,7 +158,7 @@ void BassState::render(const BassParams& p, float* out, int count, const TimeGri
     {
         // a-rate frequency/detune/Q: coefficients follow the automation per sample (as Chrome's
         // BiquadFilterNode); computedFrequency = frequency * 2^(detune / 1200), detune = the `cut` input
-        const float det = cutCents ? cutCents[i] : 0.0f;
+        const float det = cutCents ? (float) (cutCents[i] * p.filterFm) : 0.0f;
         if (fb[i] != lastF || qb[i] != lastQ || det != lastDet)
         {
             lastF = fb[i];
@@ -162,7 +166,18 @@ void BassState::render(const BassParams& p, float* out, int count, const TimeGri
             lastDet = det;
             filter.setLowpass(lastF * std::exp2(lastDet / 1200.0), grid.sr, lastQ);
         }
-        const float y = shaper.process(filter.process(voiceBuf[i]), curve, curveN);
+        float y = shaper.process(filter.process(voiceBuf[i]), curve, curveN);
+        if (p.muffler > 0) // MUFFLER: an output stage after the VCA (soft, or heavy with a 2.5 kHz pole)
+        {
+            const double d = p.muffler == 1 ? 1.5 : 3.0;
+            double m = std::tanh(y * d) / std::tanh(d);
+            if (p.muffler >= 2)
+            {
+                mufflerLp += (m - mufflerLp) * (1 - std::exp(-2 * 3.14159265358979 * 2500 * dt));
+                m = mufflerLp;
+            }
+            y = (float) m;
+        }
         postGain = post + (postGain - post) * k;
         out[i] = (float) (y * postGain * gb[i]);
     }

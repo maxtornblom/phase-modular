@@ -32,7 +32,7 @@ void FilterState::process(const FilterParams& p, float* buf, int count, const Ti
     q.renderAt(qb, count, T, dt);
     for (int i = 0; i < count; ++i)
     {
-        const float det = cutCents ? cutCents[i] : 0.0f;
+        const float det = cutCents ? (p.cvAmt == 1 ? cutCents[i] : (float) (cutCents[i] * p.cvAmt)) : 0.0f;
         if (fb[i] != lastF || qb[i] != lastQ || det != lastDet)
         {
             lastF = fb[i];
@@ -41,6 +41,16 @@ void FilterState::process(const FilterParams& p, float* buf, int count, const Ti
             const double f = lastF * std::exp2(lastDet / 1200.0);
             if (p.highpass) bq.setHighpass(f, grid.sr, lastQ);
             else bq.setLowpass(f, grid.sr, lastQ);
+            if (p.bands)
+            {
+                bp.setBandpass(f, grid.sr, std::pow(10.0, lastQ / 20)); // (Q in dB -> linear)
+                hp.setHighpass(f, grid.sr, lastQ);
+            }
+        }
+        if (p.bands)
+        {
+            bandBuf[0][i] = bp.process(buf[i]);
+            bandBuf[1][i] = hp.process(buf[i]);
         }
         buf[i] = bq.process(buf[i]);
     }

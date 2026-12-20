@@ -8,10 +8,60 @@
 
 namespace phase
 {
-bool modPortOf(std::string_view portId, ModPort& out) noexcept
+namespace
 {
+/** The knob CV inputs: port ids per module type for cvA, cvB, cvC (nullptr = none). */
+struct KnobCv { ModuleType type; const char* id[4]; };
+constexpr KnobCv kKnobCv[] = {
+    { ModuleType::fold, { "foldcv", nullptr, nullptr } },
+    { ModuleType::distortion, { "drivecv", nullptr, nullptr } },
+    { ModuleType::bitcrusher, { "ratecv", "bitscv", nullptr } },
+    { ModuleType::delay, { "timecv", nullptr, nullptr } },
+    { ModuleType::adsr, { "acv", "dcv", nullptr } },
+    { ModuleType::lfo, { "ratein", nullptr, nullptr } },
+    { ModuleType::perc4, { "fmcv", "deccv", "velcv" } },
+    { ModuleType::fracture, { "denscv", "fdeccv", nullptr } },
+    { ModuleType::kick, { "velin", nullptr, nullptr } },
+    { ModuleType::hat, { "velin", nullptr, nullptr } },
+    { ModuleType::hardkick, { "velin", nullptr, nullptr } },
+    { ModuleType::deepkick, { "velin", nullptr, nullptr } },
+    { ModuleType::asnare, { "velin", nullptr, nullptr } },
+    { ModuleType::aclap, { "velin", nullptr, nullptr } },
+    { ModuleType::metal, { "velin", nullptr, nullptr } },
+    { ModuleType::fmdrum, { "velin", "fmcv", nullptr } },
+    { ModuleType::lpg, { "lpgcv", nullptr, nullptr } },
+    { ModuleType::multifold, { "mfcv", nullptr, nullptr } },
+    { ModuleType::carve, { "cutin", "deccv", "drivecv" } },
+    { ModuleType::dualfilter, { "modcv", nullptr, nullptr, nullptr } },
+    { ModuleType::morphfilter, { "morphcv", "freqcv", nullptr, nullptr } },
+    { ModuleType::morphxy, { "xcv", "ycv", "freqcv", nullptr } },
+    { ModuleType::sieve, { "freqcv", "spacecv", "morphcv", nullptr } },
+    { ModuleType::xmod, { "algocv", "timbcv", "lvl1cv", "lvl2cv" } },
+    { ModuleType::quantizer, { "qcv", nullptr, nullptr, nullptr } },
+    { ModuleType::twindrum, { "cva", "cvb", nullptr, nullptr } },
+};
+} // namespace
+
+bool modPortOf(ModuleType target, std::string_view portId, ModPort& out) noexcept
+{
+    for (const KnobCv& k : kKnobCv)
+        if (k.type == target)
+            for (int i = 0; i < 4; ++i)
+                if (k.id[i] && portId == k.id[i])
+                {
+                    out = (ModPort) ((int) ModPort::cvA + i);
+                    return true;
+                }
+    if ((target == ModuleType::lowpass || target == ModuleType::highpass) && (portId == "cv2" || portId == "cv3")) // VCF CV 2 / CV 3: more cutoff
+    {
+        out = ModPort::cut;
+        return true;
+    }
     if (portId == "cut") out = ModPort::cut;
     else if (portId == "pitch") out = ModPort::pitch;
+    else if (portId == "amp") out = ModPort::cv; // the VCA CV input (id amp: `cv` is the acid synth's pitch input)
+    else if (portId == "pwm") out = ModPort::pwm;
+    else if (portId == "amp2") out = ModPort::cv2;
     else return false;
     return true;
 }
@@ -30,10 +80,24 @@ double modScale(ModuleType target, ModPort port) noexcept
                 case ModuleType::lowpass:
                 case ModuleType::highpass:
                 case ModuleType::noise:
+                case ModuleType::rawvcf:
+                case ModuleType::dualfilter:
                 case ModuleType::drone: return 2400;
                 default: return 0;
             }
-        case ModPort::pitch: return target == ModuleType::lead || target == ModuleType::osc ? 1200 : 0; // `pitch` GainNode (1200) -> pitchBus
+        case ModPort::pitch: return target == ModuleType::lead || target == ModuleType::osc || target == ModuleType::vco ? 1200 : 0; // `pitch` GainNode (1200) -> pitchBus
+        case ModPort::cv: return target == ModuleType::vca ? 1 : 0;    // gain units: an ADSR at depth 1 opens the VCA fully
+        case ModPort::pwm: return target == ModuleType::vco ? 1 : 0;   // +-1 moves the pulse width +-0.45
+        case ModPort::cv2: return target == ModuleType::vca ? 1 : 0;
+        case ModPort::cvA:
+        case ModPort::cvB:
+        case ModPort::cvC:
+        case ModPort::cvD:
+        {
+            for (const KnobCv& k : kKnobCv)
+                if (k.type == target && k.id[(int) port - (int) ModPort::cvA]) return 1;
+            return 0;
+        }
     }
     return 0;
 }
@@ -41,7 +105,7 @@ double modScale(ModuleType target, ModPort port) noexcept
 void addModCable(CompiledModule& target, int srcIndex, std::string_view portId)
 {
     ModPort port;
-    if (!modPortOf(portId, port) || modScale(target.type, port) == 0) return;
+    if (!modPortOf(target.type, portId, port) || modScale(target.type, port) == 0) return;
     auto& s = target.mod.src[(size_t) port];
     if (std::find(s.begin(), s.end(), srcIndex) == s.end()) s.push_back(srcIndex);
 }
@@ -77,7 +141,26 @@ void modStep(CompiledGraph& g, const Tick& tick, ModuleHost& host) noexcept
 
 void modRenderSources(CompiledGraph& g, int count, const TimeGrid& grid, int64_t f0) noexcept
 {
-    for (int i : g.lfos) g.modules[(size_t) i].lfo->render(g.modules[(size_t) i].buf, count, grid, f0);
+    float a[kChunk], b[kChunk];
+    for (int i : g.lfos) // (RATE in: another source's buffer, this chunk's when it rendered first, else the last one)
+    {
+        CompiledModule& m = g.modules[(size_t) i];
+        m.lfo->render(m.buf, count, grid, f0, modSum(g, m, ModPort::cvA, a, count));
+    }
+    for (int i : g.envs)
+    {
+        CompiledModule& m = g.modules[(size_t) i];
+        m.adsr->render(*m.adsrParams, m.buf, count, grid, f0, modSum(g, m, ModPort::cvA, a, count), modSum(g, m, ModPort::cvB, b, count));
+    }
+    for (int i : g.modTaps) // LFO SIN / TRI / SAW / SQR, RANDOM SMTH, DRUMSEQ BD VEL .. PC VEL
+    {
+        CompiledModule& t = g.modules[(size_t) i];
+        const CompiledModule& o = g.modules[(size_t) t.tapOwner];
+        if (o.lfo) std::memcpy(t.buf, o.lfo->wave(t.tapPort), sizeof(float) * (size_t) count);
+        else if (o.rand) o.rand->renderSmooth(t.buf, count, grid, f0);
+        else if (o.drumseq) o.drumseq->renderVel(t.tapPort, t.buf, count, grid, f0);
+        else if (o.step) o.step->renderVel(t.buf, count, grid, f0);
+    }
 }
 
 const float* modSum(const CompiledGraph& g, const CompiledModule& m, ModPort port, float* scratch, int count) noexcept

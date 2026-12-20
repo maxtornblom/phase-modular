@@ -13,7 +13,7 @@ Rectangle {
 
     property real glow: 0   // 1 right after the module does something, fades to 0
     property int value: -1  // last event value: the step, or the beat for the clock
-    readonly property bool hasSteps: ["drums", "drumseq", "bass", "lead", "sequencer"].indexOf(info.type) >= 0
+    readonly property bool hasSteps: ["drums", "drumseq", "bass", "lead", "sequencer", "acidseq", "chordarp", "stepseq", "seq16"].indexOf(info.type) >= 0
 
     NumberAnimation { id: fade; target: root; property: "glow"; from: 1; to: 0; duration: 240; easing.type: Easing.OutQuad }
     Connections {
@@ -165,7 +165,7 @@ Rectangle {
     }
 
     Row { // the 16 steps; the playing one is lit
-        visible: root.hasSteps && root.info.type !== "drums" && root.info.type !== "drumseq" && root.pattern.kind !== "notes"
+        visible: root.hasSteps && root.info.type !== "drums" && root.info.type !== "drumseq" && root.info.type !== "chordarp" && root.pattern.kind !== "notes"
         x: 12; y: 40; spacing: 2
         Repeater {
             model: 16
@@ -234,7 +234,8 @@ Rectangle {
     }
 
     DrumGrid {
-        visible: root.info.type === "drums" || root.info.type === "drumseq"
+        visible: root.info.type === "drums" || root.info.type === "drumseq" || root.info.type === "chordarp"
+        labels: root.info.type === "chordarp" ? ["R", "3", "5", "^R", "^3", "^5"] : ["BD", "SD", "CP", "CH", "OH", "PC"]
         x: 12; y: 42; width: root.width - 24
         pattern: root.pattern
         color: Theme.accent
@@ -242,8 +243,19 @@ Rectangle {
         onToggled: (lane, step) => root.engine.act("toggleDrumStep", [root.info.id, lane, step])
     }
 
+    AcidGrid {
+        visible: root.info.type === "acidseq" || root.info.type === "stepseq" || root.info.type === "seq16"
+        rows: root.info.type === "stepseq" ? [{ l: "UP", k: "up" }, { l: "DN", k: "dn" }, { l: "ACC", k: "acc" }, { l: "RAT", k: "slide" }, { l: "ON", k: "w" }]
+            : root.info.type === "seq16" ? [{ l: "UP", k: "up" }, { l: "DN", k: "dn" }, { l: "ON", k: "w" }]
+            : [{ l: "UP", k: "up" }, { l: "DN", k: "dn" }, { l: "ACC", k: "acc" }, { l: "SLD", k: "slide" }, { l: "ON", k: "w" }]
+        x: 12; y: 42; width: root.width - 24
+        pattern: root.pattern
+        playing: root.value
+        length: Number(root.vals.length ?? 16)
+        onEdited: (step, part) => root.engine.act("setNoteStep", [root.info.id, step, part])
+    }
     StepStrip {
-        visible: root.pattern.kind === "notes"
+        visible: root.pattern.kind === "notes" && ["acidseq", "stepseq", "seq16"].indexOf(root.info.type) < 0
         x: 12; y: 42; width: root.width - 24
         pattern: root.pattern
         color: Theme.accent
@@ -331,7 +343,7 @@ Rectangle {
                 Item { // shows the current option; a click opens the list
                     width: 54; height: 66
                     readonly property var opts: cell.modelData.options
-                    readonly property int cur: { for (let i = 0; i < opts.length; ++i) if (opts[i].value === root.vals[cell.modelData.id]) return i; return 0 }
+                    readonly property int cur: { const v = root.vals[cell.modelData.id] !== undefined ? root.vals[cell.modelData.id] : cell.modelData.def; for (let i = 0; i < opts.length; ++i) if (opts[i].value === v) return i; return 0 }   // (an unstored param shows its default)
                     Rectangle {
                         x: 3; y: 8; width: 48; height: 22; radius: 4; color: selMouse.containsMouse ? Theme.hover : Theme.surface2; border.width: 1; border.color: selMouse.containsMouse ? Theme.border : Theme.pressed
                         RackText { x: 6; anchors.verticalCenter: parent.verticalCenter; width: 30; elide: Text.ElideRight; text: parent.parent.opts.length ? parent.parent.opts[parent.parent.cur].label : ""; color: Theme.text; font.pixelSize: 10 }
@@ -357,7 +369,7 @@ Rectangle {
                 id: toggleC
                 Item {
                     width: 54; height: 66
-                    readonly property bool on: root.vals[cell.modelData.id] === true
+                    readonly property bool on: root.vals[cell.modelData.id] !== undefined ? root.vals[cell.modelData.id] === true : cell.modelData.def === true
                     Rectangle {
                         x: 13; y: 12; width: 28; height: 16; radius: 8
                         color: parent.on ? (hTg.hovered ? Qt.lighter(root.info.color, 1.15) : root.info.color) : (hTg.hovered ? Theme.border : Theme.hover)
@@ -386,35 +398,6 @@ Rectangle {
         width: root.outsP.length ? Math.max(...root.outsP.map(p => p.x)) + 21 - x0 : 0
         height: root.outsP.length ? Math.max(...root.outsP.map(p => p.y)) + 15 - y0 : 0
         color: Theme.well; border.width: 1.5 * root.px; border.color: Theme.border
-    }
-    // a knob that a modulation jack moves is joined to that jack by a thin line with an arrow (CUTOFF -> CUT, FREQ -> PITCH)
-    function linkedParam(portId) { return portId === "cut" ? (info.type === "noise" ? "tone" : "cutoff") : portId === "pitch" ? "freq" : "" }
-    Repeater {
-        model: info.ports.filter(p => p.dir === "in" && root.linkedParam(p.id) !== "" && root.cells.some(c => c.id === root.linkedParam(p.id)))
-        Shape {
-            id: link
-            required property var modelData
-            readonly property int idx: root.cells.findIndex(c => c.id === root.linkedParam(modelData.id))
-            readonly property real kx: 18 + (idx % root.cols) * 54 + 27
-            readonly property real ky: 40 + info.widgetH + Math.floor(idx / root.cols) * 66 + 54
-            readonly property real midY: info.jackTop - 8
-            readonly property real jy: modelData.y - 26
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: Theme.faint; strokeWidth: 1; fillColor: "transparent"
-                startX: link.kx; startY: link.ky
-                PathLine { x: link.kx; y: link.midY }
-                PathLine { x: link.modelData.x; y: link.midY }
-                PathLine { x: link.modelData.x; y: link.jy }
-            }
-            ShapePath { // arrowhead
-                strokeWidth: 0; fillColor: Theme.faint
-                startX: link.modelData.x - 3; startY: link.jy - 4
-                PathLine { x: link.modelData.x + 3; y: link.jy - 4 }
-                PathLine { x: link.modelData.x; y: link.jy }
-                PathLine { x: link.modelData.x - 3; y: link.jy - 4 }
-            }
-        }
     }
     Repeater {
         model: info.ports

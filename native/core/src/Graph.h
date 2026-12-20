@@ -7,6 +7,14 @@
 #include "modules/Bitcrusher.h"
 #include "modules/ExtraFx.h"
 #include "modules/SynthDrum.h"
+#include "modules/ModularCore.h"
+#include "modules/Generators.h"
+#include "modules/Sequencers.h"
+#include "modules/Perc4.h"
+#include "modules/Physical.h"
+#include "modules/Shapers.h"
+#include "modules/Filters2.h"
+#include "modules/Sequencers2.h"
 #include "modules/ToneGen.h"
 #include "modules/Clock.h"
 #include "modules/Compressor.h"
@@ -57,6 +65,23 @@ enum class NodeKind : uint8_t
     drumseq,   // drum sequencer: gate events only, no audio (modules/DrumSeq.h)
     drumvoice, // kick / snare / clap / hat / perc: one drum lane of a DrumsState, played from `trig`
     synthdrum, // hardkick / deepkick / asnare / aclap / metal / fmdrum: own voice pool (modules/SynthDrum.h), played from `trig`
+    vco,       // oscillator played from V/OCT notes (modules/ModularCore.h)
+    vca,       // audio in -> out, level x CV
+    adsr,      // envelope mod source (rendered with the LFOs), opened by gates
+    euclid,    // clocked gate generators: no audio (modules/Generators.h)
+    randgen,
+    acidseq,   // pattern sequencers: no audio (modules/Sequencers.h)
+    chordarp,
+    chanceseq,
+    resonator, // modal resonator: audio in (+ strikes on TRIG) -> out (modules/Physical.h)
+    fracture,  // particle percussion, always stereo out
+    rawvcf, lpg, multifold, carve, // filters & shapers (modules/Shapers.h): audio in -> out
+    dualfilter, morphfilter, morphxy, sieve, xmod, // modules/Filters2.h (morphxy / sieve: always stereo out)
+    stepseq, sliderseq, metroseq, // clocked note sources (modules/Sequencers2.h; seq16 is a stepseq)
+    quantizer, coin,               // note / gate processors
+    twindrum,                      // two drum / envelope / LFO channels
+    perc4,     // four FM percussion voices: OUT is the mix, OUT 1-4 taps (modules/Perc4.h)
+    tap,       // a module's extra audio output (VCO SIN / TRI / SAW / SQR): filled from its owner, read like any module
     mixer,     // in1..in6 -> out (modules/Mixer.h)
     width,     // stereo width: mid / side (modules/Width.h), always stereo out
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
@@ -123,6 +148,60 @@ struct CompiledModule
     int voiceLane = 0;
     std::unique_ptr<SynthDrumParams> sdrumParams; // NodeKind::synthdrum
     std::shared_ptr<SynthDrumState> sdrum;
+    std::unique_ptr<VcoParams> vcoParams;         // NodeKind::vco
+    std::shared_ptr<VcoState> vco;
+    std::unique_ptr<AdsrParams> adsrParams;       // NodeKind::adsr
+    std::shared_ptr<AdsrState> adsr;
+    std::unique_ptr<VcaParams> vcaParams;         // NodeKind::vca
+    std::unique_ptr<EuclidParams> euclidParams;   // NodeKind::euclid
+    std::shared_ptr<EuclidState> euclid;
+    std::unique_ptr<RandomParams> randomParams;   // NodeKind::randgen
+    std::shared_ptr<RandomState> rand;
+    std::unique_ptr<AcidSeqParams> acidseqParams; // NodeKind::acidseq
+    std::shared_ptr<AcidSeqState> acidseq;
+    std::unique_ptr<ChordArpParams> chordarpParams; // NodeKind::chordarp
+    std::shared_ptr<ChordArpState> chordarp;
+    std::unique_ptr<ChanceSeqParams> chanceParams; // NodeKind::chanceseq
+    std::shared_ptr<ChanceSeqState> chance;
+    std::unique_ptr<Perc4Params> perc4Params;     // NodeKind::perc4
+    std::shared_ptr<Perc4State> perc4;
+    std::unique_ptr<ResonatorParams> resoParams;  // NodeKind::resonator
+    std::shared_ptr<ResonatorState> reso;
+    std::unique_ptr<FractureParams> fractureParams; // NodeKind::fracture
+    std::shared_ptr<FractureState> fracture;
+    std::unique_ptr<RawVcfParams> rawvcfParams;
+    std::shared_ptr<RawVcfState> rawvcf;
+    std::unique_ptr<LpgParams> lpgParams;
+    std::shared_ptr<LpgState> lpg;
+    std::unique_ptr<MultiFoldParams> multifoldParams;
+    std::shared_ptr<MultiFoldState> multifold;
+    std::unique_ptr<CarveParams> carveParams;
+    std::shared_ptr<CarveState> carve;
+    std::unique_ptr<DualFilterParams> dualParams;
+    std::shared_ptr<DualFilterState> dual;
+    std::unique_ptr<MorphFilterParams> morphParams;
+    std::shared_ptr<MorphFilterState> morph;
+    std::unique_ptr<MorphXYParams> xyParams;
+    std::shared_ptr<MorphXYState> xy;
+    std::unique_ptr<SieveParams> sieveParams;
+    std::shared_ptr<SieveState> sieve;
+    std::unique_ptr<XModParams> xmodParams;
+    std::shared_ptr<XModState> xmod;
+    std::unique_ptr<StepSeqParams> stepParams;
+    std::shared_ptr<StepSeqState> step;
+    std::unique_ptr<SliderSeqParams> sliderParams;
+    std::shared_ptr<SliderSeqState> slider;
+    std::unique_ptr<MetroSeqParams> metroParams;
+    std::shared_ptr<MetroSeqState> metro;
+    std::unique_ptr<QuantizerParams> quantParams;
+    std::shared_ptr<QuantizerState> quant;
+    std::unique_ptr<CoinParams> coinParams;
+    std::shared_ptr<CoinState> coin;
+    std::unique_ptr<TwinDrumParams> twinParams;
+    std::shared_ptr<TwinDrumState> twin;
+    std::vector<int> sideInputs;                  // a second audio input (ringmod Y, duck SC), summed apart from audioInputs
+    int tapOwner = -1;                            // NodeKind::tap: module index of the owner and which of its extra outputs
+    uint8_t tapPort = 0;
     std::unique_ptr<MixerParams> mixerParams;     // NodeKind::mixer
     std::shared_ptr<MixerState> mixer;
     std::vector<std::pair<int, int>> mixInputs;   // (source module, input port 0..5) per mixer cable (cable order, duplicates kept)
@@ -177,6 +256,8 @@ struct CompiledGraph
     std::vector<int> audioOrder;         // topological order of audio-producing nodes (cycles excluded)
     std::vector<int> tracks;             // song-gated modules (drums, bass): CompiledModule::track is set
     std::vector<int> lfos;               // mod sources (CompiledModule::lfo is set)
+    std::vector<int> envs;               // ... and the ADSRs (CompiledModule::adsr is set)
+    std::vector<int> modTaps;            // tap nodes of LFO wave outs (filled in modRenderSources)
     std::vector<float> buffers;
 
     bool songActive() const noexcept { return songEnabled && songTotal > 0; }

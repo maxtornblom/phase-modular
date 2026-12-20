@@ -34,6 +34,13 @@ struct BassParams
     dsp::Osc::Wave wave = dsp::Osc::Wave::saw;
     double density = 0.6, prob = 0.15, variation = 0.2, octave = 1, sub = 0.4;
     double cutoff = 600, res = 4, envAmt = 0.5, decay = 0.2, drive = 0.3, glide = 0.04, level = 0.8;
+    // ACID (native) extras, all neutral at their defaults: ACCENT (accented notes: env x (1 + accent), louder above 0.5),
+    // ACC DEC (filter decay of accented notes, 0 = DECAY), VCA DEC (volume decay while held, 0 = held), TRACKING (the
+    // cutoff follows the pitch), FILTER FM (scales the CUT input), SWEEP / ACC SWP (filter decay x2 slow .. x0.5 fast),
+    // MUFFLER (0 off, 1 soft, 2 heavy output stage), SOFT ATK (a 20 ms attack)
+    double accent = 0.5, accDec = 0, vcaDec = 0, tracking = 0, filterFm = 1, sweep = 1, accSweep = 1;
+    int muffler = 0;
+    bool softAtk = false;
     StepPattern pattern; // length 0 = no (notes) pattern
     uint32_t patternRev = 0;
     bool noteConnected = false; // a cable feeds the `note` input: the bass does not self-sequence
@@ -119,6 +126,7 @@ private:
     float lastF = -1, lastQ = -1, lastDet = 0;
     dsp::Oversampler2x shaper { dsp::Oversampler2x::kChromium2x }; // bass.ts oversample '2x'
     double postGain = 1; // GainNode default 1, glides to level * (1 - drive * 0.45)
+    double mufflerLp = 0; // MUFFLER 2: its low-pass state
     float voiceBuf[kChunk] {};
 };
 } // namespace phase

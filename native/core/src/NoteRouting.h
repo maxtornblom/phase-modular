@@ -19,6 +19,13 @@ enum NoteDst : uint8_t
     kNoteDstNote = 0, // `note` (bass / lead / pad) or `trig` (drums, drum voices)
     kNoteDstCv = 1,   // acid `cv`
     kNoteDstGate = 2, // acid `gate`
+    kNoteDstTrig1 = 10, // perc4 `trig1`..`trig4` = 10..13
+    kNoteDstStrike = 3, // resonator `trig` (its `note` input is kNoteDstNote)
+    kNoteDstKey = 4,    // acid seq / chord arp `key`
+    kNoteDstVoct = 5,   // drum voices / perc4 `voct`
+    kNoteDstAcc = 6,    // drum voices / fracture `acc`
+    kNoteDstChoke = 7,  // drum voices `choke`
+    kNoteDstTrig = 8,   // quantizer `trig`
 };
 
 /**

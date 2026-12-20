@@ -16,6 +16,15 @@ void DelayState::adopt(const DelayParams& p, double bpm, double now) noexcept
     fxGlide(fb, std::min(p.feedback, DelayParams::kMaxFeedback), now); // NaN passes through as before
     fxGlide(toneF, p.tone, now);
     mixG.setMix(p.mix, now);
+    drive = std::clamp(p.drive, 0.0, 1.0);
+    wow = std::clamp(p.wow, 0.0, 1.0);
+}
+
+double DelayState::wobble(double d, double t) const noexcept
+{
+    if (wow <= 0) return d;
+    constexpr double kTwoPi = 6.283185307179586;
+    return d * (1 + wow * (0.004 * std::sin(kTwoPi * 0.6 * t) + 0.0015 * std::sin(kTwoPi * 5.5 * t)));
 }
 
 void DelayState::clearState() noexcept
@@ -28,7 +37,7 @@ void DelayState::clearState() noexcept
     staleR.clear();
 }
 
-void DelayState::render(const float* in, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
+void DelayState::render(const float* in, float* out, int count, const TimeGrid& grid, int64_t f0, const float* timeCv) noexcept
 {
     const double dt = grid.invSr, sr = grid.sr;
     auto T = [&](int i) { return grid.at(f0 + i); };
@@ -48,17 +57,17 @@ void DelayState::render(const float* in, float* out, int count, const TimeGrid& 
             toneR.setLowpass(lastF, sr, 1);
         }
         const float x = in[i], g = gb[i];
-        const double d = std::clamp((double) dtb[i], 0.0, kMaxDelay) * sr;
+        const double d = wobble(std::clamp((double) dtb[i] * (timeCv ? std::exp2(std::clamp((double) timeCv[i], -3.0, 3.0)) : 1.0), 0.0, kMaxDelay) * sr, T(i));
         float hl, hr;
         if (!ping)
         {
-            hl = toneL.process(dl.process(x + g * staleL.stale(), d));
-            hr = toneR.process(dr.process(x + g * staleR.stale(), d));
+            hl = toneL.process(dl.process(x + g * sat(staleL.stale()), d));
+            hr = toneR.process(dr.process(x + g * sat(staleR.stale()), d));
         }
         else
         {
-            hr = toneR.process(dr.process(g * staleL.stale(), d));
-            hl = toneL.process(dl.process(x + g * hr, d));
+            hr = toneR.process(dr.process(g * sat(staleL.stale()), d));
+            hl = toneL.process(dl.process(x + g * sat(hr), d));
         }
         staleL.push(hl);
         staleR.push(hr);
@@ -72,7 +81,7 @@ void DelayState::render(const float* in, float* out, int count, const TimeGrid& 
     }
 }
 
-void DelayState::renderStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0, bool stereoIn) noexcept
+void DelayState::renderStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0, bool stereoIn, const float* timeCv) noexcept
 {
     const double dt = grid.invSr, sr = grid.sr;
     auto T = [&](int i) { return grid.at(f0 + i); };
@@ -92,17 +101,17 @@ void DelayState::renderStereo(float* l, float* r, int count, const TimeGrid& gri
             toneR.setLowpass(lastF, sr, 1);
         }
         const float xl = l[i], xr = r[i], g = gb[i];
-        const double d = std::clamp((double) dtb[i], 0.0, kMaxDelay) * sr;
+        const double d = wobble(std::clamp((double) dtb[i] * (timeCv ? std::exp2(std::clamp((double) timeCv[i], -3.0, 3.0)) : 1.0), 0.0, kMaxDelay) * sr, T(i));
         float hl, hr;
         if (!ping)
         {
-            hl = toneL.process(dl.process(xl + g * staleL.stale(), d));
-            hr = toneR.process(dr.process(xr + g * staleR.stale(), d));
+            hl = toneL.process(dl.process(xl + g * sat(staleL.stale()), d));
+            hr = toneR.process(dr.process(xr + g * sat(staleR.stale()), d));
         }
         else
         {
-            hr = toneR.process(dr.process(stereoIn ? xr + g * staleL.stale() : g * staleL.stale(), d));
-            hl = toneL.process(dl.process(xl + g * hr, d));
+            hr = toneR.process(dr.process(stereoIn ? xr + g * sat(staleL.stale()) : g * sat(staleL.stale()), d));
+            hl = toneL.process(dl.process(xl + g * sat(hr), d));
         }
         staleL.push(hl);
         staleR.push(hr);

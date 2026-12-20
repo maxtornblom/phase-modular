@@ -252,9 +252,11 @@ TEST_CASE("Width module: type, ports and cable rules")
     CHECK(moduleTypeFromName("width") == ModuleType::width);
     CHECK(std::string(moduleTypeName(ModuleType::width)) == "width");
     CHECK((int) ModuleType::width == (int) ModuleType::acid + 1);
-    CHECK((int) ModuleType::unknown == (int) ModuleType::fmdrum + 1); // (the synth drums come after width)
+    CHECK((int) ModuleType::unknown == (int) ModuleType::twindrum + 1); // (the synth drums and VCO / VCA / ADSR come after width)
     const PortList l = modulePorts(ModuleType::width);
-    REQUIRE(l.count == 2);
+    REQUIRE(l.count == 4); // in, out, and the L / R outs
+    CHECK(std::string(l.ports[2].id) == "l");
+    CHECK(std::string(l.ports[3].id) == "r");
     CHECK(std::string(l.ports[0].id) == "in");
     CHECK(l.ports[0].dir == PortDir::in);
     CHECK(l.ports[0].type == SignalType::audio);

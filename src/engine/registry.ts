@@ -8,7 +8,7 @@ import { LeadModule } from './modules/lead';
 import { PadModule } from './modules/pad';
 
 /** Modular-workflow modules that only the native engine implements. */
-export const MODULAR_NATIVE_ONLY: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'acid', 'width', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum'];
+export const MODULAR_NATIVE_ONLY: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'acid', 'width', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'vca', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum'];
 
 export function createEngineModule(type: ModuleType, id: string, env: EngineEnv): EngineModule {
   switch (type) {
@@ -71,6 +71,33 @@ export function createEngineModule(type: ModuleType, id: string, env: EngineEnv)
     case 'aclap':
     case 'metal':
     case 'fmdrum':
+    case 'vco':
+    case 'vca':
+    case 'adsr':
+    case 'euclid':
+    case 'random':
+    case 'acidseq':
+    case 'chordarp':
+    case 'chanceseq':
+    case 'perc4':
+    case 'resonator':
+    case 'fracture':
+    case 'rawvcf':
+    case 'lpg':
+    case 'multifold':
+    case 'carve':
+    case 'dualfilter':
+    case 'morphfilter':
+    case 'morphxy':
+    case 'sieve':
+    case 'xmod':
+    case 'stepseq':
+    case 'seq16':
+    case 'sliderseq':
+    case 'metroseq':
+    case 'quantizer':
+    case 'coin':
+    case 'twindrum':
       throw new Error(`${type} exists only in the native engine`);
   }
 }

@@ -92,10 +92,17 @@ void DrumsState::onNote(const DrumsParams& p, const NoteEvent& ev, ModuleHost& h
     host.activity(handle, ev.time, -1);
 }
 
+void DrumsState::choke(double t) noexcept
+{
+    pool.forEachActive([&](DrumVoice& v) { v.choke(t); });
+}
+
 void DrumsState::trigger(const DrumsParams& p, int lane, double t, double vel, ModuleHost& host) noexcept
 {
     const double sr = host.sampleRate();
     float dur = 0.1f;
+    vel = in.velAt(t, vel);
+    const double pitch = in.pitchAt(t);
     // Choke first: the open hat must be looked up before allocate() could steal it.
     if (lane == kChh && openHat)
     {
@@ -107,7 +114,7 @@ void DrumsState::trigger(const DrumsParams& p, int lane, double t, double vel, M
     switch (lane)
     {
         case kKick:
-            v.kick(t, vel, p.kickTune, p.kickDecay, rng.nextU32(), sr);
+            v.kick(t, vel, p.kickTune * pitch, p.kickDecay, rng.nextU32(), sr, p.kickSweep, p.kickPTime, p.kickClick, p.kickToneHz);
             dur = (float) p.kickDecay;
             break;
         case kSnare:
@@ -121,14 +128,14 @@ void DrumsState::trigger(const DrumsParams& p, int lane, double t, double vel, M
         case kChh:
         {
             const double d = 0.025 + p.hatDecay * 0.12;
-            v.hat(kChh, t, vel * 0.8, d, p.hatTone, rng.nextU32(), sr);
+            v.hat(kChh, t, vel * 0.8, d, p.hatTone, rng.nextU32(), sr, p.hatTune * pitch, p.hatNoise);
             dur = (float) d;
             break;
         }
         case kOhh:
         {
             const double d = 0.15 + p.hatDecay * 0.6;
-            v.hat(kOhh, t, vel * 0.7, d, p.hatTone, rng.nextU32(), sr);
+            v.hat(kOhh, t, vel * 0.7, d, p.hatTone, rng.nextU32(), sr, p.hatTune * pitch, p.hatNoise);
             openHat = &v;
             openHatSerial = v.serial;
             dur = (float) d;

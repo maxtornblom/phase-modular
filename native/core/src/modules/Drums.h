@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DrumVoice.h"
+#include "DrumInputs.h"
 #include "Tick.h"
 #include "Track.h"
 #include "phase/PatchSnapshot.h"
@@ -24,6 +25,8 @@ struct DrumsParams
     double laneLevel[kDrumLanes] = { 0.9, 0.6, 0.55, 0.5, 0.45, 0.45 }; // kick snare clap hat ohh perc
     double kickTune = 50, kickDecay = 0.45, kickDrive = 0.2;
     double snareTone = 0.5, hatDecay = 0.3, hatTone = 0.5, percTune = 0.5;
+    double kickSweep = 6, kickPTime = 0.11, kickClick = 0.35, kickToneHz = 0; // KICK module: SWEEP, P TIME, CLICK, TONE (0: no low-pass)
+    double hatTune = 1, hatNoise = 0.5;                                        // HATS module: TUNE, NOISE
     bool hasPattern = false;
     DrumPattern pattern; // length clamped to 1..kMaxSteps
     uint32_t patternRev = 0;
@@ -41,6 +44,9 @@ public:
     void adopt(const DrumsParams& p) noexcept;
     void onClock(const DrumsParams& p, const Tick& tick, double groove, ModuleHost& host) noexcept;
     void trigger(const DrumsParams& p, int lane, double t, double vel, ModuleHost& host) noexcept;
+    /** CHOKE (the KICK / HATS modules): every voice fades out from `t`. */
+    void choke(double t) noexcept;
+    DrumInputs in; // the KICK / HATS modules' V/OCT, VEL and ACC inputs (unused by the drum machine)
     /** DrumsModule.onNote (`trig` input): DRUM_MIDI reverse lookup, unknown pitches play the perc lane. */
     void onNote(const DrumsParams& p, const NoteEvent& ev, ModuleHost& host) noexcept;
     static int laneForMidi(double midi) noexcept;
