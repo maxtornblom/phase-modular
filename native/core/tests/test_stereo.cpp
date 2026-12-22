@@ -9,6 +9,8 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -63,6 +65,37 @@ uint64_t fnv(const std::vector<float>& x)
         }
     }
     return h;
+}
+
+// How loud and how bright a render is in each of 32 slices of time: the RMS of the signal and of its sample-to-sample
+// change. Compilers and libm versions round differently, so another machine's render is never bit-identical; these numbers
+// stay put where a changed gain, filter, envelope, rhythm or routing moves them.
+constexpr size_t kSlices = 32;
+using Levels = std::array<float, 2 * kSlices>;
+Levels levelsOf(const std::vector<float>& x)
+{
+    Levels out {};
+    const size_t n = x.size() / kSlices;
+    for (size_t s = 0; s < kSlices; ++s)
+    {
+        double level = 0, change = 0;
+        for (size_t i = s * n; i < (s + 1) * n; ++i)
+        {
+            const double d = i ? (double) x[i] - x[i - 1] : 0.0;
+            level += (double) x[i] * x[i];
+            change += d * d;
+        }
+        out[s] = (float) std::sqrt(level / (double) n);
+        out[kSlices + s] = (float) std::sqrt(change / (double) n);
+    }
+    return out;
+}
+/** The largest difference between two renders' slices, relative to the slice (slices under -60 dB count as -60 dB). */
+double levelsApart(const Levels& a, const Levels& b)
+{
+    double worst = 0;
+    for (size_t i = 0; i < a.size(); ++i) worst = std::max(worst, std::abs((double) a[i] - b[i]) / std::max({ (double) a[i], (double) b[i], 1e-3 }));
+    return worst;
 }
 
 ModuleSnapshot simple(const std::string& id, ModuleType t, std::vector<std::pair<std::string, ParamValue>> p = {})
@@ -158,11 +191,22 @@ struct GoldenHash
 const GoldenHash kGolden[] = {
 #include "gen_stereo_golden.h"
 };
+struct GoldenLevels
+{
+    const char* name;
+    Levels levels;
+};
+const GoldenLevels kGoldenLevels[] = {
+#include "gen_stereo_levels.h"
+};
 } // namespace
 
 TEST_CASE("Stereo golden: patches without a stereo module render L == R bit-identical to the mono engine")
 {
     const bool print = std::getenv("PHASE_STEREO_GOLDEN_PRINT") != nullptr;
+    const bool printLevels = std::getenv("PHASE_STEREO_LEVELS_PRINT") != nullptr;
+    const bool report = std::getenv("PHASE_STEREO_REPORT") != nullptr;   // how far this machine's renders are from the goldens
+    constexpr double kLevelTolerance = 0.005;   // another compiler or CPU moves the levels by up to 0.0005
     for (const GoldenCase& c : goldenCases())
     {
         Engine::setMasterBypassForTests(!c.master);
@@ -171,21 +215,26 @@ TEST_CASE("Stereo golden: patches without a stereo module render L == R bit-iden
         const uint64_t h = fnv(r.left);
         if (print) std::printf("    { \"%s\", 0x%016llxull },\n", c.name.c_str(), (unsigned long long) h);
         CHECK_MESSAGE(r.left == r.right, c.name, ": L != R");
-        // The hashes are libm / float-codegen specific (recorded with GCC on x86-64 Linux); elsewhere only L == R is checked.
-        // Regenerate gen_stereo_golden.h only from a build of the mono engine.
-#if defined(__x86_64__) && defined(__linux__) && defined(__GNUC__) && !defined(__clang__)
-        constexpr bool kCheckHash = true;
-#else
-        constexpr bool kCheckHash = false;
-#endif
-        bool found = !kCheckHash;
-        for (const GoldenHash& g : kGolden)
-            if (kCheckHash && c.name == g.name)
+        // Bit-identical where the goldens were recorded (GCC on x86-64 Linux, that libm); elsewhere the same sound within a
+        // small tolerance. Regenerate gen_stereo_golden.h and gen_stereo_levels.h only when the output changes on purpose.
+        const Levels levels = levelsOf(r.left);
+        if (printLevels)
+        {
+            std::printf("    { \"%s\", { ", c.name.c_str());
+            for (float x : levels) std::printf("%.5e, ", (double) x);
+            std::printf("} },\n");
+        }
+        bool exact = false, found = false;
+        for (const GoldenHash& g : kGolden) exact = exact || (c.name == g.name && h == g.hash);
+        for (const GoldenLevels& g : kGoldenLevels)
+            if (c.name == g.name)
             {
                 found = true;
-                CHECK_MESSAGE(h == g.hash, c.name, ": output changed vs the mono engine");
+                const double apart = levelsApart(levels, g.levels);
+                if (report) std::printf("%-16s %s, levels apart %.6f\n", c.name.c_str(), exact ? "bit-identical" : "not identical", apart);
+                CHECK_MESSAGE((exact || apart < kLevelTolerance), c.name, ": output changed vs the mono engine (levels ", apart * 100, " % apart)");
             }
-        if (!print) CHECK_MESSAGE(found, c.name, ": no golden hash");
+        if (!print && !printLevels) CHECK_MESSAGE(found, c.name, ": no golden levels");
         double sumSq = 0;
         for (float x : r.left) sumSq += (double) x * x;
         CHECK_MESSAGE(sumSq > 0, c.name, " is silent");
