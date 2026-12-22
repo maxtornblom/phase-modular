@@ -100,7 +100,7 @@ Most knobs can be moved by a cable (CV inputs), stereo effects have separate lef
 
 ## Getting started
 
-Requires Node 20+, CMake 3.22+, Ninja, a C++20 compiler (GCC 12+/Clang 15+) and Qt 6.5+ with the Quick and Quick Controls modules (`qt6-declarative`, `qt6-base`, `qt6-svg`, `qt6-shadertools` on Arch; Qt installer or `aqtinstall` elsewhere). The first build fetches JUCE (used for the audio device only).
+Requires Node 20+, CMake 3.22+, Ninja, a C++20 compiler (GCC 12+/Clang 15+) and Qt 6.7+ with the Quick and Quick Controls modules (`qt6-declarative`, `qt6-base`, `qt6-svg`, `qt6-shadertools` on Arch; Qt installer or `aqtinstall` elsewhere). The first build fetches JUCE (used for the audio device only).
 
 ```bash
 git clone https://github.com/maxtornblom/phase-modular.git

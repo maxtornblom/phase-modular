@@ -1,13 +1,13 @@
 # The PHASE app: a Qt Quick UI over the C++ engine (native/core), JUCE only for the audio device.
 # Configure/build:  cmake -S native/app -B native/build/app -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build native/build/app
 cmake_minimum_required(VERSION 3.22)
-project(phase_app VERSION 0.2.0 LANGUAGES C CXX)
+project(phase_app VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick Test)
+find_package(Qt6 6.7 REQUIRED COMPONENTS Quick Test)
 qt_standard_project_setup(REQUIRES 6.5)
 
 # JUCE's audio device layer only (no windows). native/build/juce-src can hold a checkout to reuse.
