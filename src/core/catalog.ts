@@ -1,0 +1,35 @@
+// How the module browser groups the modules, and the colour each style is marked with.
+import type { ModuleType } from './types';
+
+export interface Category {
+  id: string;
+  label: string;
+  /** name of an icon in Icon.qml */
+  icon: string;
+  types: ModuleType[];
+}
+
+export const CATEGORIES: Category[] = [
+  { id: 'seq', label: 'Sequencers', icon: 'notes', types: ['drumseq', 'multiseq', 'acidseq', 'sequencer', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'euclid', 'chanceseq', 'chordarp', 'harmony', 'randmem', 'random', 'coin', 'quantizer'] },
+  { id: 'drums', label: 'Drums', icon: 'drum', types: ['drums', 'kick', 'deepkick', 'hardkick', 'snare', 'asnare', 'clap', 'aclap', 'hat', 'metal', 'perc', 'perc4', 'fmdrum', 'twindrum'] },
+  { id: 'sources', label: 'Sound sources', icon: 'wave', types: ['osc', 'vco', 'acid', 'bass', 'lead', 'pad', 'drone', 'noise', 'resonator', 'fracture'] },
+  { id: 'filters', label: 'Filters', icon: 'filter', types: ['lowpass', 'highpass', 'rawvcf', 'dualfilter', 'morphfilter', 'morphxy', 'lpg', 'sieve', 'carve', 'eq'] },
+  { id: 'mod', label: 'Modulation', icon: 'envelope', types: ['clock', 'lfo', 'adsr'] },
+  { id: 'fx', label: 'Effects', icon: 'sparkle', types: ['reverb', 'delay', 'chorus', 'flanger', 'tremolo', 'ringmod', 'xmod', 'distortion', 'fold', 'multifold', 'bitcrusher', 'width'] },
+  { id: 'mix', label: 'Mix and dynamics', icon: 'meter', types: ['mixer', 'vca', 'compressor', 'duck', 'transient'] },
+];
+
+const COLORS: Record<string, string> = {
+  any: '#8a8a90', chaos: '#e24fd0', modular: '#7fcfa8', berlin: '#f0452c', dnb: '#7ddb1f', bigbeat: '#d6b24a', krautrock: '#46a4c0', minimalwave: '#9aa4b0', minimal: '#8fc7c9', detroit: '#4a76c9', melodic: '#8f78f0', industrial: '#b03a30', acid: '#f0c808', deephouse: '#ff9a3d',
+  proghouse: '#ffb84d', trance: '#4cc4f5', ambient: '#8fb0c4', synthpop: '#ff6fb5', electro: '#ff5cc8', motorik: '#62b36b', italo: '#ff5f8a',
+  dub: '#2d95f5', ukg: '#c07af5', ebm: '#e0342b',
+};
+const SPARE = ['#3fd39a', '#ff7a3d', '#e24fd0', '#a4e04a', '#5c8df6', '#f05c4f', '#d6b24a', '#46c4c0'];
+
+/** The square in front of a style's name. A style without a colour of its own gets one from its id, always the same. */
+export function styleColor(id: string): string {
+  if (COLORS[id]) return COLORS[id];
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return SPARE[h % SPARE.length];
+}

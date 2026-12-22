@@ -97,6 +97,11 @@ constexpr PortDef pHarmony[] = { clkIn, rstIn, { "hin1", S::note, D::in }, { "hi
                                  { "hbass", S::note, D::out }, { "hchg", S::gate, D::out },
                                  { "hout1", S::note, D::out }, { "hout2", S::note, D::out }, { "hout3", S::note, D::out }, { "hout4", S::note, D::out },
                                  { "hroot", S::note, D::out }, { "h3rd", S::note, D::out }, { "h5th", S::note, D::out }, { "h7th", S::note, D::out } };
+constexpr PortDef pMultiSeq[] = { clkIn, rstIn, { "trans", S::note, D::in }, { "chord", S::note, D::in },
+                                  { "macv", S::note, D::out }, { "magate", S::gate, D::out }, { "mbcv", S::note, D::out }, { "mbgate", S::gate, D::out },
+                                  { "mccv", S::note, D::out }, { "mcgate", S::gate, D::out }, { "mdcv", S::note, D::out }, { "mdgate", S::gate, D::out },
+                                  { "maacc", S::gate, D::out }, { "mbacc", S::gate, D::out }, { "mcacc", S::gate, D::out }, { "mdacc", S::gate, D::out },
+                                  { "mavel", S::mod, D::out }, { "mbvel", S::mod, D::out }, { "mcvel", S::mod, D::out }, { "mdvel", S::mod, D::out } };
 constexpr PortDef pAdsr[] = { { "gate", S::gate, D::in }, { "out", S::mod, D::out }, { "acv", S::mod, D::in }, { "dcv", S::mod, D::in } };
 
 template <size_t N>
@@ -108,7 +113,7 @@ constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "
                                    "drumseq", "kick", "snare", "clap", "hat", "perc", "mixer", "acid", "width",
                                    "hardkick", "deepkick", "asnare", "aclap", "metal", "fmdrum", "vco", "vca", "adsr", "euclid", "random", "acidseq", "chordarp", "chanceseq", "perc4", "resonator", "fracture",
                                    "rawvcf", "lpg", "multifold", "carve", "dualfilter", "morphfilter", "morphxy", "sieve", "xmod",
-                                   "stepseq", "seq16", "sliderseq", "metroseq", "quantizer", "coin", "twindrum", "randmem", "harmony" };
+                                   "stepseq", "seq16", "sliderseq", "metroseq", "quantizer", "coin", "twindrum", "randmem", "harmony", "multiseq" };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == (size_t) ModuleType::unknown, "kNames must list every ModuleType");
 } // namespace
 
@@ -186,6 +191,7 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::twindrum: return L(pTwinDrum);
         case ModuleType::randmem: return L(pRandMem);
         case ModuleType::harmony: return L(pHarmony);
+        case ModuleType::multiseq: return L(pMultiSeq);
         case ModuleType::unknown: break;
     }
     return { nullptr, 0 };

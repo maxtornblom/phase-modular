@@ -31,7 +31,7 @@ struct StepPattern
         for (int i = 0; i < length; ++i)
         {
             const Step &a = steps[(size_t) i], &b = o.steps[(size_t) i];
-            if (a.w != b.w || a.deg != b.deg || a.oct != b.oct || a.len != b.len || a.acc != b.acc || a.slide != b.slide)
+            if (a.w != b.w || a.deg != b.deg || a.oct != b.oct || a.len != b.len || a.acc != b.acc || a.slide != b.slide || a.tie != b.tie || a.rat != b.rat)
                 return false;
         }
         return true;

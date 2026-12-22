@@ -23,17 +23,18 @@ add_compile_definitions(JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_JACK=1 JUCE_ALSA
 set(PHASE_CORE_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(../core ${CMAKE_BINARY_DIR}/core)
 
-qt_add_executable(phase main.cpp EngineExport.cpp)
+qt_add_executable(phase main.cpp EngineExport.cpp EngineAudition.cpp)
 set_source_files_properties(Prefs.qml Help.qml Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(phase
     URI Phase
     VERSION 1.0
     QML_FILES Prefs.qml Theme.qml Help.qml Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
-        DragNumber.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml StyleManager.qml NoteItem.qml TopBar.qml Icon.qml
+        DragNumber.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml StyleManager.qml NoteItem.qml TopBar.qml ActionBar.qml Tip.qml Icon.qml
         Logo.qml BottomBar.qml PanelFrame.qml
-        Choice.qml Knob.qml DrumGrid.qml StepStrip.qml FilterCurve.qml AcidGrid.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml RackText.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
-    SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp Visualizer.h Visualizer.cpp MasterAnalyser.h MasterAnalyser.cpp)
+        Choice.qml Knob.qml DrumGrid.qml StepStrip.qml FilterCurve.qml AcidGrid.qml AcidFace.qml SliderBank.qml PanelGraph.qml PanelPlate.qml Fader1.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml RackText.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
+    SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp EngineAudition.cpp Visualizer.h Visualizer.cpp MasterAnalyser.h MasterAnalyser.cpp)
 qt_add_resources(phase icons PREFIX "/" BASE "packaging" FILES packaging/phase.svg)
+qt_add_resources(phase fonts PREFIX "/" FILES fonts/Inter-Regular.ttf fonts/Inter-Medium.ttf fonts/Inter-SemiBold.ttf fonts/Inter-Bold.ttf)
 target_link_libraries(phase PRIVATE Qt6::Quick Qt6::Test phase_core juce::juce_audio_devices juce::juce_recommended_config_flags)
 
 # ---- packaging: `cmake --install` puts the program, the logic bundle (run scripts/bundle-logic.mjs first), the desktop entry and the icon in place

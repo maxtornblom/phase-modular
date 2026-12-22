@@ -54,9 +54,9 @@ describe('group module actions', () => {
   it('moves a group as one coalesced undo step', () => {
     const before = patch();
     const [a, b] = before.modules.filter((m) => m.type !== 'output');
-    for (let i = 1; i <= 5; i++) moveModules([[a.id, a.x + i * 10, a.y], [b.id, b.x + i * 10, b.y + 3]]);
+    for (let i = 1; i <= 5; i++) moveModules([[a.id, a.x + i * 10, a.y], [b.id, b.x + i * 10, b.y + 3]] /* in steps of the grid, led by the first */);
     const after = patch();
-    expect(after.modules.find((m) => m.id === a.id)!.x).toBe(a.x + 50);
+    expect(after.modules.find((m) => m.id === a.id)!.x).toBe(a.x + 48);
     expect(after.modules.find((m) => m.id === b.id)!.y).toBe(b.y + 3);
     undo();
     expect(patch()).toEqual(before);

@@ -1,6 +1,7 @@
 // Arrange lanes: per-track clips that compile to the sections (song parts) the engine plays.
 // A clip is a run of bars in which one track plays. Sections are cut at every clip edge.
 import { newId } from './patch';
+import { cutLaneToLoop } from './automation';
 import type { Clip, Song, SongPart } from './types';
 
 export type Lanes = Record<string, Clip[]>;
@@ -146,7 +147,7 @@ export function lanesToSong(lanes: Lanes, trackIds: string[], prev: Song, validV
       parts.push(part);
     }
   }
-  return { enabled: prev.enabled, parts, ...(prev.loop ? { loop: prev.loop } : {}), lanes: Object.fromEntries(trackIds.map((id) => [id, normalizeClips(lanes[id] ?? [])])) };
+  return { enabled: prev.enabled, parts, ...(prev.loop ? { loop: prev.loop } : {}), ...(prev.automation ? { automation: prev.automation } : {}), lanes: Object.fromEntries(trackIds.map((id) => [id, normalizeClips(lanes[id] ?? [])])) };
 }
 
 /**
@@ -171,5 +172,8 @@ export function loopSong(song: Song): Song {
     }
     at += part.bars;
   }
-  return parts.length ? { ...song, parts } : song;
+  if (!parts.length) return song;
+  const out: Song = { ...song, parts };
+  if (song.automation) out.automation = song.automation.map((l) => cutLaneToLoop(l, loop.start, parts.reduce((n, x) => n + x.bars, 0)));
+  return out;
 }

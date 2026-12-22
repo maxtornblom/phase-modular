@@ -4,12 +4,12 @@
 //  - arrangeSong: a looping song of sections (groove, full, break, drop, strip ...) that drop parts out and bring them
 //    back, sized per genre. It starts with the groove playing, so Randomize + Play is never an empty intro.
 // Both draw from their own forked Rng (buildSetup), so the rack itself is the one the generator built.
-import { createModule, estimateHeight, newId } from '../patch';
+import { createEmptyPatch, createModule, estimateHeight, newId } from '../patch';
 import { Rng } from '../rng';
 import { createSongPart, songRole, songTracks } from '../song';
 import { generateArpGrid } from './params';
 import type { Genre } from '../genres';
-import type { Cable, ModuleState, ModuleType, Patch, Song } from '../types';
+import type { AutoLane, AutoPoint, Cable, ModuleState, ModuleType, Patch, Song } from '../types';
 
 /** How likely each melodic part gets its own slow cutoff LFO, per genre family (default 0.55). */
 const MOTION: Record<string, number> = {
@@ -101,28 +101,31 @@ export function arrangeSong(p: Patch, g: Genre, rng: Rng): Song {
   return { enabled: out.some((pt) => pt.muted.length > 0), parts: out };
 }
 
-/** Which extra layers a genre family takes, and how often. */
-const LAYERS: Record<string, { poly?: number; pluck?: number; air?: number }> = {
-  minimal: { poly: 0.5, air: 0.3 }, detroit: { poly: 0.4, pluck: 0.3 }, berlin: { poly: 0.5, air: 0.3 }, industrial: { poly: 0.45 },
-  dub: { poly: 0.35, air: 0.5 }, deephouse: { poly: 0.35, pluck: 0.45 }, ukg: { poly: 0.4 }, electro: { poly: 0.4 },
-  melodic: { pluck: 0.55, air: 0.3 }, proghouse: { pluck: 0.5 }, trance: { pluck: 0.5 }, ambient: { pluck: 0.4, air: 0.6 },
-  synthpop: { pluck: 0.4 }, italo: { pluck: 0.4 }, acid: { poly: 0.3 },
-};
+/** Styles that play their chords as short stabs, or as a rhythmic pulse; the others hold them. */
+const STABS = ['deephouse', 'dub', 'detroit', 'minimal', 'electro', 'ukg', 'industrial', 'ebm', 'acid'];
+const PULSES = ['trance', 'melodic', 'proghouse', 'synthpop', 'italo'];
 
 /**
- * Extra layers built from the modular modules, each on its own row under the rack and quiet in the mix:
- *  - poly: a Euclid rhythm (odd lengths, so it drifts against the 4/4) playing Perc 4 voices, panned;
- *  - pluck: a Chord Arp on the patch's chords playing a VCO through a low pass gate and a stereo delay;
- *  - air: pink noise through a slowly sweeping Sieve, panned.
+ * Fills a rack out to a whole track: whatever role it lacks gets a voice on its own row under the rack, quiet in the
+ * mix and placed in the stereo field. Each take picks its own voices, so two racks of one style differ.
+ *  - tops: a shaker (and an open hat when there is no drum machine) from Euclid rhythms;
+ *  - perc: a Euclid rhythm (odd lengths, so it drifts against the 4/4) playing Perc 4 voices;
+ *  - chords: a pad, as stabs, a pulse or held, depending on the style;
+ *  - hook: when nothing plays a melody, a Chord Arp or a Rand Mem line on a VCO through a low pass gate and delay;
+ *  - atmos: noise through a sweeping Sieve, or a drone;
+ *  - an acid line also gets a stereo echo send, so it is not stuck dead centre.
  */
 export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
-  const want = LAYERS[g.family ?? g.id] ?? {};
+  const fam = g.family ?? g.id;
+  const beat = fam !== 'ambient';
   const mod = [...p.modules];
   const cables: Cable[] = [...p.cables];
-  const clock = mod.find((m) => m.type === 'clock' && m.rack !== 'master');
-  const out = mod.find((m) => m.type === 'output' && m.rack !== 'master');
+  const main = mod.filter((m) => m.rack !== 'master');
+  const clock = main.find((m) => m.type === 'clock');
+  const out = main.find((m) => m.type === 'output');
   if (!clock || !out) return p;
-  let y = Math.max(...mod.filter((m) => m.rack !== 'master').map((m) => m.y + estimateHeight(m.type))) + 60;
+  const has = (...t: ModuleType[]) => main.some((m) => t.includes(m.type));
+  let y = Math.max(...main.map((m) => m.y + estimateHeight(m.type))) + 60;
   const add = (type: ModuleType, x: number, params: Record<string, number | string | boolean>) => {
     const m: ModuleState = { ...createModule(type, x, y), params: { ...createModule(type, 0, 0).params, ...params } };
     mod.push(m);
@@ -130,38 +133,146 @@ export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
   };
   const wire = (a: ModuleState, ap: string, b: ModuleState, bp: string) => cables.push({ id: newId('c'), from: { module: a.id, port: ap }, to: { module: b.id, port: bp } });
   const R = (a: number, b: number) => Math.round(rng.range(a, b) * 100) / 100;
-  const rowH = (types: ModuleType[]) => Math.max(...types.map((t) => estimateHeight(t))) + 50;
-  const draws = { poly: rng.next(), pluck: rng.next(), air: rng.next() }; // (one draw each, so a layer's own choices never shift the others)
-  if (want.poly && draws.poly < want.poly) {
-    const steps = rng.pick([5, 7, 9, 11, 13]);
-    const eu = add('euclid', 250, { steps, pulses: Math.max(2, Math.round(steps * R(0.35, 0.55))), rotate: rng.int(0, steps - 1), prob: R(0.75, 1) });
-    const pc = add('perc4', 620, { tune: R(140, 520), pspread: R(0.3, 0.8), fm: R(0.2, 0.6), decay: R(0.15, 0.4), noise: R(0.1, 0.4), vari: rng.int(0, 7), level: R(0.3, 0.42), pan: R(-0.45, 0.45) });
-    wire(clock, 's16', eu, 'clk');
-    wire(eu, 'hit', pc, rng.pick(['trig2', 'trig3']));
-    if (rng.chance(0.4)) wire(eu, 'inv', pc, 'trig4');
-    wire(pc, 'out', out, 'in');
-    y += rowH(['euclid', 'perc4']);
+  const row = (types: ModuleType[]) => (y += Math.max(...types.map((t) => estimateHeight(t))) + 50);
+  const side = rng.chance(0.5) ? 1 : -1;
+  const dub = fam === 'dub';
+
+  if (beat) {
+    const shaker = add('euclid', 250, { steps: 16, pulses: dub ? rng.int(5, 7) : rng.int(9, 13), rotate: rng.int(0, 3), prob: R(0.85, 1) });
+    const sh = add('metal', 620, { metalMode: 'closed', tune: R(0.6, 0.9), decay: R(0.06, 0.18), tone: R(0.65, 0.9), grit: R(0.1, 0.5), level: R(0.34, 0.46), pan: side * R(0.45, 0.75) });
+    wire(clock, 's16', shaker, 'clk');
+    wire(shaker, 'hit', sh, 'trig');
+    wire(sh, 'out', out, 'in');
+    row(['euclid', 'metal']);
+    if (!has('drums', 'drumseq') || rng.chance(0.3)) {
+      const off = add('euclid', 250, { steps: 4, pulses: 1, rotate: 2, prob: 1 });
+      const oh = add('metal', 620, { metalMode: 'open', tune: R(0.45, 0.7), decay: R(0.2, 0.4), tone: R(0.55, 0.8), grit: R(0.1, 0.3), level: R(0.28, 0.38), pan: -side * R(0.35, 0.6) });
+      wire(clock, 's16', off, 'clk');
+      wire(off, 'hit', oh, 'trig');
+      wire(oh, 'out', out, 'in');
+      row(['euclid', 'metal']);
+    }
+    if (!has('perc4')) {
+      const steps = rng.pick([5, 7, 9, 11, 13]);
+      const eu = add('euclid', 250, { steps, pulses: Math.max(2, Math.round(steps * R(0.35, 0.55))), rotate: rng.int(0, steps - 1), prob: R(0.75, 1) });
+      const pc = add('perc4', 620, { tune: R(140, 520), pspread: R(0.3, 0.8), fm: R(0.2, 0.6), decay: R(0.15, 0.4), noise: R(0.1, 0.4), vari: rng.int(0, 7), level: R(0.26, 0.36), pan: -side * R(0.45, 0.75) });
+      wire(clock, 's16', eu, 'clk');
+      wire(eu, 'hit', pc, rng.pick(['trig2', 'trig3']));
+      if (rng.chance(0.4)) wire(eu, 'inv', pc, 'trig4');
+      wire(pc, 'out', out, 'in');
+      row(['euclid', 'perc4']);
+    }
   }
-  if (want.pluck && draws.pluck < want.pluck) {
-    const arp = add('chordarp', 250, { arpLen: rng.pick([8, 16]), chordType: rng.pick(['triad', 'seventh', 'sus']), every: rng.pick([1, 2]), oct: rng.pick([0, 1]), gate: R(0.2, 0.45) });
-    arp.pattern = generateArpGrid(rng);
-    const vco = add('vco', 620, { wave: rng.pick(['saw', 'square', 'triangle']), level: R(0.4, 0.55), glide: 0 });
-    const lpg = add('lpg', 960, { resp: R(0.25, 0.6), offset: 0, mode: 'both' });
-    const dly = add('delay', 1190, { time: rng.pick(['0.75', '1.5']), feedback: R(0.35, 0.55), tone: R(2500, 6000), mix: R(0.3, 0.45), stereo: 'stereo', pingpong: true });
-    wire(clock, rng.pick(['s8', 's16']), arp, 'clk');
-    wire(arp, 'cv', vco, 'note');
-    wire(arp, 'gate', lpg, 'trig');
+
+  if (!has('pad')) {
+    const movement = STABS.includes(fam) ? 'stab' : PULSES.includes(fam) ? 'pulse' : 'swell';
+    const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(rng.range(900, 2600)), level: R(0.22, 0.32) });
+    const rv = add('reverb', 960, { size: R(2, 4.5), mix: R(0.3, 0.45), stereo: 'stereo' });
+    wire(clock, 'out', pad, 'clk');
+    if (movement === 'stab') {
+      const dl = add('delay', 620, { time: rng.pick(['0.75', '1.5']), feedback: R(0.3, 0.5), tone: R(2000, 4500), mix: R(0.25, 0.4), stereo: 'stereo', pingpong: true });
+      wire(pad, 'out', dl, 'in');
+      wire(dl, 'out', rv, 'in');
+    } else wire(pad, 'out', rv, 'in');
+    wire(rv, 'out', out, 'in');
+    row(['pad', 'reverb']);
+  }
+
+  if (!has('lead', 'chordarp', 'multiseq', 'acid')) {
+    const random = rng.chance(0.4);
+    const src = random
+      ? add('randmem', 250, { memory: 0.5, length: rng.pick([6, 8, 12, 16]), tmode: rng.pick(['drums', 'cluster', 'coin']), xspread: R(0.3, 0.6), xbias: R(0.45, 0.65) })
+      : add('chordarp', 250, { arpLen: rng.pick([8, 16]), chordType: rng.pick(['triad', 'seventh', 'sus']), every: rng.pick([1, 2]), oct: rng.pick([0, 1]), gate: R(0.2, 0.45) });
+    if (!random) src.pattern = generateArpGrid(rng);
+    const vco = add('vco', 620, { wave: rng.pick(['saw', 'square', 'triangle']), level: R(0.36, 0.5) });
+    const lpg = add('lpg', 960, { resp: R(0.3, 0.7), mode: 'both' });
+    const dly = add('delay', 1190, { time: rng.pick(['0.75', '1.5']), feedback: R(0.35, 0.55), tone: R(3500, 8000), mix: R(0.3, 0.45), stereo: 'stereo', pingpong: true });
+    wire(clock, rng.pick(['s8', 's16']), src, random ? 'tclk' : 'clk');
+    wire(src, random ? 'x1' : 'cv', vco, 'note');
+    wire(src, random ? 't1' : 'gate', lpg, 'trig');
     wire(vco, 'out', lpg, 'in');
     wire(lpg, 'out', dly, 'in');
     wire(dly, 'out', out, 'in');
-    y += rowH(['chordarp', 'vco', 'lpg', 'delay']);
+    row([random ? 'randmem' : 'chordarp', 'vco', 'lpg', 'delay']);
   }
-  if (want.air && draws.air < want.air) {
-    const nz = add('noise', 250, { colour: 'pink', level: R(0.18, 0.28), pan: R(-0.3, 0.3) });
-    const sv = add('sieve', 620, { freq: R(300, 1200), spacing: R(0.35, 0.65), count: rng.int(4, 8), mode: rng.pick(['peak', 'notch']), rate: R(0.03, 0.12), ssweep: R(0.3, 0.7), spread: R(0.3, 0.8), mix: 1 });
-    wire(nz, 'out', sv, 'in');
-    wire(sv, 'out', out, 'in');
-    y += rowH(['noise', 'sieve']);
+
+  const acid = main.find((m) => m.type === 'acid');
+  if (acid) {
+    const send = add('vca', 620, { level: R(0.22, 0.34) });
+    const dl = add('delay', 960, { time: '0.75', feedback: R(0.35, 0.5), tone: R(3000, 6000), mix: 1, stereo: 'stereo', pingpong: true });
+    wire(acid, 'out', send, 'in');
+    wire(send, 'out', dl, 'in');
+    wire(dl, 'out', out, 'in');
+    row(['vca', 'delay']);
   }
-  return { ...p, modules: mod, cables };
+
+  if (!has('noise', 'drone')) {
+    if (fam === 'ambient' || rng.chance(0.25)) {
+      const dr = add('drone', 250, { wave: rng.pick(['saw', 'triangle']), interval: rng.pick(['root', 'fifth']), detune: R(8, 18), cutoff: Math.round(rng.range(400, 1100)), level: R(0.14, 0.22) });
+      const ch = add('chorus', 620, { rate: R(0.15, 0.6), depth: R(0.5, 0.9), mix: 0.6, stereo: 'stereo' });
+      wire(dr, 'out', ch, 'in');
+      wire(ch, 'out', out, 'in');
+      row(['drone', 'chorus']);
+    } else {
+      const nz = add('noise', 250, { colour: rng.pick(['pink', 'white']), level: R(0.1, 0.18), pan: -side * R(0.2, 0.4) });
+      const sv = add('sieve', 620, { freq: R(500, 2500), spacing: R(0.35, 0.65), count: rng.int(4, 8), mode: rng.pick(['peak', 'notch']), rate: R(0.03, 0.12), ssweep: R(0.3, 0.7), spread: R(0.5, 0.9), mix: 1 });
+      wire(nz, 'out', sv, 'in');
+      wire(sv, 'out', out, 'in');
+      row(['noise', 'sieve']);
+    }
+  }
+  // the layers add level: ease the master so the hits keep their punch (a master you changed yourself is left alone)
+  const d = createEmptyPatch().master;
+  const untouched = p.master.volume === d.volume && p.master.glue === d.glue;
+  return { ...p, modules: mod, cables, master: untouched ? { ...p.master, volume: 0.8, glue: 0.2 } : p.master };
+}
+
+/**
+ * Transitions, drawn as automation: a noise riser climbing into each drop, and the chords' filter closing at the top
+ * of a break and opening again by its end.
+ */
+export function addTransitions(p: Patch, rng: Rng): Patch {
+  const { parts } = p.song;
+  const out = p.modules.find((m) => m.type === 'output' && m.rack !== 'master');
+  if (!p.song.enabled || !out) return p;
+  const starts: number[] = [];
+  let at = 0;
+  for (const part of parts) {
+    starts.push(at);
+    at += part.bars;
+  }
+  const tick = 1 / 16;
+  const lanes: AutoLane[] = [];
+  const modules = [...p.modules];
+  const cables = [...p.cables];
+  const drops = parts.map((part, i) => (/Drop|Full|Bloom/.test(part.name) && i > 0 ? starts[i] : -1)).filter((b) => b >= 4);
+  if (drops.length) {
+    const y = Math.max(...modules.filter((m) => m.rack !== 'master').map((m) => m.y + estimateHeight(m.type))) + 60;
+    const riser: ModuleState = { ...createModule('noise', 250, y), params: { ...createModule('noise', 0, 0).params, colour: 'white', level: 0, tone: 2000 } };
+    modules.push(riser);
+    cables.push({ id: newId('c'), from: { module: riser.id, port: 'out' }, to: { module: out.id, port: 'in' } });
+    const top = Math.round(rng.range(0.16, 0.24) * 100) / 100;
+    const level: AutoPoint[] = [{ bar: 0, v: 0 }];
+    const tone: AutoPoint[] = [{ bar: 0, v: 900 }];
+    for (const b of drops) {
+      const from = b - (b >= 8 ? 4 : 2);
+      level.push({ bar: from, v: 0 }, { bar: b - tick, v: top }, { bar: b, v: 0 });
+      tone.push({ bar: from, v: 900 }, { bar: b - tick, v: 11000 }, { bar: b, v: 900 });
+    }
+    lanes.push({ id: newId('auto'), module: riser.id, param: 'level', points: level });
+    lanes.push({ id: newId('auto'), module: riser.id, param: 'tone', points: tone });
+  }
+  const pad = p.modules.find((m) => m.type === 'pad' && m.rack !== 'master' && !m.locked);
+  const br = parts.findIndex((part) => /Break|Air|Dub$/.test(part.name));
+  if (pad && br > 0 && typeof pad.params.cutoff === 'number') {
+    const base = pad.params.cutoff;
+    const from = starts[br];
+    const to = from + parts[br].bars;
+    lanes.push({
+      id: newId('auto'), module: pad.id, param: 'cutoff',
+      points: [{ bar: 0, v: base, hold: true }, { bar: from, v: Math.round(base * 0.3) }, { bar: to - tick, v: Math.round(Math.min(8000, base * 2)) }, { bar: to, v: base }],
+    });
+  }
+  if (!lanes.length) return p;
+  return { ...p, modules, cables, song: { ...p.song, automation: lanes } };
 }

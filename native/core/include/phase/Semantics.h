@@ -104,6 +104,38 @@ inline int partIndexAtBar(const SongSnapshot& s, int64_t songBar) noexcept
     return -1;
 }
 
+/** Value of an automation lane at song step `step` (16ths): linear between points, held when the earlier point
+ *  has `hold`; the first value before the first point, the last after the last. Points ascending by step. NaN when
+ *  there are no points. Mirrors automationValueAt in src/core/automation.ts. */
+inline double automationValueAt(const std::vector<AutoPointSnapshot>& pts, double step) noexcept
+{
+    if (pts.empty()) return std::nan("");
+    if (step <= pts.front().step) return pts.front().v;
+    if (step >= pts.back().step) return pts.back().v;
+    // last point at or before `step` (binary search: lanes hold up to a few thousand points)
+    size_t lo = 0, hi = pts.size() - 1;
+    while (hi - lo > 1)
+    {
+        const size_t mid = (lo + hi) / 2;
+        (pts[mid].step <= step ? lo : hi) = mid;
+    }
+    const AutoPointSnapshot& a = pts[lo];
+    const AutoPointSnapshot& b = pts[hi];
+    if (a.hold || !(b.step > a.step)) return a.v;
+    return a.v + (b.v - a.v) * (step - a.step) / (b.step - a.step);
+}
+
+/** Knob params the engine will not automate: a lane on one is ignored. Reverb SIZE rebuilds the impulse response and
+ *  its convolver (seconds of audio, debounced in ReverbState). Select / toggle params are never automated (TS keeps
+ *  numeric knobs only). */
+inline bool automatable(ModuleType type, std::string_view param) noexcept
+{
+    if (param.empty()) return false;
+    if (type == ModuleType::reverb && param == "size") return false;
+    if (param == "stereo") return false; // mono / stereo mode changes the graph (stereoOut, buffers)
+    return true;
+}
+
 /** Gate gain (1 or 0) a track should have during a master bar. Message thread (string compare). */
 inline int gateTargetAt(const SongSnapshot& s, std::string_view moduleId, int64_t bar, int64_t origin = 0, bool override_ = false)
 {

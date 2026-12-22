@@ -749,3 +749,391 @@ TEST_CASE("HARMONY in the engine: self clock when CLK is unpatched, the clock wh
         CHECK(rms(b.left, 4800, b.left.size()) > 0.005);
     }
 }
+
+// ---------------------------------------------------------------- MULTISEQ
+
+namespace
+{
+struct MsEv { uint8_t port; double time, midi, vel, dur; bool slide; };
+struct MsHost final : ModuleHost
+{
+    std::vector<MsEv> ev;
+    void activity(uint32_t, double, float) noexcept override {}
+    void note(uint32_t, double, uint8_t, float, float) noexcept override {}
+    double sampleRate() const noexcept override { return 48000; }
+    double now() const noexcept override { return 0; }
+    void emitNotePort(uint32_t, uint8_t port, const NoteEvent& e) noexcept override { ev.push_back({ port, e.time, e.midi, e.vel, e.dur, e.slide }); }
+    /** Events of one out port (track t's CV: 2t, gate 2t + 1, ACC 8 + t). */
+    std::vector<MsEv> on(uint8_t port) const
+    {
+        std::vector<MsEv> r;
+        for (const MsEv& e : ev)
+            if (e.port == port) r.push_back(e);
+        return r;
+    }
+};
+
+Step msStep(int deg, float w = 0.7f)
+{
+    Step s;
+    s.w = w;
+    s.deg = deg;
+    return s;
+}
+
+/** Every track empty (all rests). */
+MultiSeqParams msParams()
+{
+    MultiSeqParams p;
+    p.count = 64;
+    return p;
+}
+
+Harmony msHarmony()
+{
+    Harmony h;
+    h.key = 0; // C minor, one chord (i)
+    return h;
+}
+
+void msRun(MultiSeqState& st, const MultiSeqParams& p, const Harmony& h, MsHost& host, int from, int ticks)
+{
+    for (int i = from; i < from + ticks; ++i) st.onClock(p, h, Tick { i, i, i * kDur, kDur }, host);
+}
+
+std::vector<int> msMidi(const std::vector<MsEv>& ev)
+{
+    std::vector<int> m;
+    for (const MsEv& e : ev) m.push_back((int) std::lround(e.midi));
+    return m;
+}
+} // namespace
+
+TEST_CASE("MULTISEQ: NOTES plays its steps; LEN, DIV, OCT, ROOT, TRANS and GATE LEN")
+{
+    MultiSeqParams p = msParams();
+    for (int i = 0; i < 16; ++i) p.steps[i] = msStep(i % 13);
+    p.steps[1].oct = 1;
+    p.track[0].len = 4;
+    p.track[0].div = 2;
+    p.track[0].gateLen = 0.25;
+    MultiSeqState st(1);
+    st.seed(7);
+    MsHost host;
+    msRun(st, p, msHarmony(), host, 0, 12);
+    const std::vector<MsEv> cv = host.on(0);
+    CHECK(msMidi(cv) == std::vector<int> { 48, 61, 50, 51, 48, 61 });
+    CHECK(msMidi(host.on(1)) == msMidi(cv)); // the gate out carries the same notes
+    for (size_t i = 0; i < cv.size(); ++i)
+    {
+        CHECK(cv[i].time == doctest::Approx(2.0 * (double) i * kDur));
+        CHECK(cv[i].dur == doctest::Approx(0.25 * 2 * kDur));
+    }
+    CHECK(host.on(2).empty()); // the other tracks rest
+
+    p.track[0].oct = -1;
+    p.mroot = 3;
+    p.transPatched = true;
+    MultiSeqState moved(2);
+    MsHost h2;
+    moved.onNote(p, msHarmony(), 0, NoteEvent { 0, 62, 1, 1, false, false }, h2); // TRANS: two semitones up
+    msRun(moved, p, msHarmony(), h2, 0, 1);
+    CHECK(msMidi(h2.on(0)) == std::vector<int> { 48 - 12 + 3 + 2 });
+}
+
+TEST_CASE("MULTISEQ: RAT splits the step, SWING delays odd steps, CHANCE 0 plays nothing")
+{
+    MultiSeqParams p = msParams();
+    p.steps[0] = msStep(0);
+    p.steps[0].rat = 4;
+    p.steps[1] = msStep(2);
+    p.track[0].len = 2;
+    p.track[0].swing = 0.5;
+    MultiSeqState st(1);
+    MsHost host;
+    msRun(st, p, msHarmony(), host, 0, 2);
+    const std::vector<MsEv> ev = host.on(0);
+    REQUIRE(ev.size() == 5);
+    for (int k = 0; k < 4; ++k)
+    {
+        CHECK(ev[(size_t) k].time == doctest::Approx(k * kDur / 4));
+        CHECK(ev[(size_t) k].dur == doctest::Approx(0.5 * kDur / 4));
+    }
+    CHECK(ev[4].time == doctest::Approx(1.25 * kDur));
+
+    p.track[0].chance = 0;
+    MultiSeqState silent(2);
+    MsHost none;
+    msRun(silent, p, msHarmony(), none, 0, 8);
+    CHECK(none.ev.empty());
+}
+
+TEST_CASE("MULTISEQ: TIE holds the note with no new gate, SLD slides into its step")
+{
+    MultiSeqParams p = msParams();
+    p.steps[0] = msStep(0);
+    p.steps[1] = msStep(5);
+    p.steps[1].tie = true;
+    p.steps[3] = msStep(7);
+    p.steps[4] = msStep(3);
+    p.steps[4].slide = true;
+    p.track[0].len = 8;
+    MultiSeqState st(1);
+    MsHost host;
+    msRun(st, p, msHarmony(), host, 0, 8);
+    const std::vector<MsEv> ev = host.on(1);
+    REQUIRE(ev.size() == 3);
+    CHECK(ev[0].dur == doctest::Approx(1.5 * kDur)); // the step and half of the tied one
+    CHECK_FALSE(ev[0].slide);
+    CHECK(ev[1].time == doctest::Approx(3 * kDur));
+    CHECK(ev[1].slide); // step 4 slides in: step 3 is held into it
+    CHECK(ev[1].dur == doctest::Approx(1.02 * kDur));
+    CHECK_FALSE(ev[2].slide);
+}
+
+TEST_CASE("MULTISEQ: ARP counts chord tones over the CHORD input")
+{
+    MultiSeqParams p = msParams();
+    for (int i = 0; i < 5; ++i) p.steps[i] = msStep(i);
+    p.track[0].mode = MultiSeqTrack::arp;
+    p.track[0].len = 5;
+    p.chordPatched = true;
+    MultiSeqState st(1);
+    MsHost host;
+    st.onNote(p, msHarmony(), 1, NoteEvent { 0, 53, 1, 1, false, false }, host); // F
+    msRun(st, p, msHarmony(), host, 0, 5);
+    CHECK(msMidi(host.on(0)) == std::vector<int> { 53, 56, 60, 65, 68 }); // F Ab C, then up an octave
+
+    p.track[0].type = MultiSeqTrack::power;
+    MultiSeqState power(2);
+    MsHost h2;
+    power.onNote(p, msHarmony(), 1, NoteEvent { 0, 53, 1, 1, false, false }, h2);
+    msRun(power, p, msHarmony(), h2, 0, 5);
+    CHECK(msMidi(h2.on(0)) == std::vector<int> { 53, 60, 65, 72, 77 });
+}
+
+TEST_CASE("MULTISEQ: ARP follows the progression, AHEAD early, or another track's note")
+{
+    Harmony h = msHarmony();
+    h.progression = { 0, 3 };
+    h.barsPerChord = 1;
+    MultiSeqParams p = msParams();
+    p.steps[0] = msStep(0);
+    p.track[0].mode = MultiSeqTrack::arp;
+    p.track[0].len = 1;
+    auto at = [&](const MultiSeqParams& q, int tick) {
+        MultiSeqState st(1);
+        MsHost host;
+        st.onClock(q, h, Tick { tick, tick, tick * kDur, kDur }, host);
+        return msMidi(host.on(0));
+    };
+    CHECK(at(p, 12) == std::vector<int> { 48 });
+    CHECK(at(p, 16) == std::vector<int> { 53 });
+    p.track[0].ahead = 4;
+    CHECK(at(p, 12) == std::vector<int> { 53 });
+
+    // track A arpeggiates over track B's current note (B is read first although it comes second)
+    p.track[0].ahead = 0;
+    p.track[0].src = 2;
+    p.steps[16] = msStep(7); // G
+    p.steps[0] = msStep(1);
+    CHECK(at(p, 0) == std::vector<int> { 58 }); // the third of G in C minor: Bb
+}
+
+TEST_CASE("MULTISEQ: FOLLOW plays its own notes on each hit of its SRC")
+{
+    MultiSeqParams p = msParams();
+    p.steps[0] = msStep(0);
+    p.steps[2] = msStep(0);
+    p.steps[2].rat = 2;
+    p.track[0].len = 4;
+    for (int i = 0; i < 16; ++i) p.steps[16 + i] = msStep(i % 13);
+    p.track[1].mode = MultiSeqTrack::follow;
+    p.track[1].src = 1;
+    p.track[1].div = 8; // (FOLLOW ignores DIV)
+    MultiSeqState st(1);
+    MsHost host;
+    msRun(st, p, msHarmony(), host, 0, 4);
+    const std::vector<MsEv> a = host.on(0), b = host.on(2);
+    REQUIRE(b.size() == 3);
+    CHECK(msMidi(b) == std::vector<int> { 48, 49, 50 });
+    for (size_t i = 0; i < 3; ++i) CHECK(b[i].time == doctest::Approx(a[i].time));
+    CHECK(b[1].dur == doctest::Approx(0.5 * kDur / 2)); // half of the ratchet hit
+
+    // SRC CHORD: a hit per CHORD note
+    p.track[1].src = 0;
+    MultiSeqState chord(2);
+    MsHost h2;
+    chord.onNote(p, msHarmony(), 1, NoteEvent { 0, 60, 1, kDur, false, false }, h2);
+    chord.onNote(p, msHarmony(), 1, NoteEvent { kDur, 60, 1, kDur, false, false }, h2);
+    CHECK(msMidi(h2.on(2)) == std::vector<int> { 48, 49 });
+
+    // two tracks following each other have no source
+    p.track[0].mode = MultiSeqTrack::follow;
+    p.track[0].src = 2;
+    p.track[1].src = 1;
+    MultiSeqState loop(3);
+    MsHost h3;
+    msRun(loop, p, msHarmony(), h3, 0, 8);
+    CHECK(h3.ev.empty());
+}
+
+TEST_CASE("MULTISEQ: EVOLVE mutates each loop, is home again every 8th, and repeats for a seed")
+{
+    MultiSeqParams p = msParams();
+    for (int i = 0; i < 16; i += 2) p.steps[i] = msStep(i % 13);
+    p.track[0].evolve = 0.85;
+    p.track[0].seed = 5;
+    auto loops = [](const MultiSeqParams& q, uint32_t seed) {
+        MultiSeqState st(1);
+        st.seed(seed);
+        MsHost host;
+        msRun(st, q, msHarmony(), host, 0, 16 * 17);
+        std::vector<std::vector<std::array<double, 3>>> out(17);
+        for (const MsEv& e : host.on(0))
+        {
+            const double step = e.time / kDur;
+            const int loop = (int) (step / 16 + 1e-9);
+            out[(size_t) loop].push_back({ step - 16 * loop, e.midi, e.vel });
+        }
+        return out;
+    };
+    const auto a = loops(p, 1);
+    CHECK(a[0].size() == 8);
+    CHECK(a[8] == a[0]);
+    CHECK(a[16] == a[0]);
+    int differ = 0;
+    for (int i = 1; i < 8; ++i) differ += a[(size_t) i] != a[0];
+    CHECK(differ >= 4);
+    CHECK(loops(p, 999) == a); // SEED fixes it, whatever the module's seed
+    p.track[0].seed = 6;
+    CHECK(loops(p, 1) != a);
+    p.track[0].seed = 0; // from the module
+    CHECK(loops(p, 1) == loops(p, 1));
+    CHECK(loops(p, 1) != loops(p, 2));
+    p.track[0].seed = 5;
+    p.track[0].evolve = 1; // accumulates: loop 8 is not home
+    const auto acc = loops(p, 1);
+    CHECK(acc[8] != acc[0]);
+}
+
+TEST_CASE("MULTISEQ: ACC gates on accented steps and the VEL outs hold the velocity")
+{
+    MultiSeqParams p = msParams();
+    p.steps[0] = msStep(0, 1.0f);
+    p.steps[1] = msStep(0, 0.7f);
+    p.track[0].len = 2;
+    MultiSeqState st(1);
+    MsHost host;
+    msRun(st, p, msHarmony(), host, 0, 2);
+    const std::vector<MsEv> acc = host.on(8);
+    REQUIRE(acc.size() == 1);
+    CHECK(acc[0].time == doctest::Approx(0.0));
+    std::vector<float> v((size_t) (48000 * kDur * 2));
+    st.renderVel(0, v.data(), (int) v.size(), grid48(), 0);
+    CHECK(v[10] == doctest::Approx(1.0f));
+    CHECK(v.back() == doctest::Approx(0.7f));
+}
+
+TEST_CASE("MULTISEQ in the engine: clocked, it drives an acid voice")
+{
+    NotePattern np;
+    np.length = 64;
+    np.steps.assign(64, Step {});
+    for (int i = 0; i < 16; i += 4) np.steps[(size_t) i] = msStep(i % 13, 1.0f);
+    ModuleSnapshot ms;
+    ms.id = "ms";
+    ms.type = ModuleType::multiseq;
+    ms.params = { { "a_gatelen", 0.5 }, { "a_div", 1.0 } };
+    ms.pattern = np;
+    PatchSnapshot s;
+    s.bpm = 120;
+    s.modules = { modClock(), ms, acidModule(), outputModule() };
+    s.cables = { cable("c1", "clk", "s16", "ms", "clk"), cable("n1", "ms", "macv", "acd", "cv"), cable("a1", "acd", "out", "out", "in") };
+    const Render r = renderLive(s, 3.9);
+    const std::vector<double> t = noteTimesOf(s, r, "acd");
+    REQUIRE(t.size() == 8); // a note every 4 sixteenths = 0.5 s
+    CHECK(t[1] - t[0] == doctest::Approx(0.5).epsilon(0.01));
+    CHECK(rms(r.left, 0, r.left.size()) > 0.005);
+}
+
+TEST_CASE("MULTISEQ: CHANCE draws anew after each RESET")
+{
+    MultiSeqParams p = msParams();
+    for (int i = 0; i < 16; ++i) p.steps[i] = msStep(0);
+    p.track[0].chance = 0.5;
+    MultiSeqState st(1);
+    st.seed(3);
+    MsHost host;
+    for (int i = 0; i < 16 * 4; ++i)
+    {
+        if (i % 16 == 0) st.onReset(Tick { i, i, i * kDur, kDur });
+        st.onClock(p, msHarmony(), Tick { i, i, i * kDur, kDur }, host);
+    }
+    std::array<std::vector<int>, 4> bars;
+    for (const MsEv& e : host.on(0))
+    {
+        const int step = (int) std::lround(e.time / kDur);
+        bars[(size_t) (step / 16)].push_back(step % 16);
+    }
+    CHECK((bars[0] != bars[1] || bars[1] != bars[2] || bars[2] != bars[3]));
+}
+
+TEST_CASE("MULTISEQ in the engine: CHORD roots the ARP, VEL drives a VCA")
+{
+    NotePattern np;
+    np.length = 64;
+    np.steps.assign(64, Step {});
+    for (int i = 0; i < 16; ++i) np.steps[(size_t) i] = msStep(i % 3, 1.0f);
+    ModuleSnapshot ms;
+    ms.id = "ms";
+    ms.type = ModuleType::multiseq;
+    ms.pattern = np;
+    // HARMONY ROOT -> CHORD: the ARP counts the tones of its chord (C minor: C Eb G)
+    {
+        ModuleSnapshot hm;
+        hm.id = "hm";
+        hm.type = ModuleType::harmony;
+        hm.params = { { "hkey", std::string("0") }, { "hscale", std::string("minor") }, { "hbars", 8.0 } };
+        ModuleSnapshot arp = ms;
+        arp.params = { { "a_mode", std::string("arp") } };
+        PatchSnapshot s;
+        s.bpm = 120;
+        s.key = 0;
+        s.modules = { modClock(), hm, arp, acidModule(), outputModule() };
+        s.cables = { cable("c1", "clk", "s16", "ms", "clk"), cable("n0", "hm", "hroot", "ms", "chord"), cable("n1", "ms", "macv", "acd", "cv"),
+                     cable("a1", "acd", "out", "out", "in") };
+        const Render r = renderLive(s, 2.0);
+        const uint32_t acd = handleIn(s, "acd");
+        int n = 0;
+        std::map<int, int> pcs;
+        for (const NoteAt& note : r.notes)
+            if (note.note.sourceHandle == acd) ++n, ++pcs[note.note.midi % 12];
+        CHECK(n >= 12);
+        CHECK(pcs.size() == 3);
+        CHECK(pcs.count(0) == 1);
+        CHECK(pcs.count(3) == 1);
+        CHECK(pcs.count(7) == 1);
+    }
+    // A VEL -> VCA AMP: the oscillator sounds only while the track has a velocity
+    {
+        auto render = [&](const NotePattern& pat) {
+            ModuleSnapshot seq = ms;
+            seq.pattern = pat;
+            ModuleSnapshot vca;
+            vca.id = "vca";
+            vca.type = ModuleType::vca;
+            PatchSnapshot s;
+            s.bpm = 120;
+            s.modules = { modClock(), seq, oscModule(), vca, outputModule() };
+            s.cables = { cable("c1", "clk", "s16", "ms", "clk"), cable("a1", "osc", "out", "vca", "in"), cable("a2", "vca", "out", "out", "in"),
+                         cable("m1", "ms", "mavel", "vca", "amp") };
+            return renderLive(s, 1.0);
+        };
+        NotePattern rests = np;
+        rests.steps.assign(64, Step {});
+        const Render on = render(np), off = render(rests);
+        CHECK(rms(off.left, 4800, off.left.size()) < 1e-4);
+        CHECK(rms(on.left, 4800, on.left.size()) > 0.02);
+    }
+}

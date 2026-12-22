@@ -168,6 +168,7 @@ void modRenderSources(CompiledGraph& g, int count, const TimeGrid& grid, int64_t
         else if (o.rand) o.rand->renderSmooth(t.buf, count, grid, f0);
         else if (o.drumseq) o.drumseq->renderVel(t.tapPort, t.buf, count, grid, f0);
         else if (o.step) o.step->renderVel(t.buf, count, grid, f0);
+        else if (o.multiseq) o.multiseq->renderVel(t.tapPort, t.buf, count, grid, f0);
         else if (o.randmem) std::memcpy(t.buf, o.randmem->tap(t.tapPort), sizeof(float) * (size_t) count);
     }
 }

@@ -1,4 +1,5 @@
 // Declarative description of every module type: ports, params, look.
+import { faceOf } from './faces';
 import type { ModuleType, ParamDef, ParamValue, PortDef } from './types';
 
 export interface ModuleSpec {
@@ -47,6 +48,28 @@ const clkAux = (id: string, label: string): PortDef => ({ id, label, type: 'cloc
 const gateOut = (id: string, label: string): PortDef => ({ id, label, type: 'gate', dir: 'out' });
 const cutMod: PortDef = { id: 'cut', label: 'CUT', type: 'mod', dir: 'in' };
 /** L / R outs of a stereo-capable module (a mono signal comes out of both). */
+/** MULTISEQ's tracks and the params each has, `a_mode` .. `d_ahead` (the labels carry the track letter: automation lanes). */
+export const MS_TRACKS = ['a', 'b', 'c', 'd'] as const;
+function multiseqTrackParams(t: string): ParamDef[] {
+  const T = t.toUpperCase();
+  const k = (id: string, label: string, min: number, max: number, def: number, extra: Partial<ParamDef> = {}) => knob(`${t}_${id}`, `${T} ${label}`, min, max, def, extra);
+  const s = (id: string, label: string, options: { value: string; label: string }[], def: string) => sel(`${t}_${id}`, `${T} ${label}`, options, def);
+  return [
+    s('mode', 'MODE', optsL(['notes', 'Notes'], ['arp', 'Arp'], ['follow', 'Follow']), 'notes'),
+    s('src', 'SRC', optsL(['chord', 'Chord'], ...MS_TRACKS.map((x): [string, string] => [x, x.toUpperCase()])), 'chord'),
+    k('div', 'DIV', 1, 128, 1, { int: true }),
+    k('len', 'LENGTH', 1, 16, 16, { int: true }),
+    k('oct', 'OCT', -2, 2, 0, { int: true }),
+    k('gatelen', 'GATE', 0.05, 1, 0.5),
+    k('chance', 'CHANCE', 0, 1, 1),
+    k('swing', 'SWING', 0, 1, 0),
+    k('human', 'HUMAN', 0, 1, 0),
+    k('evolve', 'EVOLVE', 0, 1, 0),
+    k('seed', 'SEED', 0, 99, 0, { int: true }),
+    s('type', 'TYPE', optsL(['triad', 'Triad'], ['seventh', '7th'], ['ninth', '9th'], ['sus', 'Sus'], ['power', 'Power']), 'triad'),
+    k('ahead', 'AHEAD', 0, 4, 0, { int: true }),
+  ];
+}
 const lrOuts: PortDef[] = [{ id: 'l', label: 'L', type: 'audio', dir: 'out', aux: true }, { id: 'r', label: 'R', type: 'audio', dir: 'out', aux: true }];
 
 const waves = optsL(['saw', 'Saw'], ['square', 'Sqr'], ['triangle', 'Tri'], ['sine', 'Sine']);
@@ -1410,6 +1433,29 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ] as ParamDef[]).map((p) => ({ ...p, omitDefault: true })),
     description: 'A chord progression: every BARS bars the next of LENGTH chords (a scale degree per slot, 1-8) sounds on ROOT, 3RD, 5TH and 7TH, shaped by COLOR; BASS is the root an octave down and CHANGE pulses on each chord. LEAD moves each output the least it can. Notes on IN 1-4 are moved along the scale to the nearest tone of the chord (the BASS IN input gets the root). PUSH makes the chord change up to 4 sixteenths early. Counts the master 16ths until CLK is patched.',
   },
+  multiseq: {
+    type: 'multiseq',
+    label: 'Multiseq',
+    short: 'MSQ',
+    category: 'source',
+    color: '#ffd166',
+    width: 468,
+    patterned: true,
+    ports: [
+      clkIn, rstIn,
+      { id: 'trans', label: 'TRANS', type: 'note', dir: 'in', aux: true }, { id: 'chord', label: 'CHORD', type: 'note', dir: 'in', aux: true },
+      ...MS_TRACKS.flatMap((t): PortDef[] => [{ id: `m${t}cv`, label: `${t.toUpperCase()} CV`, type: 'note', dir: 'out' }, gateOut(`m${t}gate`, `${t.toUpperCase()} GATE`)]),
+      ...MS_TRACKS.map((t): PortDef => ({ ...gateOut(`m${t}acc`, `${t.toUpperCase()} ACC`), aux: true })),
+      ...MS_TRACKS.map((t): PortDef => ({ id: `m${t}vel`, label: `${t.toUpperCase()} VEL`, type: 'mod', dir: 'out', aux: true })),
+    ],
+    params: ([
+      sel('edit', 'EDIT', optsL(...MS_TRACKS.map((t): [string, string] => [t, t.toUpperCase()])), 'a'),
+      knob('mroot', 'ROOT', -6, 6, 0, { int: true }),
+      sel('mscale', 'SCALE', optsL(['patch', 'Patch'], ['minor', 'Minor'], ['dorian', 'Dorian'], ['phrygian', 'Phryg'], ['major', 'Major']), 'patch'),
+      ...MS_TRACKS.flatMap(multiseqTrackParams),
+    ] as ParamDef[]).map((p) => ({ ...p, omitDefault: true })),
+    description: 'Four note tracks of 16 steps, each on every DIV-th clock. NOTES plays the steps, ARP counts chord tones over another track, the CHORD input or the patch progression, FOLLOW plays its own notes on every hit of SRC. A-D above the grid picks the track the grid and knobs edit. ACC gates on accented steps, VEL holds the velocity.',
+  },
   mixer: {
     type: 'mixer',
     label: 'Mixer',
@@ -1474,7 +1520,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq'];
 export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
@@ -1487,57 +1533,20 @@ export function portDef(type: ModuleType, portId: string, dir: 'in' | 'out'): Po
   return SPECS[type].ports.find((p) => p.id === portId && p.dir === dir);
 }
 
-/** Panel geometry, shared by the rack drawing (src/logic/view.ts) and the generators' placement (estimateHeight).
- *  A panel is: a 40 px title row, a widget area (drum grid, step strip, filter curve, meter), the knob grid, then a jack bay
- *  along the bottom with a label under every jack: inputs fill it from the left, outputs from the right. */
-export const PANEL_HEAD = 40;
-export const KNOB_W = 54;
-export const KNOB_H = 66;
-export const JACK_W = 44;
-export const JACK_H = 46;
+/** Height of every panel; its width and the places of its controls and jacks come from faces.ts. */
+export { PANEL_H } from './faces';
 
 /** The knobs, selects and toggles a panel draws (pan and the stereo switch live in the module menu). */
 export function panelParams(type: ModuleType): ParamDef[] {
-  return SPECS[type].params.filter((d) => !/^pan\d?$/.test(d.id) && d.id !== 'stereo');
+  // MULTISEQ shows one track's knobs (the A ones; the panel swaps in the edited track's) and draws `edit` above its grid
+  const hidden = (id: string) => type === 'multiseq' && (id === 'edit' || /^[bcd]_/.test(id));
+  return SPECS[type].params.filter((d) => !/^pan\d?$/.test(d.id) && d.id !== 'stereo' && !hidden(d.id));
 }
 
-export function widgetHeight(type: ModuleType): number {
-  if (type === 'drums' || type === 'drumseq' || type === 'chordarp') return 118;
-  if (type === 'acidseq' || type === 'stepseq') return 112; // the note grid and its flag rows
-  if (type === 'seq16') return 88;
-  if (SPECS[type].patterned) return 44;
-  if (type === 'lowpass' || type === 'highpass') return 44;
-  if (type === 'pad') return 28;
-  if (type === 'lfo' || type === 'compressor') return 16;
-  if (type === 'clock') return 26; // tempo readout
-  return 0;
-}
-
-export function panelLayout(type: ModuleType) {
-  const spec = SPECS[type];
-  const cols = type === 'clock' ? 2 : Math.max(1, Math.floor((spec.width - 36) / KNOB_W));
-  const cells = panelParams(type).length + (type === 'clock' ? 2 : 0); // the clock also shows the song's BPM and SWING
-  const knobRows = Math.ceil(cells / cols);
-  const widgetH = widgetHeight(type);
-  const jackCols = Math.max(1, Math.floor((spec.width - 16) / JACK_W));
-  const nIn = spec.ports.filter((p) => p.dir === 'in').length;
-  const nOut = spec.ports.length - nIn;
-  // all jacks in one row: inputs from the left, outputs from the right; otherwise the outputs start on their own row
-  const oneRow = nIn + nOut <= jackCols;
-  const outStart = oneRow ? jackCols - nOut : Math.ceil(nIn / jackCols) * jackCols;
-  const jackRows = oneRow ? (nIn + nOut ? 1 : 0) : Math.ceil(nIn / jackCols) + Math.ceil(nOut / jackCols);
-  const jackTop = PANEL_HEAD + widgetH + knobRows * KNOB_H + 4;
-  const h = jackTop + jackRows * JACK_H + (jackRows ? 18 : 14);
-  return { cols, knobRows, widgetH, jackTop, jackCols, jackRows, outStart, h };
-}
+for (const type of Object.keys(SPECS) as ModuleType[]) SPECS[type].width = faceOf(type).width;
 
 /** Centre of a jack inside its panel. */
-export function portOffset(type: ModuleType, portId: string, dir: 'in' | 'out'): { x: number; y: number } {
-  const spec = SPECS[type];
-  const L = panelLayout(type);
-  const ins = spec.ports.filter((p) => p.dir === 'in');
-  const outs = spec.ports.filter((p) => p.dir === 'out');
-  const slot = dir === 'in' ? Math.max(0, ins.findIndex((p) => p.id === portId)) : L.outStart + Math.max(0, outs.findIndex((p) => p.id === portId));
-  const left = (spec.width - L.jackCols * JACK_W) / 2;
-  return { x: left + (slot % L.jackCols) * JACK_W + JACK_W / 2, y: L.jackTop + Math.floor(slot / L.jackCols) * JACK_H + 28 }; // label above, jack below
+export function portOffset(type: ModuleType, portId: string): { x: number; y: number } {
+  const [x, y] = faceOf(type).jacks[portId] ?? [0, 0];
+  return { x, y };
 }

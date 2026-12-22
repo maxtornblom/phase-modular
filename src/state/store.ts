@@ -7,6 +7,8 @@ export interface AppState {
   selected: string | null;
   /** incremented to ask the workspace to fit all modules into view */
   fitTick: number;
+  /** automation lanes whose knob is being dragged right now (transient: not saved, not undoable); left out of the engine patch */
+  heldLanes: ReadonlySet<string>;
 }
 
 type Listener = () => void;
@@ -22,7 +24,7 @@ const COALESCE_MS = 700;
 const HISTORY_LIMIT = 100;
 
 class Store {
-  private state: AppState = { patch: createEmptyPatch(), selected: null, fitTick: 0 };
+  private state: AppState = { patch: createEmptyPatch(), selected: null, fitTick: 0, heldLanes: new Set<string>() };
   private listeners = new Set<Listener>();
 
   get = (): AppState => this.state;

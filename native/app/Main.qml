@@ -30,6 +30,7 @@ Window {
         Component.onCompleted: {
             if (Qt.application.arguments.indexOf("--no-autosave") >= 0) setAutosaveAllowed(false)   // screenshots and tests: never replace the user's rack
             openAudio()
+            setAuditions(Qt.application.arguments.indexOf("--no-autosave") < 0)   // (screenshots and tests roll as they come)
             if (logicPath !== "" && (window.arg("--fresh") !== "" || Qt.application.arguments.indexOf("--fresh") >= 0 || !restoreAutosave())) run("phase.actions.randomizeAll('acid')")
             if (window.arg("--run=") !== "") run(window.arg("--run="))   // e.g. --run=phase.song.autoArrangeSong()
         }
@@ -58,6 +59,7 @@ Window {
     Binding { target: Prefs; property: "knobSensitivity"; value: engine.settings.knobSensitivity || 1 }
     Binding { target: Prefs; property: "straightCables"; value: engine.settings.cableStyle === "straight" }
     Binding { target: Prefs; property: "tidyCables"; value: engine.settings.cableStyle === "tidy" }
+    Binding { target: Prefs; property: "showScope"; value: engine.settings.showScope !== false }
     Binding { target: Prefs; property: "showMeters"; value: engine.settings.showMeters !== false }
     ExportDialog { id: exportDialog; engine: engine }
     SettingsDialog { id: settingsDialog; engine: engine; menu: menu }
@@ -65,7 +67,7 @@ Window {
     WelcomeDialog { id: welcomeDialog; engine: engine; onOpenFileRequested: openDialog.open() }
     Component.onCompleted: { if (engine.hasLogic) Help.load(engine); Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--focus=") !== "") focusTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
 
-    Timer { id: fitTimer; interval: 700; onTriggered: racksPanel.rack.fit(0.4) }   // --fit: after the start-up fit request
+    Timer { id: fitTimer; interval: 700; onTriggered: racksPanel.rack.fit() }   // --fit: after the start-up fit request
     Timer { // --focus=bass: zoom to the first module of that type and select it (screenshots)
         id: focusTimer; interval: 800
         onTriggered: { for (const m of engine.layout) if (m.type === arg("--focus=")) { racksPanel.rack.zoomToModule(m.id); racksPanel.rack.select(m.id, false); break } }
@@ -77,20 +79,17 @@ Window {
         engine: engine; menu: menu
         width: parent.width
         visible: engine.hasLogic
-        arrangeShown: window.shown.indexOf("arrange") >= 0
         onOpenRequested: openDialog.open()
         onSaveRequested: saveDialog.open()
         onExportRequested: exportDialog.open()
         onWelcomeRequested: welcomeDialog.open()
         onSettingsRequested: settingsDialog.open()
-        onStylesRequested: styleManager.open()
-        onArrangeToggled: window.showPanel("arrange", true)
     }
-    property string partMode: topBar.partMode
     // while a dialog is open the main window behind it ignores the mouse, wheel included (scrolling a dialog must not zoom the rack)
     readonly property bool dialogOpen: exportDialog.visible || settingsDialog.visible || welcomeDialog.visible || styleManager.visible
 
-    BottomBar { z: 5; anchors.bottom: parent.bottom; width: parent.width; engine: engine; visible: engine.hasLogic }
+    function toggleScope() { engine.setSetting("showScope", !Prefs.showScope) }
+    Shortcut { sequence: "W"; enabled: engine.hasLogic; onActivated: window.toggleScope() }
 
     Shortcut { sequence: "Ctrl+1"; onActivated: window.showPanel("racks", false) }
     Shortcut { sequence: "Ctrl+2"; onActivated: window.showPanel("mixer", false) }
@@ -127,27 +126,79 @@ Window {
         const i = order.indexOf(shown.length ? shown[0] : "racks")
         shown = [order[(i + 1) % order.length]]
     }
+    Connections { target: Prefs; function onRevealAutomation(id) { window.showPanel("arrange", false); revealTimer.lane = id; revealTimer.restart() } }
+    Timer { id: revealTimer; property string lane: ""; interval: 80; onTriggered: arrangePanel.revealLane(lane) }   // after the panel has its size
     function goToSource(id) { showPanel("racks", false); racksPanel.focusModule(id) }
 
-    Row {
+    readonly property var categories: engine.hasLogic ? engine.eval("phase.categories") : []
+    readonly property real leftWidth: !engine.hasLogic ? 8 : sidebarOpen ? 212 : 44
+    function needRack() { if (shown.indexOf("racks") < 0) showPanel("racks", false) }   // something was added from the browser: show where it went
+
+    Rail {
+        z: 5   // above the panels, like the top bar (the rack's Shapes can draw past its clip)
+        y: topBar.height; height: parent.height - y
+        enabled: !window.dialogOpen
+        visible: engine.hasLogic && !window.sidebarOpen
+        shown: window.shown; categories: window.categories
+        onPick: (id, add) => window.showPanel(id, add)
+        onOpenAt: (group) => { window.sidebarOpen = true; sidebar.openAt(group) }
+    }
+    Sidebar {
+        id: sidebar
+        z: 5
+        y: topBar.height; width: window.leftWidth; height: parent.height - y
+        enabled: !window.dialogOpen
+        visible: engine.hasLogic && window.sidebarOpen
+        engine: engine
+        categories: window.categories; shown: window.shown
+        masterView: engine.rackView === "master"
+        onPick: (id, add) => window.showPanel(id, add)
+        onToggleSidebar: window.sidebarOpen = false
+        onOpenRequested: openDialog.open()
+        onStylesRequested: styleManager.open()
+        onAddRackFile: (text) => { window.needRack(); racksPanel.addRackFile(text) }
+        onAddSnippet: (name) => { window.needRack(); racksPanel.addSnippet(name) }
+        onAdd: (type) => { window.needRack(); racksPanel.addModule(type) }
+        onDragging: (item, sx, sy) => { ghost.item = item; ghost.x = sx + 10; ghost.y = sy + 6 }
+        onDropped: (type, w, sx, sy) => { if (window.shown.indexOf("racks") >= 0) racksPanel.dropModule(type, w, sx, sy) }
+    }
+    Rectangle { // the module in the hand while dragging from the browser
+        id: ghost
+        property var item: null
+        visible: item !== null; z: 40
+        width: ghostLabel.width + 28; height: 28; radius: 5
+        color: Theme.selected; border.width: 1; border.color: item ? item.color : "#fff"
+        opacity: 0.9
+        Text { id: ghostLabel; anchors.centerIn: parent; text: ghost.item ? ghost.item.label : ""; color: Theme.text; font.pixelSize: 12; font.weight: Font.Medium }
+    }
+    ActionBar {
+        id: actionBar
+        z: 5
+        x: window.leftWidth; y: topBar.height + 6; width: parent.width - x - 8
+        enabled: !window.dialogOpen
+        visible: engine.hasLogic
+        engine: engine; menu: menu
+        onStylesRequested: styleManager.open()
+    }
+    BottomBar {
+        id: bottomBar
+        z: 5
+        x: window.leftWidth; y: parent.height - height - 8; width: parent.width - x - 8
+        enabled: !window.dialogOpen
+        visible: engine.hasLogic
+        engine: engine
+        onScopeToggled: window.toggleScope()
+    }
+
+    Item {
         id: body
         enabled: !window.dialogOpen
-        x: 0; y: engine.hasLogic ? 156 : 56
-        width: parent.width; height: parent.height - y - (engine.hasLogic ? 88 : 0)
+        x: window.leftWidth; y: engine.hasLogic ? actionBar.y + actionBar.height + 8 : 56
+        width: parent.width - x - 8; height: (engine.hasLogic ? bottomBar.y : parent.height) - y - 8
 
-        Rail {
-            z: 5   // above the panels, like the top bar (the rack's Shapes can draw past its clip)
-            height: parent.height
-            visible: engine.hasLogic
-            shown: window.shown; sidebarOpen: window.sidebarOpen
-            onPick: (id, add) => window.showPanel(id, add)
-            onToggleSidebar: window.sidebarOpen = !window.sidebarOpen
-        }
-
-        Item { width: 8; height: 1 }
         SplitView {
             id: split
-            width: parent.width - (engine.hasLogic ? 48 : 0) - 16; height: parent.height - 8
+            anchors.fill: parent
             orientation: Qt.Vertical
             handle: Rectangle { implicitHeight: 8; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 60; height: 3; radius: 2; color: SplitHandle.pressed ? Theme.accent : SplitHandle.hovered ? Theme.border : "transparent" } }
 
@@ -160,7 +211,7 @@ Window {
                 RacksPanel {
                     id: racksPanel
                     anchors.fill: parent
-                    engine: engine; sidebarOpen: window.sidebarOpen
+                    engine: engine
                     onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
                 }
             }

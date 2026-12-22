@@ -1,0 +1,19 @@
+// How a rendered rack measures up as a mix: Random auditions a few racks offline and keeps the best (native/app).
+#pragma once
+
+namespace phase
+{
+struct RackFeatures
+{
+    double level = -120;  // RMS of the mid, dBFS
+    double crest = 0;     // peak over RMS, dB
+    double width = -120;  // side over mid, dB (0 = as much side as mid)
+    double band[5] {};    // share of the energy, dB: below 100 Hz, 100-300, 300-1k, 1k-4k, above 4k
+    double hits = 0;      // onsets per second
+    double dip = 0;       // the quietest second against the average, dB
+};
+
+RackFeatures rackFeatures(const float* left, const float* right, int frames, double sampleRate);
+/** 0 = right in the range of the reference tracks; grows with every feature that falls outside it. */
+double rackPenalty(const RackFeatures&);
+} // namespace phase

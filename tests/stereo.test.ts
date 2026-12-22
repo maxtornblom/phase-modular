@@ -5,7 +5,7 @@ import { SPECS, EFFECT_TYPES, defaultParams } from '../src/core/moduleSpecs';
 import { cableIsValid } from '../src/core/semantics';
 import { MODULAR_NATIVE_ONLY } from '../src/engine/registry';
 import { createModule, parsePatch, serializePatch } from '../src/core/patch';
-import { panelLayout } from '../src/core/moduleSpecs';
+import { faceOf } from '../src/core/faces';
 import { PARAM_HELP } from '../src/core/help';
 import { patchView } from '../src/logic/view';
 import { toEnginePatch } from '../src/engine-client/protocol';
@@ -39,9 +39,9 @@ describe('stereo pan params', () => {
 
   it('new modules and panel heights are unchanged by the pan knob', () => {
     expect(Object.keys(createModule('bass', 0, 0).params)).not.toContain('pan');
-    // estimateHeight counts only the visible knobs: perc (2 knobs, 2 columns) is still one row
+    // the panel shows only the visible knobs
     expect(SPECS.perc.params.filter((d) => !d.omitDefault).length).toBe(2);
-    expect(panelLayout('perc').knobRows).toBe(1);
+    expect(faceOf('perc').controls.pan).toBeUndefined();
   });
 
   it('an old file without pan loads and re-serializes unchanged, and reaches the engine without pan', () => {
@@ -121,7 +121,7 @@ describe('stereo effects and width', () => {
   });
 
   it('panel heights and the Qt rack layout ignore the stereo switch (no UI for it yet)', () => {
-    expect(panelLayout('tremolo').knobRows).toBe(1);
+    expect(faceOf('tremolo').controls.stereo).toBeUndefined();
     const p = parsePatch(JSON.stringify({ version: 1, bpm: 120, modules: STEREO_FX.map((t, i) => ({ id: `f${i}`, type: t, x: 0, y: 0, params: { ...defaultParams(t), stereo: 'stereo' }, locked: false })), cables: [] }));
     for (const l of patchView(p).layout) expect(l.params.some((d) => d.id === 'stereo'), l.id).toBe(false);
   });

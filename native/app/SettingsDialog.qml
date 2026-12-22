@@ -113,6 +113,10 @@ Item {
                     label: "Show activity meters"
                     Switch2 { on: root.s.showMeters !== false; onToggled: (v) => root.engine.setSetting("showMeters", v) }
                 }
+                Row2 {
+                    label: "Show the sound display"; hint: "The scope and spectrum in the bottom bar (W)"
+                    Switch2 { on: root.s.showScope !== false; onToggled: (v) => root.engine.setSetting("showScope", v) }
+                }
 
                 Section { text: "FILES" }
                 Row2 {

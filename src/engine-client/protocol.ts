@@ -11,6 +11,13 @@ export const BRIDGE_EVT_EVENT = 'phase:evt';
 
 export type EngineKind = 'webaudio' | 'native';
 
+/** One automated knob: `step` is in 16ths from the start of the song as played (after loop cutting); `hold`: stay at `v` until the next point. */
+export interface EngineAutomation {
+  module: string;
+  param: string;
+  points: { step: number; v: number; hold: boolean }[];
+}
+
 export interface EngineModuleState {
   id: string;
   type: ModuleType;
@@ -27,7 +34,7 @@ export interface EnginePatch {
   scale: string;
   harmony: { progression: number[]; barsPerChord: number };
   master: MasterState;
-  song: { enabled: boolean; parts: (Omit<SongPart, 'variants' | 'glides' | 'fades'> & Partial<EnginePartScenes>)[] };
+  song: { enabled: boolean; parts: (Omit<SongPart, 'variants' | 'glides' | 'fades'> & Partial<EnginePartScenes>)[]; automation?: EngineAutomation[] };
   /** Variation scenes (index + 1): only the modules that differ from `modules` */
   scenes?: EngineScene[];
   modules: EngineModuleState[];
@@ -63,7 +70,8 @@ export function resolveMasterChain(p: Patch): { modules: Patch['modules']; cable
   };
 }
 
-export function toEnginePatch(whole: Patch): EnginePatch {
+/** `held`: ids of automation lanes the user is dragging a knob of right now; they are left out so the engine does not fight the hand. */
+export function toEnginePatch(whole: Patch, held?: ReadonlySet<string>): EnginePatch {
   const p = whole.song.loop ? { ...whole, song: loopSong(whole.song) } : whole;
   const built = buildScenes(p);
   const chain = resolveMasterChain(p);
@@ -77,6 +85,11 @@ export function toEnginePatch(whole: Patch): EnginePatch {
     return off.has(m.id) || off.has(r) || (solo.size > 0 && !solo.has(m.id) && !solo.has(r));
   };
   const quiet = <M extends EngineModuleState>(m: M): M => (silenced(m) ? { ...m, params: { ...m.params, level: 0 } } : m);
+  const automation: EngineAutomation[] = !p.song.enabled
+    ? []
+    : (p.song.automation ?? [])
+        .filter((l) => l.points.length > 0 && !held?.has(l.id))
+        .map((l) => ({ module: l.module, param: l.param, points: l.points.map((pt) => ({ step: pt.bar * 16, v: pt.v, hold: pt.hold === true })) }));
   return {
     version: 1,
     bpm: p.bpm,
@@ -86,7 +99,7 @@ export function toEnginePatch(whole: Patch): EnginePatch {
     scale: p.scale,
     harmony: { progression: p.harmony.progression, barsPerChord: p.harmony.barsPerChord },
     master: p.master,
-    song: { enabled: p.song.enabled, parts: p.song.parts.map((part) => partWithScenes(part, built.parts.get(part.id))) },
+    song: { enabled: p.song.enabled, parts: p.song.parts.map((part) => partWithScenes(part, built.parts.get(part.id))), ...(automation.length ? { automation } : {}) },
     ...(built.scenes.length ? { scenes: built.scenes.map((sc) => ({ modules: sc.modules.map(quiet) })) } : {}),
     cables: chain.cables,
     modules: chain.modules.map((m) => quiet({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),

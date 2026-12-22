@@ -83,6 +83,7 @@ enum class NodeKind : uint8_t
     twindrum,                      // two drum / envelope / LFO channels
     randmem,                       // random gates + voltages: no audio, mod taps (modules/Sequencers3.h)
     harmony,                       // chord progression + melody harmoniser: note outs only (modules/Sequencers3.h)
+    multiseq,                      // four-track note sequencer: note outs, velocity mod taps (modules/Sequencers3.h)
     perc4,     // four FM percussion voices: OUT is the mix, OUT 1-4 taps (modules/Perc4.h)
     tap,       // a module's extra audio output (VCO SIN / TRI / SAW / SQR): filled from its owner, read like any module
     mixer,     // in1..in6 -> out (modules/Mixer.h)
@@ -207,6 +208,8 @@ struct CompiledModule
     std::shared_ptr<RandMemState> randmem;
     std::unique_ptr<HarmonyModParams> hmodParams;
     std::shared_ptr<HarmonyModState> hmod;
+    std::unique_ptr<MultiSeqParams> multiseqParams; // NodeKind::multiseq
+    std::shared_ptr<MultiSeqState> multiseq;
     std::vector<int> sideInputs;                  // a second audio input (ringmod Y, duck SC), summed apart from audioInputs
     int tapOwner = -1;                            // NodeKind::tap: module index of the owner and which of its extra outputs
     uint8_t tapPort = 0;
@@ -239,6 +242,47 @@ struct CompiledModule
     const float* outR() const noexcept { return stereoOut ? bufR : buf; }
 };
 
+// Every per-module params bundle of CompiledModule (keep in sync when adding a module type): what an automation
+// frame carries (swapParams).
+#define PHASE_MODULE_PARAMS(X)                                                                                         \
+    X(drumsParams) X(bassParams) X(leadParams) X(padParams) X(seqParams) X(lfoParams) X(delayParams) X(chorusParams)  \
+    X(flangerParams) X(filterParams) X(distortionParams) X(bitcrusherParams) X(compressorParams) X(toneParams)         \
+    X(extraParams) X(reverbParams) X(widthParams) X(drumseqParams) X(voiceParams) X(sdrumParams) X(vcoParams)          \
+    X(adsrParams) X(vcaParams) X(euclidParams) X(randomParams) X(acidseqParams) X(chordarpParams) X(chanceParams)      \
+    X(perc4Params) X(resoParams) X(fractureParams) X(rawvcfParams) X(lpgParams) X(multifoldParams) X(carveParams)      \
+    X(dualParams) X(morphParams) X(xyParams) X(sieveParams) X(xmodParams) X(stepParams) X(sliderParams)                \
+    X(metroParams) X(quantParams) X(coinParams) X(twinParams) X(randmemParams) X(hmodParams) X(multiseqParams)      \
+    X(mixerParams)
+
+/** Exchange the knob-derived parts of two modules (params bundles, clock params, pan position): pointer and value
+ *  swaps only, real-time safe. Applying an automation frame swaps it in; swapping again restores the base. */
+inline void swapParams(CompiledModule& a, CompiledModule& b) noexcept
+{
+#define PHASE_SWAP_PARAMS(f) a.f.swap(b.f);
+    PHASE_MODULE_PARAMS(PHASE_SWAP_PARAMS)
+#undef PHASE_SWAP_PARAMS
+    std::swap(a.clock, b.clock);
+    std::swap(a.panPos, b.panPos);
+}
+
+/** Knob automation of one module over the song: `slot[k]` (song steps k * stride .. (k + 1) * stride - 1) plays
+ *  frames[slot[k]], a module compiled from the snapshot with the automated params at the curve value of step
+ *  k * stride. Identical frames are shared (one bundle per distinct value tuple). Only the params parts of a frame
+ *  are used (swapParams). Shared by the scene graphs of a set whose module is not a scene variant. */
+struct AutoFrames
+{
+    int stride = 1;
+    std::vector<uint16_t> slot;
+    std::vector<std::unique_ptr<CompiledModule>> frames;
+};
+
+struct AutoTrack
+{
+    int module = -1;                   // index into CompiledGraph::modules
+    std::shared_ptr<AutoFrames> f;
+    int lent = -1;                     // audio thread: frame whose params are swapped into the module (-1 = base)
+};
+
 struct CompiledSongPart
 {
     int bars = 0;
@@ -269,8 +313,18 @@ struct CompiledGraph
     std::vector<int> randmems;           // RANDMEM modules (CV latched, taps rendered in modRenderSources)
     std::vector<int> selfClocked;        // RANDMEMs without a T CLK cable (ticked off the master 16th grid at their RATE) and HARMONYs without CLK (every 16th)
     std::vector<float> buffers;
+    // Knob automation (song mode, while playing): AutoTrack::lent is the one audio-thread-mutable part, like buffers.
+    std::vector<AutoTrack> automation;
 
     bool songActive() const noexcept { return songEnabled && songTotal > 0; }
+
+    /** Song step (16ths from part 1 bar 0, wrapped) of global step `step`, or -1 when there is no song. */
+    int64_t songStepAt(int64_t step, int64_t origin) const noexcept
+    {
+        if (!songActive()) return -1;
+        const int64_t total = (int64_t) songTotal * 16;
+        return (((step - origin * 16) % total) + total) % total;
+    }
 
     int64_t songBarAt(int64_t bar, int64_t origin) const noexcept
     {

@@ -125,6 +125,7 @@ QString EngineController::exportMidi(const QUrl& file, int bars)
 
 EngineController::~EngineController()
 {
+    setAuditions(false);
     exportCancel_ = true;
     if (exportThread_.joinable()) exportThread_.join();
 }

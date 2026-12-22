@@ -1,7 +1,8 @@
 // Builds a complete, wired, musically coherent setup for a genre while preserving locked modules.
-import { addLayers, addMotion, arrangeSong } from './evolve';
+import { addLayers, addTransitions, addMotion, arrangeSong } from './evolve';
 import { getGenre, type Genre } from '../genres';
 import { SPECS } from '../moduleSpecs';
+import { tidy } from '../layout';
 import { cableKey, createModule, estimateHeight, newId, unstack } from '../patch';
 import { Rng } from '../rng';
 import type { Cable, ModuleState, ModuleType, Patch } from '../types';
@@ -208,6 +209,14 @@ function buildFreeSetup(patch: Patch, g: Genre, rng: Rng, keepHarmony: boolean):
 
 /** Randomize the whole machine in the given genre. Locked modules and harmony survive untouched. */
 export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked): Patch {
+  const made = composeSetup(patch, genreId, rng, forceParts, keepHarmony);
+  // everything new goes into the rows of the rack; what was kept stays put
+  const kept = new Set(patch.modules.filter((m) => m.locked && m.type !== 'output').map((m) => m.id));
+  for (const m of made.modules) if (m.rack === 'master' || (forceParts.length && m.locked)) kept.add(m.id);
+  return { ...made, modules: tidy(made.modules, made.cables, { fixed: kept }) };
+}
+
+function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean): Patch {
   const mixRng = rng.fork(0x5eed57e0); // (forked before the build draws anything: the rack itself comes out as before)
   const kitRng = rng.fork(0x6b17d5e9);
   const acidRng = rng.fork(0x0ac1d5e9);
@@ -221,7 +230,7 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), 
   if (g.free) return built;
   // movement over time: slow cutoff sweeps and a looping arrangement (forked Rngs: the rack is the one built above)
   const moving = addLayers(addMotion(built, g, motionRng), g, layerRng);
-  return { ...moving, song: arrangeSong(moving, g, songRng) };
+  return addTransitions({ ...moving, song: arrangeSong(moving, g, songRng) }, songRng.fork(0x7215e));
 }
 
 /** Sometimes plays a generated acid bass the modular way: an Acid Seq (a fresh 303 line with accents and slides)

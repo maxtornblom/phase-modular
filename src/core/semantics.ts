@@ -32,19 +32,19 @@ export function chordRootAt(h: { progression: number[]; barsPerChord: number }, 
 }
 
 /** Song mode is active when enabled (or forced, e.g. during a song export) and the song has bars. */
-export function songActive(song: Song | undefined, override = false): boolean {
+export function songActive(song: Pick<Song, 'enabled' | 'parts'> | undefined, override = false): boolean {
   return !!song && (song.enabled || override) && songTotalBars(song) > 0;
 }
 
 /** Song bar (0..total-1) a master bar maps to, or null when song mode is off. `origin` = master bar where song bar 0 sounds. */
-export function songBarAt(song: Song | undefined, bar: number, origin = 0, override = false): number | null {
+export function songBarAt(song: Pick<Song, 'enabled' | 'parts'> | undefined, bar: number, origin = 0, override = false): number | null {
   if (!song || !songActive(song, override)) return null;
   const total = songTotalBars(song);
   return (((bar - origin) % total) + total) % total;
 }
 
 /** Gate gain (1 or 0) a track should have during a master bar. */
-export function gateTargetAt(song: Song | undefined, moduleId: string, bar: number, origin = 0, override = false): number {
+export function gateTargetAt(song: Pick<Song, 'enabled' | 'parts'> | undefined, moduleId: string, bar: number, origin = 0, override = false): number {
   const sb = songBarAt(song, bar, origin, override);
   if (sb === null || !song) return 1;
   return partAtBar(song, sb)?.part.muted.includes(moduleId) ? 0 : 1;

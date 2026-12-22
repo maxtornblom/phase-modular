@@ -1,8 +1,10 @@
 // Song (arrangement) mutations. Mute is audio-only; patterns are never touched.
 import { lanesOf, lanesToSong, type Lanes } from '../core/arrangement';
 import { isVariantModule } from '../engine-client/scenes';
+import { automatableParam, cleanPoints, paramRange } from '../core/automation';
+import { newId } from '../core/patch';
 import { autoArrange, createSongPart, songTracks } from '../core/song';
-import type { Clip, ModuleState, Patch, Song, SongPart } from '../core/types';
+import type { AutoLane, AutoPoint, Clip, ModuleState, Patch, Song, SongPart } from '../core/types';
 import { makeVariant, type VariationAmount } from './actions';
 import { getSettings } from './settings';
 import { store } from './store';
@@ -76,7 +78,7 @@ export function toggleSongMute(partId: string, moduleId: string) {
 }
 
 export function autoArrangeSong() {
-  store.updatePatch((p) => ({ ...p, song: autoArrange(p, getSettings().partBars) }));
+  store.updatePatch((p) => ({ ...p, song: { ...autoArrange(p, getSettings().partBars), ...(p.song.automation ? { automation: p.song.automation } : {}) } }));
 }
 
 export function clearSong() {
@@ -154,4 +156,83 @@ export function setClipsGlide(items: ClipRef[], bars: number) {
     const { glide: _old, ...rest } = clip;
     return { clip: bars > 0 ? { ...rest, glide: Math.min(bars, clip.len) } : rest };
   });
+}
+
+// ---- Knob automation (lanes over the song's bars). Each action is one undo step. ----
+
+const setLanes = (p: Patch, lanes: AutoLane[]): Patch => {
+  const { automation: _old, ...rest } = p.song;
+  return { ...p, song: lanes.length ? { ...rest, automation: lanes } : rest };
+};
+
+/** Automate a knob: a lane seeded with one point at bar 0 holding the knob's current value (the existing lane when there is one). Turns the song on when it has sections. Returns the lane id, or null when the param is not an automatable knob. */
+export function addAutomation(moduleId: string, param: string): string | null {
+  const p0 = store.get().patch;
+  const mod = p0.modules.find((m) => m.id === moduleId);
+  const def = automatableParam(mod?.type, param);
+  if (!mod || !def) return null;
+  const existing = p0.song.automation?.find((l) => l.module === moduleId && l.param === param);
+  if (existing) return existing.id;
+  const id = newId('auto');
+  store.updatePatch((p) => {
+    const cur = Number(mod.params[param]);
+    const range = paramRange(mod.type, param)!;
+    const points = cleanPoints([{ bar: 0, v: Number.isFinite(cur) ? cur : def.def }], range.min, range.max);
+    const next = setLanes(p, [...(p.song.automation ?? []), { id, module: moduleId, param, points }]);
+    return p.song.parts.length ? { ...next, song: { ...next.song, enabled: true } } : next;
+  });
+  return id;
+}
+
+export function removeAutomation(laneId: string) {
+  store.updatePatch((p) => {
+    const lanes = p.song.automation;
+    if (!lanes?.some((l) => l.id === laneId)) return p;
+    return setLanes(p, lanes.filter((l) => l.id !== laneId));
+  });
+}
+
+/** Replace a lane's points (clamped to the knob's range, sorted, one per bar). Array.from: a list arriving from QML is an array-like sequence object, not an Array. */
+export function setAutomationPoints(laneId: string, points: AutoPoint[]) {
+  store.updatePatch((p) => {
+    const lanes = p.song.automation;
+    const lane = lanes?.find((l) => l.id === laneId);
+    const mod = lane && p.modules.find((m) => m.id === lane.module);
+    const range = lane && mod && paramRange(mod.type, lane.param);
+    if (!lanes || !lane || !range) return p;
+    return setLanes(p, lanes.map((l) => (l === lane ? { ...l, points: cleanPoints(Array.from(points), range.min, range.max) } : l)));
+  });
+}
+
+/** Delete all points of a lane (the lane stays, silent). */
+export function clearAutomation(laneId: string) {
+  setAutomationPoints(laneId, []);
+}
+
+/** Collapse / expand a lane in the Arrange view. */
+export function setAutomationCollapsed(laneId: string, collapsed: boolean) {
+  store.updatePatch((p) => {
+    const lanes = p.song.automation;
+    if (!lanes?.some((l) => l.id === laneId)) return p;
+    return setLanes(p, lanes.map((l) => {
+      if (l.id !== laneId) return l;
+      const { collapsed: _c, ...rest } = l;
+      return collapsed ? { ...rest, collapsed: true as const } : rest;
+    }));
+  });
+}
+
+/** While a user drags an automated knob its lane is held: left out of the engine patch. Transient (not saved, not undoable). */
+export function holdAutomation(laneId: string, held: boolean) {
+  const cur = store.get().heldLanes;
+  if (cur.has(laneId) === held) return;
+  const next = new Set(cur);
+  if (held) next.add(laneId);
+  else next.delete(laneId);
+  store.set({ heldLanes: next });
+}
+
+/** The lane automating this knob, if any. */
+export function automationLaneFor(moduleId: string, param: string): string | null {
+  return store.get().patch.song.automation?.find((l) => l.module === moduleId && l.param === param)?.id ?? null;
 }

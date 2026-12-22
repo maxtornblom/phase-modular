@@ -24,6 +24,7 @@ endif()
 add_library(phase_core STATIC
   src/Engine.cpp
   src/OfflineRenderer.cpp
+  src/RackScore.cpp
   src/Semantics.cpp
   src/WavWriter.cpp
   src/modules/Drums.cpp
@@ -100,6 +101,8 @@ if(PHASE_CORE_TESTS)
     tests/test_transport_clock.cpp
     tests/test_drums.cpp
     tests/test_engine.cpp
+    tests/test_automation.cpp
+    tests/test_rack_score.cpp
     tests/test_theory_bass.cpp
     tests/test_lead.cpp
     tests/test_pad.cpp

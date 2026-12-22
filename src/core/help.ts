@@ -314,7 +314,28 @@ const PARAMS: Record<string, string> = {
   hd6: 'Chord of slot 6, as a scale degree',
   hd7: 'Chord of slot 7, as a scale degree',
   hd8: 'Chord of slot 8, as a scale degree',
+  edit: 'Which track the grid and the knobs below it edit',
+  mroot: 'Shifts the key, in semitones: NOTES tracks move with it, ARP tracks take their scale from it',
+  mscale: 'Scale the ARP chords are built from',
 };
+
+/** MULTISEQ's per-track knobs, `a_mode` .. `d_ahead`. */
+const MS_HELP: Record<string, string> = {
+  mode: 'NOTES plays its own notes, ARP takes each note as a chord tone (0 root, 1 third, 2 fifth, 3 root up), FOLLOW plays its notes on every hit of SRC',
+  src: 'Where ARP takes its chord root and FOLLOW its hits: another track, or the CHORD input (ARP without one follows the patch progression)',
+  div: 'Clock pulses per step: 2 = 8ths from a 16th clock, 16 = one bar',
+  len: 'Steps before the track repeats',
+  oct: 'Octave of the track',
+  gatelen: 'How long each note holds, as a share of its step',
+  chance: 'Chance that a step plays',
+  swing: 'Delays every second step',
+  human: 'Varies the velocities a little each time round',
+  evolve: 'Changes the loop a little more each time: ghost hits, ratchets, swapped notes, octave jumps. Home again every 8 loops, unless near full',
+  seed: 'Random seed for EVOLVE: 0 = from the module, other values repeat exactly',
+  type: 'ARP chord shape',
+  ahead: 'ARP follows the patch progression this many sixteenths early',
+};
+for (const t of ['a', 'b', 'c', 'd']) for (const [id, text] of Object.entries(MS_HELP)) PARAMS[`${t}_${id}`] = `Track ${t.toUpperCase()}. ${text}`;
 
 const PORTS: Record<string, string> = {
   trig1: 'Trigger for voice 1',
@@ -475,7 +496,16 @@ const PORTS: Record<string, string> = {
   h3rd: 'Chord note 2',
   h5th: 'Chord note 3',
   h7th: 'Chord note 4',
+  trans: 'Transposes all tracks (1 V per octave)',
+  chord: 'Chord root for ARP tracks and hits for FOLLOW tracks with SRC on CHORD',
 };
+for (const t of ['a', 'b', 'c', 'd']) {
+  const T = t.toUpperCase();
+  PORTS[`m${t}cv`] = `Track ${T} pitch`;
+  PORTS[`m${t}gate`] = `Track ${T} gate: opens on each step that plays`;
+  PORTS[`m${t}acc`] = `Track ${T} accent: a gate on steps at full velocity`;
+  PORTS[`m${t}vel`] = `Track ${T} velocity as a mod signal, held until the next note`;
+}
 
 export const PARAM_HELP = PARAMS;
 export const PORT_HELP = PORTS;

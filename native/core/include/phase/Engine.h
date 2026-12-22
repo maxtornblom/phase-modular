@@ -91,6 +91,13 @@ public:
     uint64_t droppedActivity() const;
     int activeVoices() const; // any thread: sounding drum/bass/lead/pad voices (as of the last process())
     void collectGarbage();                                         // message thread, frees retired graphs
+    /** Message thread, tests / perf: knob automation built by the last setSnapshot (whole scene set): distinct frames
+     *  compiled, step slots mapped, and modules of scene graphs that reuse the root's frames. */
+    struct AutomationStats
+    {
+        size_t frames = 0, slotCount = 0, sharedTracks = 0; // (not `slots`: a Qt macro)
+    };
+    AutomationStats automationStats() const;
     void seed(uint64_t);                                           // determinism for tests
 
 private:

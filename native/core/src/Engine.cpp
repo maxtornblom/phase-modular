@@ -194,6 +194,7 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::twindrum: return NodeKind::twindrum;
         case ModuleType::randmem: return NodeKind::randmem;
         case ModuleType::harmony: return NodeKind::harmony;
+        case ModuleType::multiseq: return NodeKind::multiseq;
         default: return NodeKind::silent;
     }
 }
@@ -221,6 +222,7 @@ uint8_t noteSrcPort(ModuleType t, std::string_view port)
     if (t == ModuleType::randmem) return (uint8_t) std::max(0, portIndex(t, port) - 7); // t1..t3 = 0..2, x1..x3 = 3..5 (after the 7 inputs)
     if (t == ModuleType::harmony) return (uint8_t) std::max(0, portIndex(t, port) - 6); // hbass 0, hchg 1, hout1..4 2..5, hroot..h7th 6..9 (after the 6 inputs)
     if (t == ModuleType::coin) return port == "b" ? 1 : 0;
+    if (t == ModuleType::multiseq) return (uint8_t) std::max(0, portIndex(t, port) - 4); // m?cv / m?gate 0..7, m?acc 8..11 (after the 4 inputs)
     return 0;
 }
 
@@ -292,6 +294,7 @@ int extraAudioOut(ModuleType t, const std::string& port) noexcept
     if ((t == ModuleType::dualfilter && port == "lfo") || (t == ModuleType::xmod && port == "aux") || (t == ModuleType::stepseq && port == "vel")) return 0;
     if (t == ModuleType::twindrum && (port == "outb" || port == "moda" || port == "modb")) return port == "outb" ? 0 : port == "moda" ? 1 : 2;
     if (t == ModuleType::randmem && (port == "xm1" || port == "xm2" || port == "xm3" || port == "ry")) return port == "ry" ? 3 : port[2] - '1';
+    if (t == ModuleType::multiseq && port.size() == 5 && port.compare(2, 3, "vel") == 0) return port[1] - 'a'; // mavel..mdvel
     if (t == ModuleType::drumseq && port.size() == 3 && port[2] == 'v')
     {
         static constexpr const char* kLanes[kDrumLanes] = { "bd", "sd", "cp", "ch", "oh", "pc" };
@@ -383,6 +386,7 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<TwinDrumState> twin;
         std::shared_ptr<RandMemState> randmem;
         std::shared_ptr<HarmonyModState> hmod;
+        std::shared_ptr<MultiSeqState> multiseq;
         // Reverb convolvers per IR channel (kReverbMono: the mono downmix; kReverbL / kReverbR: the stereo mode's IR0 / IR1).
         std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs[3]; // every convolver the audio thread may still hold
         std::string reverbKey[3];                                         // IR key of reverbConvs[c].back()
@@ -584,7 +588,1111 @@ struct Engine::Impl final : ModuleHost
         return h;
     }
 
-    CompiledGraph* compile(const PatchSnapshot& s)
+    /** Per-module params of `ms` into `cm` (handle / type / kind already set; `lv` = its Live, whose caches it reads
+     *  and updates). Touches nothing outside `cm` / `lv` (reverbConv may add to the shared IR cache): automation
+     *  frames call it on a scratch copy of the Live. */
+    void compileModule(const ModuleSnapshot& ms, Live& lv, CompiledModule& cm)
+    {
+        // Stereo mode (`stereo` select, 'mono' by default and omitted from files): see CompiledModule::stereoMode.
+        if (cm.kind == NodeKind::reverb || cm.kind == NodeKind::delay || cm.kind == NodeKind::chorus || cm.kind == NodeKind::flanger
+            || cm.kind == NodeKind::compressor || ms.type == ModuleType::tremolo)
+            cm.stereoMode = str(ms, "stereo", "mono") == "stereo";
+        if (cm.kind == NodeKind::clock)
+        {
+            const ParamValue* rate = findParam(ms, "rate");
+            cm.clock.rate = rate ? toNumber(*rate) : 1.0;
+            const ParamValue* run = findParam(ms, "run");
+            cm.clock.run = run ? truthy(*run) : true;
+            const double every = num(ms, "resetEvery", 0); // select "0" | "1" | "2" | "4" | "8" | "16" | "32"
+            cm.clock.resetEvery = every >= 1 && every <= 1e6 ? (int64_t) every : 0;
+        }
+        else if (cm.kind == NodeKind::drums)
+        {
+            auto p = std::make_unique<DrumsParams>();
+            p->density = num(ms, "density", 0.6);
+            p->prob = num(ms, "prob", 0.2);
+            p->variation = num(ms, "variation", 0.3);
+            p->level = num(ms, "level", 0.85);
+            static constexpr const char* kLevelParam[kDrumLanes] = { "kickLevel", "snareLevel", "clapLevel",
+                                                                      "hatLevel", "ohhLevel", "percLevel" };
+            for (int l = 0; l < kDrumLanes; ++l) p->laneLevel[l] = num(ms, kLevelParam[l], p->laneLevel[l]);
+            p->kickTune = num(ms, "kickTune", 50);
+            p->kickDecay = num(ms, "kickDecay", 0.45);
+            p->kickDrive = num(ms, "kickDrive", 0.2);
+            p->snareTone = num(ms, "snareTone", 0.5);
+            p->hatDecay = num(ms, "hatDecay", 0.3);
+            p->hatTone = num(ms, "hatTone", 0.5);
+            p->percTune = num(ms, "percTune", 0.5);
+            if (const DrumPattern* dp = std::get_if<DrumPattern>(&ms.pattern); dp && dp->length > 0)
+            {
+                p->hasPattern = true;
+                p->pattern = *dp;
+                p->pattern.length = std::min(dp->length, kMaxSteps);
+            }
+            p->patternRev = lv.drumRev(p->hasPattern, p->pattern);
+            if (!(p->kickDrive == lv.curveDrive) || !lv.curve)
+            {
+                lv.curveDrive = p->kickDrive;
+                lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->kickDrive * 0.6, 0));
+            }
+            p->kickCurve = lv.curve;
+            cm.drumsParams = std::move(p);
+            cm.drums = lv.drums;
+            cm.track = cm.drums.get();
+        }
+        else if (ms.type == ModuleType::acid) // 303-style mono voice: BassState without sub, played from gate / cv
+        {
+            auto p = std::make_unique<BassParams>();
+            p->wave = oscType(str(ms, "wave", "saw"));
+            p->octave = 1 + num(ms, "tune", 0) / 12; // onNote plays the incoming pitch shifted by TUNE (semitones)
+            p->sub = num(ms, "sub", 0);              // SUB LVL (none by default)
+            p->accent = num(ms, "accent", 0.5);
+            p->accDec = num(ms, "accdec", 0);
+            p->vcaDec = num(ms, "vcadec", 0);
+            p->tracking = num(ms, "tracking", 0);
+            p->filterFm = num(ms, "filterfm", 1);
+            { // SWEEP / ACC SWP: slow, normal, fast
+                auto speed = [&](const char* k) { const std::string v = str(ms, k, "normal"); return v == "slow" ? 2.0 : v == "fast" ? 0.5 : 1.0; };
+                p->sweep = speed("fsweep");
+                p->accSweep = speed("accsweep");
+            }
+            p->muffler = std::clamp((int) num(ms, "muffler", 0), 0, 2);
+            p->softAtk = flag(ms, "softatk");
+            p->cutoff = num(ms, "cutoff", 500);
+            p->res = num(ms, "res", 8);
+            p->envAmt = num(ms, "envAmt", 0.6);
+            p->decay = num(ms, "decay", 0.25);
+            p->drive = num(ms, "drive", 0.4);
+            p->glide = num(ms, "glide", 0.06);
+            p->level = num(ms, "level", 0.75);
+            p->patternRev = lv.noteRev(false, p->pattern);
+            if (!(p->drive == lv.curveDrive) || !lv.curve)
+            {
+                lv.curveDrive = p->drive;
+                lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->drive, 0));
+            }
+            p->curve = lv.curve;
+            cm.bassParams = std::move(p);
+            cm.bass = lv.bass;
+            cm.track = cm.bass.get(); // adopt / seed / stop / song gate like the bass
+        }
+        else if (cm.kind == NodeKind::bass)
+        {
+            auto p = std::make_unique<BassParams>();
+            p->wave = oscType(str(ms, "wave", "saw"));
+            p->density = num(ms, "density", 0.6);
+            p->prob = num(ms, "prob", 0.15);
+            p->variation = num(ms, "variation", 0.2);
+            p->octave = num(ms, "octave", 1);
+            p->sub = num(ms, "sub", 0.4);
+            p->cutoff = num(ms, "cutoff", 600);
+            p->res = num(ms, "res", 4);
+            p->envAmt = num(ms, "envAmt", 0.5);
+            p->decay = num(ms, "decay", 0.2);
+            p->drive = num(ms, "drive", 0.3);
+            p->glide = num(ms, "glide", 0.04);
+            p->level = num(ms, "level", 0.8);
+            const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
+            if (np && np->length > 0) p->pattern = StepPattern::from(*np);
+            const bool has = p->pattern.length > 0;
+            p->patternRev = lv.noteRev(has, p->pattern);
+            if (!(p->drive == lv.curveDrive) || !lv.curve)
+            {
+                lv.curveDrive = p->drive;
+                lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->drive, 0));
+            }
+            p->curve = lv.curve;
+            cm.bassParams = std::move(p);
+            cm.bass = lv.bass;
+            cm.track = cm.bass.get();
+        }
+        else if (cm.kind == NodeKind::lead)
+        {
+            auto p = std::make_unique<LeadParams>();
+            const std::string mode = str(ms, "mode", "melody");
+            p->mode = mode == "arp" ? LeadParams::Mode::arp : mode == "stab" ? LeadParams::Mode::stab : LeadParams::Mode::melody;
+            const std::string dir = str(ms, "arpDir", "up");
+            p->arpDir = dir == "down" ? LeadParams::ArpDir::down
+                        : dir == "updown" ? LeadParams::ArpDir::updown
+                        : dir == "random" ? LeadParams::ArpDir::random
+                                          : LeadParams::ArpDir::up;
+            p->wave = oscType(str(ms, "wave", "saw"));
+            const std::string w2 = str(ms, "wave2", "square");
+            p->hasWave2 = w2 != "none";
+            p->wave2 = oscType(w2);
+            p->density = num(ms, "density", 0.5);
+            p->prob = num(ms, "prob", 0.2);
+            p->variation = num(ms, "variation", 0.25);
+            p->octave = num(ms, "octave", 4);
+            p->detune = num(ms, "detune", 8);
+            p->attack = num(ms, "attack", 0.005);
+            p->decay = num(ms, "decay", 0.25);
+            p->sustain = num(ms, "sustain", 0.4);
+            p->release = num(ms, "release", 0.2);
+            p->cutoff = num(ms, "cutoff", 2400);
+            p->res = num(ms, "res", 3);
+            p->envAmt = num(ms, "envAmt", 0.4);
+            p->modRate = num(ms, "modRate", 4);
+            p->modDepth = num(ms, "modDepth", 0.1);
+            p->modPitch = str(ms, "modDest", "cutoff") == "pitch";
+            p->fmAmt = num(ms, "fmAmt", 0);
+            p->fmRatio = num(ms, "fmRatio", 2);
+            p->level = num(ms, "level", 0.55);
+            const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
+            if (np && np->length > 0) p->pattern = StepPattern::from(*np);
+            const bool has = p->pattern.length > 0;
+            p->patternRev = lv.noteRev(has, p->pattern);
+            cm.leadParams = std::move(p);
+            cm.lead = lv.lead;
+            cm.track = cm.lead.get();
+        }
+        else if (cm.kind == NodeKind::pad)
+        {
+            auto p = std::make_unique<PadParams>();
+            const std::string mv = str(ms, "movement", "sustain");
+            p->movement = mv == "pulse" ? PadParams::Movement::pulse
+                          : mv == "stab" ? PadParams::Movement::stab
+                          : mv == "swell" ? PadParams::Movement::swell
+                                          : PadParams::Movement::sustain;
+            const std::string vc = str(ms, "voicing", "seventh");
+            p->size = vc == "triad" ? 3 : vc == "ninth" ? 5 : 4; // SIZES[voicing] ?? 4
+            p->wave = oscType(str(ms, "wave", "saw"));
+            p->octave = num(ms, "octave", 3);
+            p->detune = num(ms, "detune", 12);
+            p->attack = num(ms, "attack", 0.8);
+            p->release = num(ms, "release", 1.5);
+            p->cutoff = num(ms, "cutoff", 1400);
+            p->res = num(ms, "res", 1);
+            p->chorus = num(ms, "chorus", 0.5);
+            p->space = num(ms, "space", 0.5);
+            p->level = num(ms, "level", 0.45);
+            cm.padParams = std::move(p);
+            cm.pad = lv.pad;
+            cm.track = cm.pad.get();
+        }
+        else if (ms.type == ModuleType::sequencer)
+        {
+            auto p = std::make_unique<SequencerParams>();
+            p->drums = str(ms, "mode", "melodic") == "drums";
+            p->density = num(ms, "density", 0.55);
+            p->prob = num(ms, "prob", 0.25);
+            p->evolve = num(ms, "evolve", 0.3);
+            p->octave = num(ms, "octave", 3);
+            p->gate = num(ms, "gate", 0.6);
+            const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
+            if (np && np->length > 0) p->pattern = StepPattern::from(*np);
+            const bool has = p->pattern.length > 0;
+            p->patternRev = lv.noteRev(has, p->pattern);
+            cm.seqParams = std::move(p);
+            cm.seq = lv.seq;
+        }
+        else if (cm.kind == NodeKind::lfo)
+        {
+            auto p = std::make_unique<LfoParams>();
+            p->shape = LfoParams::shapeOf(str(ms, "shape", "sine").c_str());
+            const ParamValue* rate = findParam(ms, "rate");
+            p->rate = rate ? toNumber(*rate) : 4.0; // Number(rate): NaN for a bogus string
+            p->depth = num(ms, "depth", 0.4);
+            cm.lfoParams = std::move(p);
+            cm.lfo = lv.lfo;
+        }
+        else if (cm.kind == NodeKind::delay)
+        {
+            auto p = std::make_unique<DelayParams>();
+            const ParamValue* time = findParam(ms, "time");
+            p->time = time ? toNumber(*time) : 0.75; // Number(time): NaN for a bogus string
+            p->feedback = num(ms, "feedback", 0.45);
+            p->tone = num(ms, "tone", 3500);
+            const ParamValue* ping = findParam(ms, "pingpong");
+            p->pingpong = ping ? truthy(*ping) : true;
+            p->mix = num(ms, "mix", 0.3);
+            p->drive = num(ms, "tapedrive", 0);
+            p->wow = num(ms, "wow", 0);
+            cm.delayParams = std::move(p);
+            cm.delay = lv.delay;
+        }
+        else if (cm.kind == NodeKind::chorus)
+        {
+            auto p = std::make_unique<ChorusParams>();
+            p->rate = num(ms, "rate", 0.8);
+            p->depth = num(ms, "depth", 0.5);
+            p->mix = num(ms, "mix", 0.5);
+            cm.chorusParams = std::move(p);
+            cm.chorus = lv.chorus;
+        }
+        else if (cm.kind == NodeKind::flanger)
+        {
+            auto p = std::make_unique<FlangerParams>();
+            p->rate = num(ms, "rate", 0.3);
+            p->depth = num(ms, "depth", 0.5);
+            p->feedback = num(ms, "feedback", 0.6);
+            p->mix = num(ms, "mix", 0.5);
+            cm.flangerParams = std::move(p);
+            cm.flanger = lv.flanger;
+        }
+        else if (cm.kind == NodeKind::filter) // moduleSpecs defaults: lowpass 4000 / 2, highpass 200 / 1
+        {
+            const bool hp = ms.type == ModuleType::highpass;
+            cm.filterParams = std::make_unique<FilterParams>(
+                FilterParams { hp, num(ms, "cutoff", hp ? 200.0 : 4000.0), num(ms, "res", hp ? 1.0 : 2.0), false, num(ms, "cvamt", 1) });
+            cm.filter = lv.filter;
+        }
+        else if (cm.kind == NodeKind::distortion)
+        {
+            auto p = std::make_unique<DistortionParams>();
+            p->mode = DistortionParams::modeOf(str(ms, "mode", "soft"));
+            p->drive = num(ms, "drive", 0.4);
+            p->tone = num(ms, "tone", 5000);
+            p->mix = num(ms, "mix", 0.7);
+            p->level = num(ms, "level", 0.7);
+            p->bias = num(ms, "bias", 0);
+            p->shape = num(ms, "dshape", 0);
+            p->split = flag(ms, "split");
+            p->upper = num(ms, "upper", 1);
+            p->lower = num(ms, "lower", 1);
+            p->bits = num(ms, "bits", 16);
+            { // SR fully right (48 kHz) is off
+                const double srk = num(ms, "srate", 48000);
+                p->srHz = srk >= 48000 ? 0 : std::max(100.0, srk);
+            }
+            p->rez = num(ms, "rez", 1);
+            p->drop = num(ms, "drop", 0);
+            p->agc = flag(ms, "agc");
+            const std::array<double, 7> key { p->drive, (double) p->mode, p->bias, p->shape, p->split ? 1.0 : 0.0, p->upper, p->lower };
+            if (key != lv.curveKey || !lv.curve)
+            {
+                lv.curveKey = key;
+                lv.curveDrive = p->drive;
+                lv.curve = std::make_shared<const std::vector<float>>(DistortionParams::distCurve(*p));
+                lv.curveAgc = DistortionParams::agcOf(*lv.curve);
+            }
+            p->agcGain = lv.curveAgc;
+            p->curve = lv.curve;
+            cm.distortionParams = std::move(p);
+            cm.distortion = lv.distortion;
+        }
+        else if (cm.kind == NodeKind::tone)
+        {
+            auto p = std::make_unique<ToneParams>();
+            switch (ms.type)
+            {
+                case ModuleType::noise:
+                {
+                    p->kind = ToneKind::noise;
+                    const std::string colour = str(ms, "colour", "white");
+                    p->a = colour == "pink" ? 1 : colour == "brown" ? 2 : 0;
+                    p->b = num(ms, "tone", 12000);
+                    p->c = num(ms, "level", 0.5);
+                    break;
+                }
+                case ModuleType::osc:
+                    p->kind = ToneKind::osc;
+                    p->wave = oscType(str(ms, "wave", "sine"));
+                    p->a = num(ms, "freq", 110);
+                    p->b = num(ms, "fine", 0);
+                    p->c = num(ms, "level", 0.5);
+                    break;
+                default:
+                {
+                    p->kind = ToneKind::drone;
+                    p->wave = oscType(str(ms, "wave", "saw"));
+                    const std::string iv = str(ms, "interval", "root");
+                    p->a = iv == "fifth" ? 7 : iv == "octave" ? 12 : iv == "third" ? 3 : 0;
+                    p->b = num(ms, "octave", 0);
+                    p->c = num(ms, "detune", 8);
+                    p->d = num(ms, "cutoff", 900);
+                    p->e = num(ms, "level", 0.5);
+                    break;
+                }
+            }
+            cm.toneParams = std::move(p);
+            cm.tone = lv.tone;
+        }
+        else if (cm.kind == NodeKind::extra)
+        {
+            auto p = std::make_unique<ExtraParams>();
+            switch (ms.type)
+            {
+                case ModuleType::fold:
+                    p->kind = ExtraKind::fold;
+                    p->a = num(ms, "drive", 3);
+                    p->b = num(ms, "mix", 0.7);
+                    p->c = num(ms, "symm", 0);
+                    p->d = flag(ms, "analog") ? 1 : 0;
+                    break;
+                case ModuleType::eq:
+                    p->kind = ExtraKind::eq;
+                    p->a = num(ms, "low", 0);
+                    p->b = num(ms, "mid", 0);
+                    p->c = num(ms, "freq", 1000);
+                    p->d = num(ms, "high", 0);
+                    { // LOW CUT fully left and HIGH CUT fully right are off
+                        const double lc = num(ms, "lowcut", 20), hc = num(ms, "highcut", 20000);
+                        p->lowCut = lc <= 20 ? 0 : lc;
+                        p->highCut = hc >= 20000 ? 0 : hc;
+                    }
+                    p->midQ = num(ms, "q", 0.9);
+                    p->lowHz = num(ms, "lowfreq", 140);
+                    p->highHz = num(ms, "highfreq", 6500);
+                    break;
+                case ModuleType::duck:
+                {
+                    p->kind = ExtraKind::duck;
+                    p->a = num(ms, "depth", 0.8);
+                    p->b = num(ms, "release", 0.25);
+                    const ParamValue* every = findParam(ms, "every");
+                    const double ev = every ? toNumber(*every) : 1.0;
+                    p->c = std::isfinite(ev) ? ev : 1.0;
+                    p->d = num(ms, "shape", 0.5);
+                    p->thresh = num(ms, "thresh", -20);
+                    break;
+                }
+                case ModuleType::ringmod:
+                    p->kind = ExtraKind::ringmod;
+                    p->a = num(ms, "freq", 200);
+                    p->b = num(ms, "mix", 0.5);
+                    break;
+                case ModuleType::transient:
+                    p->kind = ExtraKind::transient;
+                    p->a = num(ms, "attack", 0.5);
+                    p->b = num(ms, "sustain", 0);
+                    p->speed = num(ms, "speed", 0.06);
+                    p->outDb = num(ms, "outdb", 0);
+                    break;
+                default:
+                    p->kind = ExtraKind::tremolo;
+                    p->a = num(ms, "rate", 5);
+                    p->b = num(ms, "depth", 0.5);
+                    break;
+            }
+            cm.extraParams = std::move(p);
+            cm.extra = lv.extra;
+        }
+        else if (cm.kind == NodeKind::bitcrusher)
+        {
+            cm.bitcrusherParams = std::make_unique<BitcrusherParams>(
+                BitcrusherParams { num(ms, "bits", 8), num(ms, "rate", 4), num(ms, "mix", 0.5),
+                                   num(ms, "ratehz", 48000) >= 48000 ? 0 : std::max(100.0, num(ms, "ratehz", 48000)), num(ms, "cdrive", 0), num(ms, "cvamt", 1) });
+            cm.bitcrusher = lv.bitcrusher;
+        }
+        else if (cm.kind == NodeKind::compressor)
+        {
+            cm.compressorParams = std::make_unique<CompressorParams>(CompressorParams {
+                num(ms, "threshold", -18), num(ms, "ratio", 4), num(ms, "attack", 0.01), num(ms, "release", 0.2),
+                num(ms, "makeup", 4), num(ms, "knee", 6), num(ms, "cmix", 1) });
+            cm.compressor = lv.compressor;
+        }
+        else if (cm.kind == NodeKind::reverb)
+        {
+            auto p = std::make_unique<ReverbParams>();
+            p->size = num(ms, "size", 3);
+            p->damp = num(ms, "damp", 0.4);
+            p->predelay = num(ms, "predelay", 0.02);
+            p->mix = num(ms, "mix", 0.35);
+            if (cm.stereoMode)
+            {
+                p->conv = reverbConv(lv, p->size, sr, kReverbL);
+                p->convR = reverbConv(lv, p->size, sr, kReverbR);
+            }
+            else p->conv = reverbConv(lv, p->size, sr);
+            cm.reverbParams = std::move(p);
+            cm.reverb = lv.reverb;
+        }
+        else if (cm.kind == NodeKind::width)
+        {
+            cm.widthParams = std::make_unique<WidthParams>(
+                WidthParams { num(ms, "width", 1), num(ms, "bassHz", 120), num(ms, "haas", 0) });
+            cm.width = lv.width;
+        }
+        else if (cm.kind == NodeKind::vco)
+        {
+            auto p = std::make_unique<VcoParams>();
+            const std::string w = str(ms, "wave", "saw");
+            p->wave = w == "sine" ? VcoParams::Wave::sine : w == "triangle" ? VcoParams::Wave::triangle : w == "square" ? VcoParams::Wave::square : VcoParams::Wave::saw;
+            p->coarse = num(ms, "coarse", 0);
+            p->fine = num(ms, "fine", 0);
+            p->pw = num(ms, "pw", 0.5);
+            p->glide = num(ms, "glide", 0);
+            p->level = num(ms, "level", 0.6);
+            p->fm = num(ms, "fm", 1);
+            p->age = num(ms, "age", 0);
+            p->linFm = flag(ms, "linfm");
+            cm.vcoParams = std::move(p);
+            cm.vco = lv.vco;
+        }
+        else if (cm.kind == NodeKind::adsr)
+        {
+            cm.adsrParams = std::make_unique<AdsrParams>(AdsrParams { num(ms, "attack", 0.01), num(ms, "decay", 0.2), num(ms, "sustain", 0.6), num(ms, "release", 0.3), num(ms, "depth", 1), flag(ms, "long") });
+            cm.adsr = lv.adsr;
+        }
+        else if (cm.kind == NodeKind::euclid)
+        {
+            cm.euclidParams = std::make_unique<EuclidParams>(EuclidParams { (int) std::lround(num(ms, "steps", 8)), (int) std::lround(num(ms, "pulses", 3)),
+                                                                            (int) std::lround(num(ms, "rotate", 0)), num(ms, "prob", 1) });
+            cm.euclid = lv.euclid;
+        }
+        else if (cm.kind == NodeKind::randgen)
+        {
+            const ParamValue* q = findParam(ms, "quant");
+            cm.randomParams = std::make_unique<RandomParams>(RandomParams { num(ms, "change", 0.2), num(ms, "range", 0.5), num(ms, "gatePct", 0.7),
+                                                                            num(ms, "octave", 3), (int) std::lround(num(ms, "length", 16)),
+                                                                            !(q && std::holds_alternative<bool>(*q) && !std::get<bool>(*q)) });
+            cm.rand = lv.rand;
+        }
+        else if (cm.kind == NodeKind::acidseq)
+        {
+            auto p = std::make_unique<AcidSeqParams>();
+            p->length = (int) std::lround(num(ms, "length", 16));
+            p->transpose = (int) std::lround(num(ms, "transpose", 0));
+            p->octave = num(ms, "octave", 2);
+            if (const NotePattern* np = std::get_if<NotePattern>(&ms.pattern))
+            {
+                p->count = (int) std::min<size_t>(np->steps.size(), kMaxSteps);
+                for (int i = 0; i < p->count; ++i) p->steps[i] = np->steps[(size_t) i];
+            }
+            cm.acidseqParams = std::move(p);
+            cm.acidseq = lv.acidseq;
+        }
+        else if (cm.kind == NodeKind::chordarp)
+        {
+            auto p = std::make_unique<ChordArpParams>();
+            const std::string ty = str(ms, "chordType", "triad");
+            p->type = ty == "seventh" ? ChordArpParams::Type::seventh : ty == "ninth" ? ChordArpParams::Type::ninth : ty == "sus" ? ChordArpParams::Type::sus
+                      : ty == "power" ? ChordArpParams::Type::power : ChordArpParams::Type::triad;
+            p->arpLen = (int) std::lround(num(ms, "arpLen", 8));
+            p->every = (int) std::lround(num(ms, "every", 1));
+            p->oct = (int) std::lround(num(ms, "oct", 0));
+            p->gate = num(ms, "gate", 0.5);
+            if (const DrumPattern* dp = std::get_if<DrumPattern>(&ms.pattern)) p->grid = *dp, p->hasGrid = true;
+            cm.chordarpParams = std::move(p);
+            cm.chordarp = lv.chordarp;
+        }
+        else if (cm.kind == NodeKind::chanceseq)
+        {
+            auto p = std::make_unique<ChanceSeqParams>();
+            p->loop = num(ms, "loop", 0.5);
+            p->length = (int) std::lround(num(ms, "length", 8));
+            p->tbias = num(ms, "tbias", 0.5);
+            p->spread = num(ms, "xspread", 0.5);
+            p->xbias = num(ms, "xbias", 0.5);
+            p->jitter = num(ms, "jitter", 0);
+            const std::string sc = str(ms, "chanceScale", "patch");
+            p->scale = sc == "patch" ? -1 : sc == "chromatic" ? -2 : -1;
+            for (int i = 0; i < (int) std::size(kScales); ++i)
+                if (sc == kScales[i].id) p->scale = i;
+            cm.chanceParams = std::move(p);
+            cm.chance = lv.chance;
+        }
+        else if (cm.kind == NodeKind::randmem)
+        {
+            auto p = std::make_unique<RandMemParams>();
+            auto pick = [&](const char* id, std::initializer_list<const char*> opts, int def) {
+                const std::string v = str(ms, id, "");
+                int i = 0;
+                for (const char* o : opts)
+                {
+                    if (v == o) return i;
+                    ++i;
+                }
+                return def;
+            };
+            p->rate = pick("rmrate", { "s16", "s8", "s4", "s2", "bar" }, 1);
+            p->tbias = num(ms, "tbias", 0.5);
+            p->jitter = num(ms, "jitter", 0);
+            p->tmode = (uint8_t) pick("tmode", { "coin", "cluster", "drums", "indep", "divider", "three", "markov" }, 0);
+            p->trange = (uint8_t) pick("trange", { "quarter", "same", "x4" }, 1);
+            p->memory = num(ms, "memory", 0.35);
+            p->length = (int) std::lround(num(ms, "length", 8));
+            p->spread = num(ms, "xspread", 0.5);
+            p->xbias = num(ms, "xbias", 0.5);
+            p->steps = num(ms, "rsteps", 1);
+            p->xrange = (uint8_t) pick("xrange", { "2v", "5v", "pm5" }, 0);
+            p->scale = pick("rscale", { "patch", "major", "minor", "pent", "pelog", "raga1", "raga2" }, 0) - 1; // -1 = the patch scale
+            p->xmode = (uint8_t) pick("xmode", { "same", "mid", "tilt" }, 0);
+            p->gwidth = num(ms, "gwidth", 0.5);
+            cm.randmemParams = std::move(p);
+            cm.randmem = lv.randmem;
+        }
+        else if (cm.kind == NodeKind::harmony)
+        {
+            auto p = std::make_unique<HarmonyModParams>();
+            const std::string kv = str(ms, "hkey", "patch");
+            p->key = kv == "patch" ? -1 : std::clamp((int) std::lround(num(ms, "hkey", 0)), 0, 11);
+            const std::string sv = str(ms, "hscale", "patch");
+            static constexpr std::pair<const char*, const char*> kHScales[] = { { "minor", "minor" }, { "phrygian", "phrygian" }, { "dorian", "dorian" }, { "major", "major" }, { "harmmin", "harmonicMinor" } };
+            for (const auto& [id, scaleId] : kHScales)
+                if (sv == id)
+                    for (int i = 0; i < (int) std::size(kScales); ++i)
+                        if (std::string_view(kScales[i].id) == scaleId) p->scale = i;
+            p->bars = std::clamp((int) std::lround(num(ms, "hbars", 2)), 1, 8);
+            p->len = std::clamp((int) std::lround(num(ms, "hlen", 4)), 1, 8);
+            p->push = std::clamp((int) std::lround(num(ms, "hpush", 0)), 0, 4);
+            static constexpr int kHDef[8] = { 0, 5, 2, 6, 0, 5, 2, 6 };
+            for (int i = 0; i < 8; ++i) p->deg[i] = std::clamp((int) std::lround(num(ms, "hd" + std::to_string(i + 1), kHDef[i])), 0, 6);
+            const std::string cv = str(ms, "hcolor", "seventh");
+            p->color = cv == "triad" ? 1 : cv == "ninth" ? 2 : cv == "sus4" ? 3 : cv == "add2" ? 4 : cv == "eleventh" ? 5 : 0;
+            const ParamValue* lp = findParam(ms, "hlead");
+            p->lead = !lp || truthy(*lp);
+            const std::string bv = str(ms, "hbassin", "off");
+            p->bassIn = bv.size() == 1 && bv[0] >= '1' && bv[0] <= '4' ? bv[0] - '1' : -1;
+            cm.hmodParams = std::move(p);
+            cm.hmod = lv.hmod;
+        }
+        else if (cm.kind == NodeKind::multiseq)
+        {
+            auto p = std::make_unique<MultiSeqParams>();
+            auto whole = [&](const std::string& id, int def, int lo, int hi) { return std::clamp((int) std::lround(num(ms, id, def)), lo, hi); };
+            auto pick = [&](const std::string& id, std::initializer_list<const char*> opts) { // index of the option, 0 when absent
+                const std::string v = str(ms, id, "");
+                int i = 0;
+                for (const char* o : opts)
+                {
+                    if (v == o) return i;
+                    ++i;
+                }
+                return 0;
+            };
+            p->mroot = whole("mroot", 0, -6, 6);
+            const std::string sv = str(ms, "mscale", "patch");
+            for (int i = 0; i < (int) std::size(kScales); ++i)
+                if (sv == kScales[i].id) p->scale = i;
+            for (int k = 0; k < MultiSeqParams::kTracks; ++k)
+            {
+                MultiSeqTrack& t = p->track[k];
+                const std::string x { (char) ('a' + k), '_' };
+                t.mode = (uint8_t) pick(x + "mode", { "notes", "arp", "follow" });
+                t.src = (uint8_t) pick(x + "src", { "chord", "a", "b", "c", "d" });
+                t.type = (uint8_t) pick(x + "type", { "triad", "seventh", "ninth", "sus", "power" });
+                t.div = whole(x + "div", 1, 1, 128);
+                t.len = whole(x + "len", 16, 1, MultiSeqParams::kSteps);
+                t.oct = whole(x + "oct", 0, -2, 2);
+                t.ahead = whole(x + "ahead", 0, 0, 4);
+                t.seed = whole(x + "seed", 0, 0, 99);
+                t.gateLen = std::clamp(num(ms, x + "gatelen", 0.5), 0.05, 1.0);
+                t.chance = std::clamp(num(ms, x + "chance", 1), 0.0, 1.0);
+                t.swing = std::clamp(num(ms, x + "swing", 0), 0.0, 1.0);
+                t.human = std::clamp(num(ms, x + "human", 0), 0.0, 1.0);
+                t.evolve = std::clamp(num(ms, x + "evolve", 0), 0.0, 1.0);
+            }
+            if (const NotePattern* np = std::get_if<NotePattern>(&ms.pattern))
+            {
+                p->count = (int) std::min<size_t>(np->steps.size(), kMaxSteps);
+                for (int i = 0; i < p->count; ++i) p->steps[i] = np->steps[(size_t) i];
+            }
+            cm.multiseqParams = std::move(p);
+            cm.multiseq = lv.multiseq;
+        }
+        else if (cm.kind == NodeKind::resonator)
+        {
+            cm.resoParams = std::make_unique<ResonatorParams>(ResonatorParams { num(ms, "freq", 220), num(ms, "structure", 0.3), num(ms, "decay", 1.5), num(ms, "bright", 0.5), num(ms, "level", 0.6) });
+            cm.reso = lv.reso;
+        }
+        else if (cm.kind == NodeKind::fracture)
+        {
+            const std::string sf = str(ms, "surface", "clicks");
+            static constexpr const char* kSurf[8] = { "clicks", "sticks", "pingpong", "claps", "snaps", "metal", "wood", "glass" };
+            int si = 0;
+            for (int i = 0; i < 8; ++i)
+                if (sf == kSurf[i]) si = i;
+            auto fp = std::make_unique<FractureParams>();
+            fp->surface = si;
+            fp->tail = std::clamp((int) num(ms, "tail", 0), 0, 2);
+            fp->punch = std::clamp((int) num(ms, "fpunch", 0), 0, 2);
+            fp->spread = num(ms, "fspread", 0.5);
+            fp->decay = num(ms, "decay", 0.5);
+            fp->freq = num(ms, "freq", 1500);
+            fp->density = num(ms, "density", 0.5);
+            fp->level = num(ms, "level", 0.6);
+            fp->inf = flag(ms, "inf");
+            fp->reverb = num(ms, "reverb", 0);
+            cm.fractureParams = std::move(fp);
+            cm.fracture = lv.fracture;
+        }
+        else if (cm.kind == NodeKind::rawvcf)
+        {
+            cm.rawvcfParams = std::make_unique<RawVcfParams>(RawVcfParams { num(ms, "freq", 1000), num(ms, "res", 0.3), num(ms, "drive", 0.2), num(ms, "cvamt", 1),
+                                                                            str(ms, "mode", "lp") == "bp", flag(ms, "analog") });
+            cm.rawvcf = lv.rawvcf;
+        }
+        else if (cm.kind == NodeKind::lpg)
+        {
+            const std::string md = str(ms, "mode", "both");
+            cm.lpgParams = std::make_unique<LpgParams>(LpgParams { num(ms, "resp", 0.4), num(ms, "offset", 0), md == "vca" ? 0 : md == "lp" ? 1 : 2, flag(ms, "analog") });
+            cm.lpg = lv.lpg;
+        }
+        else if (cm.kind == NodeKind::multifold)
+        {
+            cm.multifoldParams = std::make_unique<MultiFoldParams>(MultiFoldParams { num(ms, "folda", 2), num(ms, "foldb", 2), num(ms, "symm", 0), num(ms, "cvamt", 1), flag(ms, "analog") });
+            cm.multifold = lv.multifold;
+        }
+        else if (cm.kind == NodeKind::carve)
+        {
+            auto cp = std::make_unique<CarveParams>();
+            cp->attack = num(ms, "attack", 0.005);
+            cp->hold = num(ms, "hold", 0);
+            cp->decay = num(ms, "decay", 0.3);
+            cp->thresh = num(ms, "thresh", 0);
+            cp->cutoff = num(ms, "cutoff", 800);
+            cp->res = num(ms, "res", 0.3);
+            cp->envAmt = num(ms, "envAmt", 4);
+            cp->levelDb = num(ms, "leveldb", 0);
+            cp->drive = num(ms, "drive", 0);
+            cp->vca = num(ms, "vca", 1);
+            const std::string f = str(ms, "filter", "lp");
+            cp->filter = f == "bp" ? 1 : f == "hp" ? 2 : 0;
+            cp->gate = flag(ms, "gate");
+            cm.carveParams = std::move(cp);
+            cm.carve = lv.carve;
+        }
+        else if (cm.kind == NodeKind::dualfilter)
+        {
+            auto shapeOf = [&](const char* k) { const std::string v = str(ms, k, "lp"); return v == "bp" ? 1 : v == "hp" ? 2 : v == "notch" ? 3 : 0; };
+            static constexpr const char* kWaves[7] = { "sine", "tri", "sawup", "sawdown", "square", "sh", "env" };
+            const std::string w = str(ms, "wave", "sine");
+            int wi = 0;
+            for (int i = 0; i < 7; ++i)
+                if (w == kWaves[i]) wi = i;
+            auto dp = std::make_unique<DualFilterParams>();
+            dp->freq1 = num(ms, "freq1", 800), dp->res1 = num(ms, "res1", 0.3), dp->freq2 = num(ms, "freq2", 2400), dp->res2 = num(ms, "res2", 0.3);
+            dp->mod = num(ms, "mod", 0), dp->rate = num(ms, "rate", 1), dp->drive = num(ms, "drive", 0), dp->mix = num(ms, "mix", 1);
+            dp->shape1 = shapeOf("shape1"), dp->shape2 = shapeOf("shape2"), dp->wave = wi;
+            dp->par = flag(ms, "par"), dp->pole1 = flag(ms, "pole1"), dp->pole2 = flag(ms, "pole2"), dp->link = flag(ms, "link"), dp->sync = flag(ms, "sync");
+            dp->analog = flag(ms, "analog");
+            cm.dualParams = std::move(dp);
+            cm.dual = lv.dual;
+        }
+        else if (cm.kind == NodeKind::morphfilter)
+        {
+            static constexpr const char* kFrames[8] = { "au", "io", "phaser", "comb", "sweep", "talkbox", "metal", "dub" };
+            const std::string f = str(ms, "frame", "au");
+            int fi = 0;
+            for (int i = 0; i < 8; ++i)
+                if (f == kFrames[i]) fi = i;
+            cm.morphParams = std::make_unique<MorphFilterParams>(MorphFilterParams { num(ms, "morph", 0), num(ms, "mfreq", 0), num(ms, "emph", 0.5),
+                                                                                      num(ms, "drive", 0), num(ms, "mix", 1), fi });
+            cm.morph = lv.morph;
+        }
+        else if (cm.kind == NodeKind::morphxy)
+        {
+            cm.xyParams = std::make_unique<MorphXYParams>(MorphXYParams { num(ms, "x", 0.5), num(ms, "y", 0.5), num(ms, "xyfreq", 0), num(ms, "emph", 0.5),
+                                                                           num(ms, "drive", 0), num(ms, "spread", 0), num(ms, "mix", 1), num(ms, "xamt", 1),
+                                                                           num(ms, "yamt", 1), std::clamp((int) num(ms, "set", 0), 0, 7) });
+            cm.xy = lv.xy;
+        }
+        else if (cm.kind == NodeKind::sieve)
+        {
+            const std::string md = str(ms, "mode", "notch");
+            cm.sieveParams = std::make_unique<SieveParams>(SieveParams { num(ms, "freq", 400), num(ms, "spacing", 0.5), num(ms, "smorph", 0), num(ms, "swidth", 0.3),
+                                                                          num(ms, "depth", 1), num(ms, "fdbk", 0), num(ms, "mix", 1), num(ms, "rate", 0.2),
+                                                                          num(ms, "ssweep", 0), num(ms, "spread", 0), (int) num(ms, "count", 6),
+                                                                          md == "peak" ? 1 : md == "phaser" ? 2 : 0 });
+            cm.sieve = lv.sieve;
+        }
+        else if (cm.kind == NodeKind::stepseq)
+        {
+            auto p = std::make_unique<StepSeqParams>();
+            p->simple = ms.type == ModuleType::seq16;
+            p->length = (int) std::lround(num(ms, "length", 16));
+            p->gateLen = num(ms, "gatelen", 0.5), p->human = num(ms, "human", 0), p->chance = num(ms, "chance", 1);
+            p->swing = num(ms, "sswing", 0), p->nudge = num(ms, "nudge", 0), p->push = num(ms, "push", 0), p->octave = num(ms, "octave", 3);
+            if (const NotePattern* np = std::get_if<NotePattern>(&ms.pattern))
+            {
+                p->count = (int) std::min<size_t>(np->steps.size(), kMaxSteps);
+                for (int i = 0; i < p->count; ++i) p->steps[i] = np->steps[(size_t) i];
+            }
+            cm.stepParams = std::move(p);
+            cm.step = lv.step;
+        }
+        else if (cm.kind == NodeKind::sliderseq)
+        {
+            auto p = std::make_unique<SliderSeqParams>();
+            for (int i = 0; i < 8; ++i)
+            {
+                p->slider[i] = num(ms, "s" + std::to_string(i + 1), p->slider[i]);
+                const ParamValue* g = findParam(ms, "g" + std::to_string(i + 1));
+                p->gate[i] = g ? truthy(*g) : true;
+            }
+            p->oct = (int) num(ms, "range", 1), p->length = (int) std::lround(num(ms, "length", 8)), p->octave = num(ms, "octave", 3);
+            const std::string o = str(ms, "order", "fwd");
+            p->order = o == "rnd" ? 1 : o == "pen" ? 2 : 0;
+            cm.sliderParams = std::move(p);
+            cm.slider = lv.slider;
+        }
+        else if (cm.kind == NodeKind::metroseq)
+        {
+            auto p = std::make_unique<MetroSeqParams>();
+            for (int i = 0; i < 8; ++i)
+            {
+                const std::string k = std::to_string(i + 1);
+                p->pitch[i] = num(ms, "p" + k, 0);
+                p->pulses[i] = (int) std::lround(num(ms, "pl" + k, 1));
+                const std::string md = str(ms, "md" + k, "hold");
+                p->mode[i] = md == "repeat" ? 1 : md == "single" ? 2 : md == "rest" ? 3 : 0;
+                p->slide[i] = flag(ms, "sl" + k), p->skip[i] = flag(ms, "sk" + k);
+            }
+            p->stages = (int) std::lround(num(ms, "stages", 8)), p->gateLen = num(ms, "gatelen", 0.5), p->octave = num(ms, "octave", 3);
+            cm.metroParams = std::move(p);
+            cm.metro = lv.metro;
+        }
+        else if (cm.kind == NodeKind::quantizer)
+        {
+            static constexpr const char* kScl[9] = { "chromatic", "major", "minor", "dorian", "phrygian", "minpent", "majpent", "harmmin", "blues" };
+            const std::string sc = str(ms, "qscale", "chromatic");
+            int si = 0;
+            for (int i = 0; i < 9; ++i)
+                if (sc == kScl[i]) si = i;
+            cm.quantParams = std::make_unique<QuantizerParams>(QuantizerParams { si, (int) std::lround(num(ms, "root", 0)), (int) std::lround(num(ms, "oct", 0)), false });
+            cm.quant = lv.quant;
+        }
+        else if (cm.kind == NodeKind::coin)
+        {
+            cm.coinParams = std::make_unique<CoinParams>(CoinParams { num(ms, "prob", 0.5) });
+            cm.coin = lv.coin;
+        }
+        else if (cm.kind == NodeKind::twindrum)
+        {
+            static constexpr const char* kModes[6] = { "bd", "sd", "hh", "fm", "env", "lfo" };
+            auto p = std::make_unique<TwinDrumParams>();
+            for (int c = 0; c < 2; ++c)
+            {
+                const std::string ch = c ? "b" : "a";
+                const std::string md = str(ms, "mode" + ch, c ? "sd" : "bd");
+                for (int i = 0; i < 6; ++i)
+                    if (md == kModes[i]) p->mode[c] = i;
+                for (int k = 0; k < 4; ++k) p->k[c][k] = num(ms, ch + std::to_string(k + 1), p->k[c][k]);
+            }
+            cm.twinParams = std::move(p);
+            cm.twin = lv.twin;
+        }
+        else if (cm.kind == NodeKind::xmod)
+        {
+            cm.xmodParams = std::make_unique<XModParams>(XModParams { num(ms, "algo", 0), num(ms, "timbre", 0.5), num(ms, "lvl1", 0.5), num(ms, "lvl2", 0.5),
+                                                                       num(ms, "freq", 220), std::clamp((int) num(ms, "osc", 0), 0, 3) });
+            cm.xmod = lv.xmod;
+        }
+        else if (cm.kind == NodeKind::perc4)
+        {
+            cm.perc4Params = std::make_unique<Perc4Params>(Perc4Params { num(ms, "tune", 120), num(ms, "pspread", 0.5), num(ms, "fm", 0.4), num(ms, "fdbk", 0.2),
+                                                                         num(ms, "bend", -0.3), num(ms, "decay", 0.4), num(ms, "noise", 0.2), num(ms, "level", 0.7),
+                                                                         (int) std::lround(num(ms, "vari", 0)) });
+            cm.perc4 = lv.perc4;
+        }
+        else if (cm.kind == NodeKind::vca)
+            cm.vcaParams = std::make_unique<VcaParams>(VcaParams { num(ms, "level", 1), flag(ms, "exp") });
+        else if (cm.kind == NodeKind::synthdrum)
+        {
+            auto p = std::make_unique<SynthDrumParams>();
+            p->level = num(ms, "level", 0.8);
+            switch (ms.type)
+            {
+                case ModuleType::hardkick:
+                    *p = { SynthDrumKind::hardkick, MetalMode::closed, num(ms, "pitch", 48), num(ms, "punch", 0.6), num(ms, "ptime", 0.03), num(ms, "decay", 0.6),
+                           num(ms, "dist", 0.6), num(ms, "tailAt", 0.02), num(ms, "tailTone", 900), num(ms, "clip", 0.3), num(ms, "level", 0.85) };
+                    break;
+                case ModuleType::deepkick:
+                    *p = { SynthDrumKind::deepkick, MetalMode::closed, num(ms, "tune", 44), num(ms, "sweep", 0.5), num(ms, "pdecay", 0.06), num(ms, "decay", 0.8),
+                           num(ms, "click", 0.3), num(ms, "drive", 0.15), 0, 0, num(ms, "level", 0.9) };
+                    break;
+                case ModuleType::asnare:
+                    *p = { SynthDrumKind::asnare, MetalMode::closed, num(ms, "tune", 190), num(ms, "decay", 0.22), num(ms, "snappy", 0.6), num(ms, "tone", 0.5),
+                           num(ms, "drop", 0.3), 0, 0, 0, num(ms, "level", 0.6) };
+                    break;
+                case ModuleType::aclap:
+                    *p = { SynthDrumKind::aclap, MetalMode::closed, num(ms, "tone", 0.5), num(ms, "decay", 0.25), num(ms, "spread", 0.5), num(ms, "body", 0.6),
+                           0, 0, 0, 0, num(ms, "level", 0.55) };
+                    break;
+                case ModuleType::metal:
+                {
+                    const std::string mode = str(ms, "metalMode", "closed");
+                    const MetalMode mm = mode == "open" ? MetalMode::open : mode == "ride" ? MetalMode::ride : mode == "crash" ? MetalMode::crash : MetalMode::closed;
+                    *p = { SynthDrumKind::metal, mm, num(ms, "tune", 0.5), num(ms, "decay", 0.4), num(ms, "tone", 0.6), num(ms, "grit", 0.3), 0, 0, 0, 0, num(ms, "level", 0.45) };
+                    break;
+                }
+                default:
+                    *p = { SynthDrumKind::fmdrum, MetalMode::closed, num(ms, "pitch", 120), num(ms, "fm", 0.4), num(ms, "modRatio", 1.4), num(ms, "decay", 0.35),
+                           num(ms, "snap", 0.4), num(ms, "drive", 0.1), 0, 0, num(ms, "level", 0.5) };
+                    break;
+            }
+            cm.sdrumParams = std::move(p);
+            cm.sdrum = lv.sdrum;
+        }
+        else if (cm.kind == NodeKind::drumseq)
+        {
+            auto p = std::make_unique<DrumSeqParams>();
+            p->density = num(ms, "density", 0.6);
+            p->prob = num(ms, "prob", 0.2);
+            p->variation = num(ms, "variation", 0.3);
+            if (const DrumPattern* dp = std::get_if<DrumPattern>(&ms.pattern); dp && dp->length > 0)
+            {
+                p->hasPattern = true;
+                p->pattern = *dp;
+                p->pattern.length = std::min(dp->length, kMaxSteps);
+            }
+            p->patternRev = lv.drumRev(p->hasPattern, p->pattern);
+            cm.drumseqParams = std::move(p);
+            cm.drumseq = lv.drumseq;
+        }
+        else if (cm.kind == NodeKind::drumvoice)
+        {
+            // One lane of a DrumsState; the module's knobs map onto the drum machine's per-lane params.
+            auto p = std::make_unique<DrumsParams>();
+            p->level = 1;
+            int lane = kPerc;
+            switch (ms.type)
+            {
+                case ModuleType::kick:
+                    lane = kKick;
+                    p->kickTune = num(ms, "tune", 50);
+                    p->kickDecay = num(ms, "decay", 0.45);
+                    p->kickDrive = num(ms, "drive", 0.2);
+                    p->kickSweep = 1 + 10 * num(ms, "sweep", 0.5);
+                    p->kickPTime = num(ms, "ptime", 0.11);
+                    p->kickClick = 0.7 * num(ms, "click", 0.5);
+                    { // TONE: 150 Hz .. 25 kHz low-pass, fully right = off
+                        const double tone = num(ms, "ktone", 1);
+                        p->kickToneHz = tone >= 0.999 ? 0 : 150 * std::pow(2.0, tone * 7.4);
+                    }
+                    break;
+                case ModuleType::snare:
+                    lane = kSnare;
+                    p->snareTone = num(ms, "tone", 0.5);
+                    break;
+                case ModuleType::clap: lane = kClap; break;
+                case ModuleType::hat:
+                    lane = str(ms, "mode", "closed") == "open" ? kOhh : kChh;
+                    p->hatDecay = num(ms, "decay", 0.3);
+                    p->hatTone = num(ms, "tone", 0.5);
+                    p->hatTune = num(ms, "tune", 1);
+                    p->hatNoise = num(ms, "noise", 0.5);
+                    break;
+                default:
+                    lane = kPerc;
+                    p->percTune = num(ms, "tune", 0.5);
+                    break;
+            }
+            p->laneLevel[lane] = num(ms, "level", p->laneLevel[lane]);
+            if (lane == kKick)
+            {
+                if (!(p->kickDrive == lv.curveDrive) || !lv.curve)
+                {
+                    lv.curveDrive = p->kickDrive;
+                    lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->kickDrive * 0.6, 0));
+                }
+                p->kickCurve = lv.curve;
+            }
+            cm.voiceParams = std::move(p);
+            cm.voice = lv.drums;
+            cm.voiceLane = lane;
+        }
+        else if (cm.kind == NodeKind::mixer)
+        {
+            auto p = std::make_unique<MixerParams>();
+            static constexpr const char* kLevel[kMixerInputs] = { "level1", "level2", "level3", "level4", "level5", "level6" };
+            for (int k = 0; k < kMixerInputs; ++k) p->level[k] = num(ms, kLevel[k], 0.8);
+            p->master = num(ms, "master", 0.8);
+            for (int k = 0; k < kMixerInputs; ++k)
+            {
+                p->pan[k] = panClamp(num(ms, kMixerPan[k], 0));
+                if (p->pan[k] != 0) lv.panned = true;
+            }
+            if (panHint.count(ms.id)) lv.panned = true;
+            cm.mixerParams = std::move(p);
+            cm.mixer = lv.mixer;
+        }
+        if (isPanSource(cm.kind))
+        {
+            cm.panPos = panClamp(num(ms, "pan", 0));
+            if (cm.panPos != 0 || panHint.count(ms.id)) lv.panned = true;
+            if (lv.panned)
+            {
+                if (!lv.panState) lv.panState = std::make_shared<PanState>();
+                cm.pan = lv.panState;
+            }
+        }
+        else if (cm.kind != NodeKind::mixer && cm.kind != NodeKind::output && cm.kind != NodeKind::bypass)
+        {   // an effect may carry a pan through (decided once the inputs are known, below); its smoothing lives here
+            if (!lv.panState) lv.panState = std::make_shared<PanState>();
+            cm.carryPan = lv.panState;
+        }
+        // the mixer has no PanState (its pan gains live in MixerState); `panned` marks it stereo below
+        if (cm.kind == NodeKind::mixer && lv.panned) cm.stereoOut = true;
+    }
+
+    // ---------------- knob automation (message thread) ----------------
+    static constexpr int64_t kAutoMaxSlots = 16384; // per module: coarser slots (2, 4, ... 16ths) beyond this
+    static constexpr size_t kAutoMaxFrames = 1024;  // distinct frames per module: coarser slots beyond this
+    static constexpr size_t kAutoMaxSetFrames = 8192; // ... and per scene set, scene variants included (1.7 KB module + its bundle, up to 3.3 KB for drums: <= ~40 MB)
+    static constexpr double kAutoCurveQuantum = 0.005; // params that rebuild a shaper curve snap to this grid
+
+    /** Params whose value builds an 8 KB waveshaper curve per distinct value: quantized so a long ramp shares curves. */
+    static bool curveParam(const CompiledModule& m, std::string_view key) noexcept
+    {
+        if (m.kind == NodeKind::drums) return key == "kickDrive";
+        if (m.kind == NodeKind::bass) return key == "drive"; // bass and acid
+        if (m.kind == NodeKind::distortion) return key == "drive" || key == "bias" || key == "dshape" || key == "upper" || key == "lower";
+        if (m.kind == NodeKind::drumvoice) return m.type == ModuleType::kick && key == "drive";
+        return false;
+    }
+
+    /** Params state the cable pass writes onto a compiled module (and pattern revisions): a frame compiled from the
+     *  snapshot alone must carry the base's. Keep in sync with the cable loop in compile(). */
+    static void copyCableFlags(const CompiledModule& base, CompiledModule& f) noexcept
+    {
+        if (base.filterParams && f.filterParams) f.filterParams->bands = base.filterParams->bands;
+        if (base.randmemParams && f.randmemParams)
+        {
+            f.randmemParams->tclkPatched = base.randmemParams->tclkPatched;
+            f.randmemParams->xclkPatched = base.randmemParams->xclkPatched;
+        }
+        if (base.hmodParams && f.hmodParams) f.hmodParams->clkPatched = base.hmodParams->clkPatched;
+        if (base.multiseqParams && f.multiseqParams)
+        {
+            f.multiseqParams->transPatched = base.multiseqParams->transPatched;
+            f.multiseqParams->chordPatched = base.multiseqParams->chordPatched;
+        }
+        if (base.quantParams && f.quantParams) f.quantParams->trigCabled = base.quantParams->trigCabled;
+        if (base.extraParams && f.extraParams) f.extraParams->duckEvents = base.extraParams->duckEvents;
+        if (base.bassParams && f.bassParams)
+        {
+            f.bassParams->noteConnected = base.bassParams->noteConnected;
+            f.bassParams->patternRev = base.bassParams->patternRev;
+        }
+        if (base.leadParams && f.leadParams)
+        {
+            f.leadParams->noteConnected = base.leadParams->noteConnected;
+            f.leadParams->patternRev = base.leadParams->patternRev;
+        }
+        if (base.padParams && f.padParams) f.padParams->noteConnected = base.padParams->noteConnected;
+        if (base.vcoParams && f.vcoParams) f.vcoParams->noteConnected = base.vcoParams->noteConnected;
+        if (base.drumsParams && f.drumsParams) f.drumsParams->patternRev = base.drumsParams->patternRev;
+        if (base.seqParams && f.seqParams) f.seqParams->patternRev = base.seqParams->patternRev;
+        if (base.drumseqParams && f.drumseqParams) f.drumseqParams->patternRev = base.drumseqParams->patternRev;
+    }
+
+    // stats of the last compileSet (tests / perf)
+    size_t autoFrameCount = 0, autoSlotCount = 0, autoSharedTracks = 0;
+
+    /**
+     * Automation frames of graph `g` (compiled from `s`; `snaps[i]` = snapshot of module i). Runs after the cable pass
+     * so frames can take the base's cable flags. `share` (scene graphs): the root graph, whose frames a module that is
+     * not one of `variantIds` reuses. Builds every frame on a scratch copy of the module's Live (caches untouched).
+     */
+    void buildAutomation(CompiledGraph& g, const PatchSnapshot& s, const std::unordered_map<std::string, int>& index,
+                         const std::vector<const ModuleSnapshot*>& snaps, const CompiledGraph* share,
+                         const std::unordered_set<std::string>* variantIds)
+    {
+        if (!g.songActive() || s.song.automation.empty()) return;
+        // lanes per module (first lane per param wins), in lane order
+        std::vector<std::pair<int, std::vector<const AutoLaneSnapshot*>>> groups;
+        for (const AutoLaneSnapshot& lane : s.song.automation)
+        {
+            if (lane.points.empty()) continue;
+            const auto it = index.find(lane.module);
+            if (it == index.end()) continue;
+            const CompiledModule& m = g.modules[(size_t) it->second];
+            if (!automatable(m.type, lane.param) || m.kind == NodeKind::silent) continue;
+            // numeric knobs only: a select / toggle stored as a string / bool would read a number as its default
+            if (const ParamValue* pv = findParam(*snaps[(size_t) it->second], lane.param); pv && !std::holds_alternative<double>(*pv)) continue;
+            if (std::any_of(lane.points.begin(), lane.points.end(), [](const AutoPointSnapshot& p) { return !std::isfinite(p.step) || !std::isfinite(p.v); }))
+                continue;
+            auto gi = std::find_if(groups.begin(), groups.end(), [&](const auto& e) { return e.first == it->second; });
+            if (gi == groups.end())
+            {
+                groups.emplace_back(it->second, std::vector<const AutoLaneSnapshot*> {});
+                gi = std::prev(groups.end());
+            }
+            if (std::none_of(gi->second.begin(), gi->second.end(), [&](const AutoLaneSnapshot* l) { return l->param == lane.param; }))
+                gi->second.push_back(&lane);
+        }
+        const int64_t total = (int64_t) g.songTotal * 16;
+        for (auto& [idx, lanes] : groups)
+        {
+            CompiledModule& base = g.modules[(size_t) idx];
+            const ModuleSnapshot& ms = *snaps[(size_t) idx];
+            AutoTrack t;
+            t.module = idx;
+            if (share && variantIds && !variantIds->count(ms.id))
+            {
+                for (const AutoTrack& o : share->automation)
+                    if (o.module == idx && share->modules[(size_t) o.module].handle == base.handle) t.f = o.f;
+                if (t.f)
+                {
+                    ++autoSharedTracks;
+                    g.automation.push_back(std::move(t));
+                    continue;
+                }
+            }
+            // value tuple per slot; coarser slots until the distinct tuples fit kAutoMaxFrames
+            const size_t L = lanes.size();
+            std::vector<char> quant(L);
+            for (size_t j = 0; j < L; ++j) quant[j] = curveParam(base, lanes[j]->param);
+            // frames left in the set's budget (scene variants build their own): coarser slots when short
+            if (autoFrameCount >= kAutoMaxSetFrames) continue;
+            const size_t cap = std::min(kAutoMaxFrames, kAutoMaxSetFrames - autoFrameCount);
+            int stride = 1;
+            while (total / stride > kAutoMaxSlots) stride *= 2;
+            std::map<std::vector<double>, uint16_t> distinct;
+            std::vector<uint16_t> slot;
+            for (;;)
+            {
+                const int64_t nSlots = (total + stride - 1) / stride;
+                distinct.clear();
+                slot.assign((size_t) nSlots, 0);
+                std::vector<double> key(L);
+                bool fits = true;
+                for (int64_t k = 0; k < nSlots && fits; ++k)
+                {
+                    for (size_t j = 0; j < L; ++j)
+                    {
+                        double v = automationValueAt(lanes[j]->points, (double) (k * stride));
+                        if (quant[j]) v = std::round(v / kAutoCurveQuantum) * kAutoCurveQuantum;
+                        key[j] = v;
+                    }
+                    auto [it, fresh] = distinct.try_emplace(key, (uint16_t) distinct.size());
+                    slot[(size_t) k] = it->second;
+                    fits = distinct.size() <= cap;
+                }
+                if (fits || stride >= total) break; // (a single slot always fits)
+                stride *= 2;
+            }
+            // compile each distinct tuple: the snapshot with the lane params overwritten, on a scratch Live
+            Live scratch = live[ms.id];
+            ModuleSnapshot work = ms;
+            std::vector<size_t> at(L);
+            for (size_t j = 0; j < L; ++j)
+            {
+                auto pi = std::find_if(work.params.begin(), work.params.end(), [&](const auto& p) { return p.first == lanes[j]->param; });
+                if (pi == work.params.end())
+                {
+                    work.params.emplace_back(lanes[j]->param, ParamValue { 0.0 });
+                    pi = std::prev(work.params.end());
+                }
+                at[j] = (size_t) (pi - work.params.begin());
+            }
+            auto f = std::make_shared<AutoFrames>();
+            f->stride = stride;
+            f->slot = std::move(slot);
+            f->frames.resize(distinct.size());
+            for (const auto& [key, id] : distinct)
+            {
+                for (size_t j = 0; j < L; ++j) work.params[at[j]].second = key[j];
+                auto fm = std::make_unique<CompiledModule>();
+                fm->handle = base.handle;
+                fm->type = base.type;
+                fm->kind = base.kind;
+                compileModule(work, scratch, *fm);
+                copyCableFlags(base, *fm);
+                f->frames[id] = std::move(fm);
+            }
+            autoFrameCount += f->frames.size();
+            autoSlotCount += f->slot.size();
+            t.f = std::move(f);
+            g.automation.push_back(std::move(t));
+        }
+    }
+
+    CompiledGraph* compile(const PatchSnapshot& s, const CompiledGraph* share = nullptr,
+                           const std::unordered_set<std::string>* variantIds = nullptr)
     {
         auto g = std::make_unique<CompiledGraph>();
         g->bpm = sanitizeBpm(s.bpm);
@@ -607,6 +1715,8 @@ struct Engine::Impl final : ModuleHost
         g->harmony.barsPerChord = s.barsPerChord;
 
         std::unordered_map<std::string, int> index;
+        std::vector<const ModuleSnapshot*> snaps; // snapshot of module i (taps: none)
+        snaps.reserve(s.modules.size());
         g->modules.reserve(s.modules.size());
         for (const ModuleSnapshot& ms : s.modules)
         {
@@ -673,887 +1783,11 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::twindrum) lv.twin = std::make_shared<TwinDrumState>(cm.handle);
                 if (cm.kind == NodeKind::randmem) lv.randmem = std::make_shared<RandMemState>(cm.handle);
                 if (cm.kind == NodeKind::harmony) lv.hmod = std::make_shared<HarmonyModState>(cm.handle);
+                if (cm.kind == NodeKind::multiseq) lv.multiseq = std::make_shared<MultiSeqState>(cm.handle);
             }
-            // Stereo mode (`stereo` select, 'mono' by default and omitted from files): see CompiledModule::stereoMode.
-            if (cm.kind == NodeKind::reverb || cm.kind == NodeKind::delay || cm.kind == NodeKind::chorus || cm.kind == NodeKind::flanger
-                || cm.kind == NodeKind::compressor || ms.type == ModuleType::tremolo)
-                cm.stereoMode = str(ms, "stereo", "mono") == "stereo";
-            if (cm.kind == NodeKind::clock)
-            {
-                const ParamValue* rate = findParam(ms, "rate");
-                cm.clock.rate = rate ? toNumber(*rate) : 1.0;
-                const ParamValue* run = findParam(ms, "run");
-                cm.clock.run = run ? truthy(*run) : true;
-                const double every = num(ms, "resetEvery", 0); // select "0" | "1" | "2" | "4" | "8" | "16" | "32"
-                cm.clock.resetEvery = every >= 1 && every <= 1e6 ? (int64_t) every : 0;
-            }
-            else if (cm.kind == NodeKind::drums)
-            {
-                auto p = std::make_unique<DrumsParams>();
-                p->density = num(ms, "density", 0.6);
-                p->prob = num(ms, "prob", 0.2);
-                p->variation = num(ms, "variation", 0.3);
-                p->level = num(ms, "level", 0.85);
-                static constexpr const char* kLevelParam[kDrumLanes] = { "kickLevel", "snareLevel", "clapLevel",
-                                                                          "hatLevel", "ohhLevel", "percLevel" };
-                for (int l = 0; l < kDrumLanes; ++l) p->laneLevel[l] = num(ms, kLevelParam[l], p->laneLevel[l]);
-                p->kickTune = num(ms, "kickTune", 50);
-                p->kickDecay = num(ms, "kickDecay", 0.45);
-                p->kickDrive = num(ms, "kickDrive", 0.2);
-                p->snareTone = num(ms, "snareTone", 0.5);
-                p->hatDecay = num(ms, "hatDecay", 0.3);
-                p->hatTone = num(ms, "hatTone", 0.5);
-                p->percTune = num(ms, "percTune", 0.5);
-                if (const DrumPattern* dp = std::get_if<DrumPattern>(&ms.pattern); dp && dp->length > 0)
-                {
-                    p->hasPattern = true;
-                    p->pattern = *dp;
-                    p->pattern.length = std::min(dp->length, kMaxSteps);
-                }
-                p->patternRev = lv.drumRev(p->hasPattern, p->pattern);
-                if (!(p->kickDrive == lv.curveDrive) || !lv.curve)
-                {
-                    lv.curveDrive = p->kickDrive;
-                    lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->kickDrive * 0.6, 0));
-                }
-                p->kickCurve = lv.curve;
-                cm.drumsParams = std::move(p);
-                cm.drums = lv.drums;
-                cm.track = cm.drums.get();
-            }
-            else if (ms.type == ModuleType::acid) // 303-style mono voice: BassState without sub, played from gate / cv
-            {
-                auto p = std::make_unique<BassParams>();
-                p->wave = oscType(str(ms, "wave", "saw"));
-                p->octave = 1 + num(ms, "tune", 0) / 12; // onNote plays the incoming pitch shifted by TUNE (semitones)
-                p->sub = num(ms, "sub", 0);              // SUB LVL (none by default)
-                p->accent = num(ms, "accent", 0.5);
-                p->accDec = num(ms, "accdec", 0);
-                p->vcaDec = num(ms, "vcadec", 0);
-                p->tracking = num(ms, "tracking", 0);
-                p->filterFm = num(ms, "filterfm", 1);
-                { // SWEEP / ACC SWP: slow, normal, fast
-                    auto speed = [&](const char* k) { const std::string v = str(ms, k, "normal"); return v == "slow" ? 2.0 : v == "fast" ? 0.5 : 1.0; };
-                    p->sweep = speed("fsweep");
-                    p->accSweep = speed("accsweep");
-                }
-                p->muffler = std::clamp((int) num(ms, "muffler", 0), 0, 2);
-                p->softAtk = flag(ms, "softatk");
-                p->cutoff = num(ms, "cutoff", 500);
-                p->res = num(ms, "res", 8);
-                p->envAmt = num(ms, "envAmt", 0.6);
-                p->decay = num(ms, "decay", 0.25);
-                p->drive = num(ms, "drive", 0.4);
-                p->glide = num(ms, "glide", 0.06);
-                p->level = num(ms, "level", 0.75);
-                p->patternRev = lv.noteRev(false, p->pattern);
-                if (!(p->drive == lv.curveDrive) || !lv.curve)
-                {
-                    lv.curveDrive = p->drive;
-                    lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->drive, 0));
-                }
-                p->curve = lv.curve;
-                cm.bassParams = std::move(p);
-                cm.bass = lv.bass;
-                cm.track = cm.bass.get(); // adopt / seed / stop / song gate like the bass
-            }
-            else if (cm.kind == NodeKind::bass)
-            {
-                auto p = std::make_unique<BassParams>();
-                p->wave = oscType(str(ms, "wave", "saw"));
-                p->density = num(ms, "density", 0.6);
-                p->prob = num(ms, "prob", 0.15);
-                p->variation = num(ms, "variation", 0.2);
-                p->octave = num(ms, "octave", 1);
-                p->sub = num(ms, "sub", 0.4);
-                p->cutoff = num(ms, "cutoff", 600);
-                p->res = num(ms, "res", 4);
-                p->envAmt = num(ms, "envAmt", 0.5);
-                p->decay = num(ms, "decay", 0.2);
-                p->drive = num(ms, "drive", 0.3);
-                p->glide = num(ms, "glide", 0.04);
-                p->level = num(ms, "level", 0.8);
-                const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
-                if (np && np->length > 0) p->pattern = StepPattern::from(*np);
-                const bool has = p->pattern.length > 0;
-                p->patternRev = lv.noteRev(has, p->pattern);
-                if (!(p->drive == lv.curveDrive) || !lv.curve)
-                {
-                    lv.curveDrive = p->drive;
-                    lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->drive, 0));
-                }
-                p->curve = lv.curve;
-                cm.bassParams = std::move(p);
-                cm.bass = lv.bass;
-                cm.track = cm.bass.get();
-            }
-            else if (cm.kind == NodeKind::lead)
-            {
-                auto p = std::make_unique<LeadParams>();
-                const std::string mode = str(ms, "mode", "melody");
-                p->mode = mode == "arp" ? LeadParams::Mode::arp : mode == "stab" ? LeadParams::Mode::stab : LeadParams::Mode::melody;
-                const std::string dir = str(ms, "arpDir", "up");
-                p->arpDir = dir == "down" ? LeadParams::ArpDir::down
-                            : dir == "updown" ? LeadParams::ArpDir::updown
-                            : dir == "random" ? LeadParams::ArpDir::random
-                                              : LeadParams::ArpDir::up;
-                p->wave = oscType(str(ms, "wave", "saw"));
-                const std::string w2 = str(ms, "wave2", "square");
-                p->hasWave2 = w2 != "none";
-                p->wave2 = oscType(w2);
-                p->density = num(ms, "density", 0.5);
-                p->prob = num(ms, "prob", 0.2);
-                p->variation = num(ms, "variation", 0.25);
-                p->octave = num(ms, "octave", 4);
-                p->detune = num(ms, "detune", 8);
-                p->attack = num(ms, "attack", 0.005);
-                p->decay = num(ms, "decay", 0.25);
-                p->sustain = num(ms, "sustain", 0.4);
-                p->release = num(ms, "release", 0.2);
-                p->cutoff = num(ms, "cutoff", 2400);
-                p->res = num(ms, "res", 3);
-                p->envAmt = num(ms, "envAmt", 0.4);
-                p->modRate = num(ms, "modRate", 4);
-                p->modDepth = num(ms, "modDepth", 0.1);
-                p->modPitch = str(ms, "modDest", "cutoff") == "pitch";
-                p->fmAmt = num(ms, "fmAmt", 0);
-                p->fmRatio = num(ms, "fmRatio", 2);
-                p->level = num(ms, "level", 0.55);
-                const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
-                if (np && np->length > 0) p->pattern = StepPattern::from(*np);
-                const bool has = p->pattern.length > 0;
-                p->patternRev = lv.noteRev(has, p->pattern);
-                cm.leadParams = std::move(p);
-                cm.lead = lv.lead;
-                cm.track = cm.lead.get();
-            }
-            else if (cm.kind == NodeKind::pad)
-            {
-                auto p = std::make_unique<PadParams>();
-                const std::string mv = str(ms, "movement", "sustain");
-                p->movement = mv == "pulse" ? PadParams::Movement::pulse
-                              : mv == "stab" ? PadParams::Movement::stab
-                              : mv == "swell" ? PadParams::Movement::swell
-                                              : PadParams::Movement::sustain;
-                const std::string vc = str(ms, "voicing", "seventh");
-                p->size = vc == "triad" ? 3 : vc == "ninth" ? 5 : 4; // SIZES[voicing] ?? 4
-                p->wave = oscType(str(ms, "wave", "saw"));
-                p->octave = num(ms, "octave", 3);
-                p->detune = num(ms, "detune", 12);
-                p->attack = num(ms, "attack", 0.8);
-                p->release = num(ms, "release", 1.5);
-                p->cutoff = num(ms, "cutoff", 1400);
-                p->res = num(ms, "res", 1);
-                p->chorus = num(ms, "chorus", 0.5);
-                p->space = num(ms, "space", 0.5);
-                p->level = num(ms, "level", 0.45);
-                cm.padParams = std::move(p);
-                cm.pad = lv.pad;
-                cm.track = cm.pad.get();
-            }
-            else if (ms.type == ModuleType::sequencer)
-            {
-                auto p = std::make_unique<SequencerParams>();
-                p->drums = str(ms, "mode", "melodic") == "drums";
-                p->density = num(ms, "density", 0.55);
-                p->prob = num(ms, "prob", 0.25);
-                p->evolve = num(ms, "evolve", 0.3);
-                p->octave = num(ms, "octave", 3);
-                p->gate = num(ms, "gate", 0.6);
-                const NotePattern* np = std::get_if<NotePattern>(&ms.pattern);
-                if (np && np->length > 0) p->pattern = StepPattern::from(*np);
-                const bool has = p->pattern.length > 0;
-                p->patternRev = lv.noteRev(has, p->pattern);
-                cm.seqParams = std::move(p);
-                cm.seq = lv.seq;
-            }
-            else if (cm.kind == NodeKind::lfo)
-            {
-                auto p = std::make_unique<LfoParams>();
-                p->shape = LfoParams::shapeOf(str(ms, "shape", "sine").c_str());
-                const ParamValue* rate = findParam(ms, "rate");
-                p->rate = rate ? toNumber(*rate) : 4.0; // Number(rate): NaN for a bogus string
-                p->depth = num(ms, "depth", 0.4);
-                cm.lfoParams = std::move(p);
-                cm.lfo = lv.lfo;
-            }
-            else if (cm.kind == NodeKind::delay)
-            {
-                auto p = std::make_unique<DelayParams>();
-                const ParamValue* time = findParam(ms, "time");
-                p->time = time ? toNumber(*time) : 0.75; // Number(time): NaN for a bogus string
-                p->feedback = num(ms, "feedback", 0.45);
-                p->tone = num(ms, "tone", 3500);
-                const ParamValue* ping = findParam(ms, "pingpong");
-                p->pingpong = ping ? truthy(*ping) : true;
-                p->mix = num(ms, "mix", 0.3);
-                p->drive = num(ms, "tapedrive", 0);
-                p->wow = num(ms, "wow", 0);
-                cm.delayParams = std::move(p);
-                cm.delay = lv.delay;
-            }
-            else if (cm.kind == NodeKind::chorus)
-            {
-                auto p = std::make_unique<ChorusParams>();
-                p->rate = num(ms, "rate", 0.8);
-                p->depth = num(ms, "depth", 0.5);
-                p->mix = num(ms, "mix", 0.5);
-                cm.chorusParams = std::move(p);
-                cm.chorus = lv.chorus;
-            }
-            else if (cm.kind == NodeKind::flanger)
-            {
-                auto p = std::make_unique<FlangerParams>();
-                p->rate = num(ms, "rate", 0.3);
-                p->depth = num(ms, "depth", 0.5);
-                p->feedback = num(ms, "feedback", 0.6);
-                p->mix = num(ms, "mix", 0.5);
-                cm.flangerParams = std::move(p);
-                cm.flanger = lv.flanger;
-            }
-            else if (cm.kind == NodeKind::filter) // moduleSpecs defaults: lowpass 4000 / 2, highpass 200 / 1
-            {
-                const bool hp = ms.type == ModuleType::highpass;
-                cm.filterParams = std::make_unique<FilterParams>(
-                    FilterParams { hp, num(ms, "cutoff", hp ? 200.0 : 4000.0), num(ms, "res", hp ? 1.0 : 2.0), false, num(ms, "cvamt", 1) });
-                cm.filter = lv.filter;
-            }
-            else if (cm.kind == NodeKind::distortion)
-            {
-                auto p = std::make_unique<DistortionParams>();
-                p->mode = DistortionParams::modeOf(str(ms, "mode", "soft"));
-                p->drive = num(ms, "drive", 0.4);
-                p->tone = num(ms, "tone", 5000);
-                p->mix = num(ms, "mix", 0.7);
-                p->level = num(ms, "level", 0.7);
-                p->bias = num(ms, "bias", 0);
-                p->shape = num(ms, "dshape", 0);
-                p->split = flag(ms, "split");
-                p->upper = num(ms, "upper", 1);
-                p->lower = num(ms, "lower", 1);
-                p->bits = num(ms, "bits", 16);
-                { // SR fully right (48 kHz) is off
-                    const double srk = num(ms, "srate", 48000);
-                    p->srHz = srk >= 48000 ? 0 : std::max(100.0, srk);
-                }
-                p->rez = num(ms, "rez", 1);
-                p->drop = num(ms, "drop", 0);
-                p->agc = flag(ms, "agc");
-                const std::array<double, 7> key { p->drive, (double) p->mode, p->bias, p->shape, p->split ? 1.0 : 0.0, p->upper, p->lower };
-                if (key != lv.curveKey || !lv.curve)
-                {
-                    lv.curveKey = key;
-                    lv.curveDrive = p->drive;
-                    lv.curve = std::make_shared<const std::vector<float>>(DistortionParams::distCurve(*p));
-                    lv.curveAgc = DistortionParams::agcOf(*lv.curve);
-                }
-                p->agcGain = lv.curveAgc;
-                p->curve = lv.curve;
-                cm.distortionParams = std::move(p);
-                cm.distortion = lv.distortion;
-            }
-            else if (cm.kind == NodeKind::tone)
-            {
-                auto p = std::make_unique<ToneParams>();
-                switch (ms.type)
-                {
-                    case ModuleType::noise:
-                    {
-                        p->kind = ToneKind::noise;
-                        const std::string colour = str(ms, "colour", "white");
-                        p->a = colour == "pink" ? 1 : colour == "brown" ? 2 : 0;
-                        p->b = num(ms, "tone", 12000);
-                        p->c = num(ms, "level", 0.5);
-                        break;
-                    }
-                    case ModuleType::osc:
-                        p->kind = ToneKind::osc;
-                        p->wave = oscType(str(ms, "wave", "sine"));
-                        p->a = num(ms, "freq", 110);
-                        p->b = num(ms, "fine", 0);
-                        p->c = num(ms, "level", 0.5);
-                        break;
-                    default:
-                    {
-                        p->kind = ToneKind::drone;
-                        p->wave = oscType(str(ms, "wave", "saw"));
-                        const std::string iv = str(ms, "interval", "root");
-                        p->a = iv == "fifth" ? 7 : iv == "octave" ? 12 : iv == "third" ? 3 : 0;
-                        p->b = num(ms, "octave", 0);
-                        p->c = num(ms, "detune", 8);
-                        p->d = num(ms, "cutoff", 900);
-                        p->e = num(ms, "level", 0.5);
-                        break;
-                    }
-                }
-                cm.toneParams = std::move(p);
-                cm.tone = lv.tone;
-            }
-            else if (cm.kind == NodeKind::extra)
-            {
-                auto p = std::make_unique<ExtraParams>();
-                switch (ms.type)
-                {
-                    case ModuleType::fold:
-                        p->kind = ExtraKind::fold;
-                        p->a = num(ms, "drive", 3);
-                        p->b = num(ms, "mix", 0.7);
-                        p->c = num(ms, "symm", 0);
-                        p->d = flag(ms, "analog") ? 1 : 0;
-                        break;
-                    case ModuleType::eq:
-                        p->kind = ExtraKind::eq;
-                        p->a = num(ms, "low", 0);
-                        p->b = num(ms, "mid", 0);
-                        p->c = num(ms, "freq", 1000);
-                        p->d = num(ms, "high", 0);
-                        { // LOW CUT fully left and HIGH CUT fully right are off
-                            const double lc = num(ms, "lowcut", 20), hc = num(ms, "highcut", 20000);
-                            p->lowCut = lc <= 20 ? 0 : lc;
-                            p->highCut = hc >= 20000 ? 0 : hc;
-                        }
-                        p->midQ = num(ms, "q", 0.9);
-                        p->lowHz = num(ms, "lowfreq", 140);
-                        p->highHz = num(ms, "highfreq", 6500);
-                        break;
-                    case ModuleType::duck:
-                    {
-                        p->kind = ExtraKind::duck;
-                        p->a = num(ms, "depth", 0.8);
-                        p->b = num(ms, "release", 0.25);
-                        const ParamValue* every = findParam(ms, "every");
-                        const double ev = every ? toNumber(*every) : 1.0;
-                        p->c = std::isfinite(ev) ? ev : 1.0;
-                        p->d = num(ms, "shape", 0.5);
-                        p->thresh = num(ms, "thresh", -20);
-                        break;
-                    }
-                    case ModuleType::ringmod:
-                        p->kind = ExtraKind::ringmod;
-                        p->a = num(ms, "freq", 200);
-                        p->b = num(ms, "mix", 0.5);
-                        break;
-                    case ModuleType::transient:
-                        p->kind = ExtraKind::transient;
-                        p->a = num(ms, "attack", 0.5);
-                        p->b = num(ms, "sustain", 0);
-                        p->speed = num(ms, "speed", 0.06);
-                        p->outDb = num(ms, "outdb", 0);
-                        break;
-                    default:
-                        p->kind = ExtraKind::tremolo;
-                        p->a = num(ms, "rate", 5);
-                        p->b = num(ms, "depth", 0.5);
-                        break;
-                }
-                cm.extraParams = std::move(p);
-                cm.extra = lv.extra;
-            }
-            else if (cm.kind == NodeKind::bitcrusher)
-            {
-                cm.bitcrusherParams = std::make_unique<BitcrusherParams>(
-                    BitcrusherParams { num(ms, "bits", 8), num(ms, "rate", 4), num(ms, "mix", 0.5),
-                                       num(ms, "ratehz", 48000) >= 48000 ? 0 : std::max(100.0, num(ms, "ratehz", 48000)), num(ms, "cdrive", 0), num(ms, "cvamt", 1) });
-                cm.bitcrusher = lv.bitcrusher;
-            }
-            else if (cm.kind == NodeKind::compressor)
-            {
-                cm.compressorParams = std::make_unique<CompressorParams>(CompressorParams {
-                    num(ms, "threshold", -18), num(ms, "ratio", 4), num(ms, "attack", 0.01), num(ms, "release", 0.2),
-                    num(ms, "makeup", 4), num(ms, "knee", 6), num(ms, "cmix", 1) });
-                cm.compressor = lv.compressor;
-            }
-            else if (cm.kind == NodeKind::reverb)
-            {
-                auto p = std::make_unique<ReverbParams>();
-                p->size = num(ms, "size", 3);
-                p->damp = num(ms, "damp", 0.4);
-                p->predelay = num(ms, "predelay", 0.02);
-                p->mix = num(ms, "mix", 0.35);
-                if (cm.stereoMode)
-                {
-                    p->conv = reverbConv(lv, p->size, sr, kReverbL);
-                    p->convR = reverbConv(lv, p->size, sr, kReverbR);
-                }
-                else p->conv = reverbConv(lv, p->size, sr);
-                cm.reverbParams = std::move(p);
-                cm.reverb = lv.reverb;
-            }
-            else if (cm.kind == NodeKind::width)
-            {
-                cm.widthParams = std::make_unique<WidthParams>(
-                    WidthParams { num(ms, "width", 1), num(ms, "bassHz", 120), num(ms, "haas", 0) });
-                cm.width = lv.width;
-            }
-            else if (cm.kind == NodeKind::vco)
-            {
-                auto p = std::make_unique<VcoParams>();
-                const std::string w = str(ms, "wave", "saw");
-                p->wave = w == "sine" ? VcoParams::Wave::sine : w == "triangle" ? VcoParams::Wave::triangle : w == "square" ? VcoParams::Wave::square : VcoParams::Wave::saw;
-                p->coarse = num(ms, "coarse", 0);
-                p->fine = num(ms, "fine", 0);
-                p->pw = num(ms, "pw", 0.5);
-                p->glide = num(ms, "glide", 0);
-                p->level = num(ms, "level", 0.6);
-                p->fm = num(ms, "fm", 1);
-                p->age = num(ms, "age", 0);
-                p->linFm = flag(ms, "linfm");
-                cm.vcoParams = std::move(p);
-                cm.vco = lv.vco;
-            }
-            else if (cm.kind == NodeKind::adsr)
-            {
-                cm.adsrParams = std::make_unique<AdsrParams>(AdsrParams { num(ms, "attack", 0.01), num(ms, "decay", 0.2), num(ms, "sustain", 0.6), num(ms, "release", 0.3), num(ms, "depth", 1), flag(ms, "long") });
-                cm.adsr = lv.adsr;
-            }
-            else if (cm.kind == NodeKind::euclid)
-            {
-                cm.euclidParams = std::make_unique<EuclidParams>(EuclidParams { (int) std::lround(num(ms, "steps", 8)), (int) std::lround(num(ms, "pulses", 3)),
-                                                                                (int) std::lround(num(ms, "rotate", 0)), num(ms, "prob", 1) });
-                cm.euclid = lv.euclid;
-            }
-            else if (cm.kind == NodeKind::randgen)
-            {
-                const ParamValue* q = findParam(ms, "quant");
-                cm.randomParams = std::make_unique<RandomParams>(RandomParams { num(ms, "change", 0.2), num(ms, "range", 0.5), num(ms, "gatePct", 0.7),
-                                                                                num(ms, "octave", 3), (int) std::lround(num(ms, "length", 16)),
-                                                                                !(q && std::holds_alternative<bool>(*q) && !std::get<bool>(*q)) });
-                cm.rand = lv.rand;
-            }
-            else if (cm.kind == NodeKind::acidseq)
-            {
-                auto p = std::make_unique<AcidSeqParams>();
-                p->length = (int) std::lround(num(ms, "length", 16));
-                p->transpose = (int) std::lround(num(ms, "transpose", 0));
-                p->octave = num(ms, "octave", 2);
-                if (const NotePattern* np = std::get_if<NotePattern>(&ms.pattern))
-                {
-                    p->count = (int) std::min<size_t>(np->steps.size(), kMaxSteps);
-                    for (int i = 0; i < p->count; ++i) p->steps[i] = np->steps[(size_t) i];
-                }
-                cm.acidseqParams = std::move(p);
-                cm.acidseq = lv.acidseq;
-            }
-            else if (cm.kind == NodeKind::chordarp)
-            {
-                auto p = std::make_unique<ChordArpParams>();
-                const std::string ty = str(ms, "chordType", "triad");
-                p->type = ty == "seventh" ? ChordArpParams::Type::seventh : ty == "ninth" ? ChordArpParams::Type::ninth : ty == "sus" ? ChordArpParams::Type::sus
-                          : ty == "power" ? ChordArpParams::Type::power : ChordArpParams::Type::triad;
-                p->arpLen = (int) std::lround(num(ms, "arpLen", 8));
-                p->every = (int) std::lround(num(ms, "every", 1));
-                p->oct = (int) std::lround(num(ms, "oct", 0));
-                p->gate = num(ms, "gate", 0.5);
-                if (const DrumPattern* dp = std::get_if<DrumPattern>(&ms.pattern)) p->grid = *dp, p->hasGrid = true;
-                cm.chordarpParams = std::move(p);
-                cm.chordarp = lv.chordarp;
-            }
-            else if (cm.kind == NodeKind::chanceseq)
-            {
-                auto p = std::make_unique<ChanceSeqParams>();
-                p->loop = num(ms, "loop", 0.5);
-                p->length = (int) std::lround(num(ms, "length", 8));
-                p->tbias = num(ms, "tbias", 0.5);
-                p->spread = num(ms, "xspread", 0.5);
-                p->xbias = num(ms, "xbias", 0.5);
-                p->jitter = num(ms, "jitter", 0);
-                const std::string sc = str(ms, "chanceScale", "patch");
-                p->scale = sc == "patch" ? -1 : sc == "chromatic" ? -2 : -1;
-                for (int i = 0; i < (int) std::size(kScales); ++i)
-                    if (sc == kScales[i].id) p->scale = i;
-                cm.chanceParams = std::move(p);
-                cm.chance = lv.chance;
-            }
-            else if (cm.kind == NodeKind::randmem)
-            {
-                auto p = std::make_unique<RandMemParams>();
-                auto pick = [&](const char* id, std::initializer_list<const char*> opts, int def) {
-                    const std::string v = str(ms, id, "");
-                    int i = 0;
-                    for (const char* o : opts)
-                    {
-                        if (v == o) return i;
-                        ++i;
-                    }
-                    return def;
-                };
-                p->rate = pick("rmrate", { "s16", "s8", "s4", "s2", "bar" }, 1);
-                p->tbias = num(ms, "tbias", 0.5);
-                p->jitter = num(ms, "jitter", 0);
-                p->tmode = (uint8_t) pick("tmode", { "coin", "cluster", "drums", "indep", "divider", "three", "markov" }, 0);
-                p->trange = (uint8_t) pick("trange", { "quarter", "same", "x4" }, 1);
-                p->memory = num(ms, "memory", 0.35);
-                p->length = (int) std::lround(num(ms, "length", 8));
-                p->spread = num(ms, "xspread", 0.5);
-                p->xbias = num(ms, "xbias", 0.5);
-                p->steps = num(ms, "rsteps", 1);
-                p->xrange = (uint8_t) pick("xrange", { "2v", "5v", "pm5" }, 0);
-                p->scale = pick("rscale", { "patch", "major", "minor", "pent", "pelog", "raga1", "raga2" }, 0) - 1; // -1 = the patch scale
-                p->xmode = (uint8_t) pick("xmode", { "same", "mid", "tilt" }, 0);
-                p->gwidth = num(ms, "gwidth", 0.5);
-                cm.randmemParams = std::move(p);
-                cm.randmem = lv.randmem;
-            }
-            else if (cm.kind == NodeKind::harmony)
-            {
-                auto p = std::make_unique<HarmonyModParams>();
-                const std::string kv = str(ms, "hkey", "patch");
-                p->key = kv == "patch" ? -1 : std::clamp((int) std::lround(num(ms, "hkey", 0)), 0, 11);
-                const std::string sv = str(ms, "hscale", "patch");
-                static constexpr std::pair<const char*, const char*> kHScales[] = { { "minor", "minor" }, { "phrygian", "phrygian" }, { "dorian", "dorian" }, { "major", "major" }, { "harmmin", "harmonicMinor" } };
-                for (const auto& [id, scaleId] : kHScales)
-                    if (sv == id)
-                        for (int i = 0; i < (int) std::size(kScales); ++i)
-                            if (std::string_view(kScales[i].id) == scaleId) p->scale = i;
-                p->bars = std::clamp((int) std::lround(num(ms, "hbars", 2)), 1, 8);
-                p->len = std::clamp((int) std::lround(num(ms, "hlen", 4)), 1, 8);
-                p->push = std::clamp((int) std::lround(num(ms, "hpush", 0)), 0, 4);
-                static constexpr int kHDef[8] = { 0, 5, 2, 6, 0, 5, 2, 6 };
-                for (int i = 0; i < 8; ++i) p->deg[i] = std::clamp((int) std::lround(num(ms, "hd" + std::to_string(i + 1), kHDef[i])), 0, 6);
-                const std::string cv = str(ms, "hcolor", "seventh");
-                p->color = cv == "triad" ? 1 : cv == "ninth" ? 2 : cv == "sus4" ? 3 : cv == "add2" ? 4 : cv == "eleventh" ? 5 : 0;
-                const ParamValue* lp = findParam(ms, "hlead");
-                p->lead = !lp || truthy(*lp);
-                const std::string bv = str(ms, "hbassin", "off");
-                p->bassIn = bv.size() == 1 && bv[0] >= '1' && bv[0] <= '4' ? bv[0] - '1' : -1;
-                cm.hmodParams = std::move(p);
-                cm.hmod = lv.hmod;
-            }
-            else if (cm.kind == NodeKind::resonator)
-            {
-                cm.resoParams = std::make_unique<ResonatorParams>(ResonatorParams { num(ms, "freq", 220), num(ms, "structure", 0.3), num(ms, "decay", 1.5), num(ms, "bright", 0.5), num(ms, "level", 0.6) });
-                cm.reso = lv.reso;
-            }
-            else if (cm.kind == NodeKind::fracture)
-            {
-                const std::string sf = str(ms, "surface", "clicks");
-                static constexpr const char* kSurf[8] = { "clicks", "sticks", "pingpong", "claps", "snaps", "metal", "wood", "glass" };
-                int si = 0;
-                for (int i = 0; i < 8; ++i)
-                    if (sf == kSurf[i]) si = i;
-                auto fp = std::make_unique<FractureParams>();
-                fp->surface = si;
-                fp->tail = std::clamp((int) num(ms, "tail", 0), 0, 2);
-                fp->punch = std::clamp((int) num(ms, "fpunch", 0), 0, 2);
-                fp->spread = num(ms, "fspread", 0.5);
-                fp->decay = num(ms, "decay", 0.5);
-                fp->freq = num(ms, "freq", 1500);
-                fp->density = num(ms, "density", 0.5);
-                fp->level = num(ms, "level", 0.6);
-                fp->inf = flag(ms, "inf");
-                fp->reverb = num(ms, "reverb", 0);
-                cm.fractureParams = std::move(fp);
-                cm.fracture = lv.fracture;
-            }
-            else if (cm.kind == NodeKind::rawvcf)
-            {
-                cm.rawvcfParams = std::make_unique<RawVcfParams>(RawVcfParams { num(ms, "freq", 1000), num(ms, "res", 0.3), num(ms, "drive", 0.2), num(ms, "cvamt", 1),
-                                                                                str(ms, "mode", "lp") == "bp", flag(ms, "analog") });
-                cm.rawvcf = lv.rawvcf;
-            }
-            else if (cm.kind == NodeKind::lpg)
-            {
-                const std::string md = str(ms, "mode", "both");
-                cm.lpgParams = std::make_unique<LpgParams>(LpgParams { num(ms, "resp", 0.4), num(ms, "offset", 0), md == "vca" ? 0 : md == "lp" ? 1 : 2, flag(ms, "analog") });
-                cm.lpg = lv.lpg;
-            }
-            else if (cm.kind == NodeKind::multifold)
-            {
-                cm.multifoldParams = std::make_unique<MultiFoldParams>(MultiFoldParams { num(ms, "folda", 2), num(ms, "foldb", 2), num(ms, "symm", 0), num(ms, "cvamt", 1), flag(ms, "analog") });
-                cm.multifold = lv.multifold;
-            }
-            else if (cm.kind == NodeKind::carve)
-            {
-                auto cp = std::make_unique<CarveParams>();
-                cp->attack = num(ms, "attack", 0.005);
-                cp->hold = num(ms, "hold", 0);
-                cp->decay = num(ms, "decay", 0.3);
-                cp->thresh = num(ms, "thresh", 0);
-                cp->cutoff = num(ms, "cutoff", 800);
-                cp->res = num(ms, "res", 0.3);
-                cp->envAmt = num(ms, "envAmt", 4);
-                cp->levelDb = num(ms, "leveldb", 0);
-                cp->drive = num(ms, "drive", 0);
-                cp->vca = num(ms, "vca", 1);
-                const std::string f = str(ms, "filter", "lp");
-                cp->filter = f == "bp" ? 1 : f == "hp" ? 2 : 0;
-                cp->gate = flag(ms, "gate");
-                cm.carveParams = std::move(cp);
-                cm.carve = lv.carve;
-            }
-            else if (cm.kind == NodeKind::dualfilter)
-            {
-                auto shapeOf = [&](const char* k) { const std::string v = str(ms, k, "lp"); return v == "bp" ? 1 : v == "hp" ? 2 : v == "notch" ? 3 : 0; };
-                static constexpr const char* kWaves[7] = { "sine", "tri", "sawup", "sawdown", "square", "sh", "env" };
-                const std::string w = str(ms, "wave", "sine");
-                int wi = 0;
-                for (int i = 0; i < 7; ++i)
-                    if (w == kWaves[i]) wi = i;
-                auto dp = std::make_unique<DualFilterParams>();
-                dp->freq1 = num(ms, "freq1", 800), dp->res1 = num(ms, "res1", 0.3), dp->freq2 = num(ms, "freq2", 2400), dp->res2 = num(ms, "res2", 0.3);
-                dp->mod = num(ms, "mod", 0), dp->rate = num(ms, "rate", 1), dp->drive = num(ms, "drive", 0), dp->mix = num(ms, "mix", 1);
-                dp->shape1 = shapeOf("shape1"), dp->shape2 = shapeOf("shape2"), dp->wave = wi;
-                dp->par = flag(ms, "par"), dp->pole1 = flag(ms, "pole1"), dp->pole2 = flag(ms, "pole2"), dp->link = flag(ms, "link"), dp->sync = flag(ms, "sync");
-                dp->analog = flag(ms, "analog");
-                cm.dualParams = std::move(dp);
-                cm.dual = lv.dual;
-            }
-            else if (cm.kind == NodeKind::morphfilter)
-            {
-                static constexpr const char* kFrames[8] = { "au", "io", "phaser", "comb", "sweep", "talkbox", "metal", "dub" };
-                const std::string f = str(ms, "frame", "au");
-                int fi = 0;
-                for (int i = 0; i < 8; ++i)
-                    if (f == kFrames[i]) fi = i;
-                cm.morphParams = std::make_unique<MorphFilterParams>(MorphFilterParams { num(ms, "morph", 0), num(ms, "mfreq", 0), num(ms, "emph", 0.5),
-                                                                                          num(ms, "drive", 0), num(ms, "mix", 1), fi });
-                cm.morph = lv.morph;
-            }
-            else if (cm.kind == NodeKind::morphxy)
-            {
-                cm.xyParams = std::make_unique<MorphXYParams>(MorphXYParams { num(ms, "x", 0.5), num(ms, "y", 0.5), num(ms, "xyfreq", 0), num(ms, "emph", 0.5),
-                                                                               num(ms, "drive", 0), num(ms, "spread", 0), num(ms, "mix", 1), num(ms, "xamt", 1),
-                                                                               num(ms, "yamt", 1), std::clamp((int) num(ms, "set", 0), 0, 7) });
-                cm.xy = lv.xy;
-            }
-            else if (cm.kind == NodeKind::sieve)
-            {
-                const std::string md = str(ms, "mode", "notch");
-                cm.sieveParams = std::make_unique<SieveParams>(SieveParams { num(ms, "freq", 400), num(ms, "spacing", 0.5), num(ms, "smorph", 0), num(ms, "swidth", 0.3),
-                                                                              num(ms, "depth", 1), num(ms, "fdbk", 0), num(ms, "mix", 1), num(ms, "rate", 0.2),
-                                                                              num(ms, "ssweep", 0), num(ms, "spread", 0), (int) num(ms, "count", 6),
-                                                                              md == "peak" ? 1 : md == "phaser" ? 2 : 0 });
-                cm.sieve = lv.sieve;
-            }
-            else if (cm.kind == NodeKind::stepseq)
-            {
-                auto p = std::make_unique<StepSeqParams>();
-                p->simple = ms.type == ModuleType::seq16;
-                p->length = (int) std::lround(num(ms, "length", 16));
-                p->gateLen = num(ms, "gatelen", 0.5), p->human = num(ms, "human", 0), p->chance = num(ms, "chance", 1);
-                p->swing = num(ms, "sswing", 0), p->nudge = num(ms, "nudge", 0), p->push = num(ms, "push", 0), p->octave = num(ms, "octave", 3);
-                if (const NotePattern* np = std::get_if<NotePattern>(&ms.pattern))
-                {
-                    p->count = (int) std::min<size_t>(np->steps.size(), kMaxSteps);
-                    for (int i = 0; i < p->count; ++i) p->steps[i] = np->steps[(size_t) i];
-                }
-                cm.stepParams = std::move(p);
-                cm.step = lv.step;
-            }
-            else if (cm.kind == NodeKind::sliderseq)
-            {
-                auto p = std::make_unique<SliderSeqParams>();
-                for (int i = 0; i < 8; ++i)
-                {
-                    p->slider[i] = num(ms, "s" + std::to_string(i + 1), p->slider[i]);
-                    const ParamValue* g = findParam(ms, "g" + std::to_string(i + 1));
-                    p->gate[i] = g ? truthy(*g) : true;
-                }
-                p->oct = (int) num(ms, "range", 1), p->length = (int) std::lround(num(ms, "length", 8)), p->octave = num(ms, "octave", 3);
-                const std::string o = str(ms, "order", "fwd");
-                p->order = o == "rnd" ? 1 : o == "pen" ? 2 : 0;
-                cm.sliderParams = std::move(p);
-                cm.slider = lv.slider;
-            }
-            else if (cm.kind == NodeKind::metroseq)
-            {
-                auto p = std::make_unique<MetroSeqParams>();
-                for (int i = 0; i < 8; ++i)
-                {
-                    const std::string k = std::to_string(i + 1);
-                    p->pitch[i] = num(ms, "p" + k, 0);
-                    p->pulses[i] = (int) std::lround(num(ms, "pl" + k, 1));
-                    const std::string md = str(ms, "md" + k, "hold");
-                    p->mode[i] = md == "repeat" ? 1 : md == "single" ? 2 : md == "rest" ? 3 : 0;
-                    p->slide[i] = flag(ms, "sl" + k), p->skip[i] = flag(ms, "sk" + k);
-                }
-                p->stages = (int) std::lround(num(ms, "stages", 8)), p->gateLen = num(ms, "gatelen", 0.5), p->octave = num(ms, "octave", 3);
-                cm.metroParams = std::move(p);
-                cm.metro = lv.metro;
-            }
-            else if (cm.kind == NodeKind::quantizer)
-            {
-                static constexpr const char* kScl[9] = { "chromatic", "major", "minor", "dorian", "phrygian", "minpent", "majpent", "harmmin", "blues" };
-                const std::string sc = str(ms, "qscale", "chromatic");
-                int si = 0;
-                for (int i = 0; i < 9; ++i)
-                    if (sc == kScl[i]) si = i;
-                cm.quantParams = std::make_unique<QuantizerParams>(QuantizerParams { si, (int) std::lround(num(ms, "root", 0)), (int) std::lround(num(ms, "oct", 0)), false });
-                cm.quant = lv.quant;
-            }
-            else if (cm.kind == NodeKind::coin)
-            {
-                cm.coinParams = std::make_unique<CoinParams>(CoinParams { num(ms, "prob", 0.5) });
-                cm.coin = lv.coin;
-            }
-            else if (cm.kind == NodeKind::twindrum)
-            {
-                static constexpr const char* kModes[6] = { "bd", "sd", "hh", "fm", "env", "lfo" };
-                auto p = std::make_unique<TwinDrumParams>();
-                for (int c = 0; c < 2; ++c)
-                {
-                    const std::string ch = c ? "b" : "a";
-                    const std::string md = str(ms, "mode" + ch, c ? "sd" : "bd");
-                    for (int i = 0; i < 6; ++i)
-                        if (md == kModes[i]) p->mode[c] = i;
-                    for (int k = 0; k < 4; ++k) p->k[c][k] = num(ms, ch + std::to_string(k + 1), p->k[c][k]);
-                }
-                cm.twinParams = std::move(p);
-                cm.twin = lv.twin;
-            }
-            else if (cm.kind == NodeKind::xmod)
-            {
-                cm.xmodParams = std::make_unique<XModParams>(XModParams { num(ms, "algo", 0), num(ms, "timbre", 0.5), num(ms, "lvl1", 0.5), num(ms, "lvl2", 0.5),
-                                                                           num(ms, "freq", 220), std::clamp((int) num(ms, "osc", 0), 0, 3) });
-                cm.xmod = lv.xmod;
-            }
-            else if (cm.kind == NodeKind::perc4)
-            {
-                cm.perc4Params = std::make_unique<Perc4Params>(Perc4Params { num(ms, "tune", 120), num(ms, "pspread", 0.5), num(ms, "fm", 0.4), num(ms, "fdbk", 0.2),
-                                                                             num(ms, "bend", -0.3), num(ms, "decay", 0.4), num(ms, "noise", 0.2), num(ms, "level", 0.7),
-                                                                             (int) std::lround(num(ms, "vari", 0)) });
-                cm.perc4 = lv.perc4;
-            }
-            else if (cm.kind == NodeKind::vca)
-                cm.vcaParams = std::make_unique<VcaParams>(VcaParams { num(ms, "level", 1), flag(ms, "exp") });
-            else if (cm.kind == NodeKind::synthdrum)
-            {
-                auto p = std::make_unique<SynthDrumParams>();
-                p->level = num(ms, "level", 0.8);
-                switch (ms.type)
-                {
-                    case ModuleType::hardkick:
-                        *p = { SynthDrumKind::hardkick, MetalMode::closed, num(ms, "pitch", 48), num(ms, "punch", 0.6), num(ms, "ptime", 0.03), num(ms, "decay", 0.6),
-                               num(ms, "dist", 0.6), num(ms, "tailAt", 0.02), num(ms, "tailTone", 900), num(ms, "clip", 0.3), num(ms, "level", 0.85) };
-                        break;
-                    case ModuleType::deepkick:
-                        *p = { SynthDrumKind::deepkick, MetalMode::closed, num(ms, "tune", 44), num(ms, "sweep", 0.5), num(ms, "pdecay", 0.06), num(ms, "decay", 0.8),
-                               num(ms, "click", 0.3), num(ms, "drive", 0.15), 0, 0, num(ms, "level", 0.9) };
-                        break;
-                    case ModuleType::asnare:
-                        *p = { SynthDrumKind::asnare, MetalMode::closed, num(ms, "tune", 190), num(ms, "decay", 0.22), num(ms, "snappy", 0.6), num(ms, "tone", 0.5),
-                               num(ms, "drop", 0.3), 0, 0, 0, num(ms, "level", 0.6) };
-                        break;
-                    case ModuleType::aclap:
-                        *p = { SynthDrumKind::aclap, MetalMode::closed, num(ms, "tone", 0.5), num(ms, "decay", 0.25), num(ms, "spread", 0.5), num(ms, "body", 0.6),
-                               0, 0, 0, 0, num(ms, "level", 0.55) };
-                        break;
-                    case ModuleType::metal:
-                    {
-                        const std::string mode = str(ms, "metalMode", "closed");
-                        const MetalMode mm = mode == "open" ? MetalMode::open : mode == "ride" ? MetalMode::ride : mode == "crash" ? MetalMode::crash : MetalMode::closed;
-                        *p = { SynthDrumKind::metal, mm, num(ms, "tune", 0.5), num(ms, "decay", 0.4), num(ms, "tone", 0.6), num(ms, "grit", 0.3), 0, 0, 0, 0, num(ms, "level", 0.45) };
-                        break;
-                    }
-                    default:
-                        *p = { SynthDrumKind::fmdrum, MetalMode::closed, num(ms, "pitch", 120), num(ms, "fm", 0.4), num(ms, "modRatio", 1.4), num(ms, "decay", 0.35),
-                               num(ms, "snap", 0.4), num(ms, "drive", 0.1), 0, 0, num(ms, "level", 0.5) };
-                        break;
-                }
-                cm.sdrumParams = std::move(p);
-                cm.sdrum = lv.sdrum;
-            }
-            else if (cm.kind == NodeKind::drumseq)
-            {
-                auto p = std::make_unique<DrumSeqParams>();
-                p->density = num(ms, "density", 0.6);
-                p->prob = num(ms, "prob", 0.2);
-                p->variation = num(ms, "variation", 0.3);
-                if (const DrumPattern* dp = std::get_if<DrumPattern>(&ms.pattern); dp && dp->length > 0)
-                {
-                    p->hasPattern = true;
-                    p->pattern = *dp;
-                    p->pattern.length = std::min(dp->length, kMaxSteps);
-                }
-                p->patternRev = lv.drumRev(p->hasPattern, p->pattern);
-                cm.drumseqParams = std::move(p);
-                cm.drumseq = lv.drumseq;
-            }
-            else if (cm.kind == NodeKind::drumvoice)
-            {
-                // One lane of a DrumsState; the module's knobs map onto the drum machine's per-lane params.
-                auto p = std::make_unique<DrumsParams>();
-                p->level = 1;
-                int lane = kPerc;
-                switch (ms.type)
-                {
-                    case ModuleType::kick:
-                        lane = kKick;
-                        p->kickTune = num(ms, "tune", 50);
-                        p->kickDecay = num(ms, "decay", 0.45);
-                        p->kickDrive = num(ms, "drive", 0.2);
-                        p->kickSweep = 1 + 10 * num(ms, "sweep", 0.5);
-                        p->kickPTime = num(ms, "ptime", 0.11);
-                        p->kickClick = 0.7 * num(ms, "click", 0.5);
-                        { // TONE: 150 Hz .. 25 kHz low-pass, fully right = off
-                            const double tone = num(ms, "ktone", 1);
-                            p->kickToneHz = tone >= 0.999 ? 0 : 150 * std::pow(2.0, tone * 7.4);
-                        }
-                        break;
-                    case ModuleType::snare:
-                        lane = kSnare;
-                        p->snareTone = num(ms, "tone", 0.5);
-                        break;
-                    case ModuleType::clap: lane = kClap; break;
-                    case ModuleType::hat:
-                        lane = str(ms, "mode", "closed") == "open" ? kOhh : kChh;
-                        p->hatDecay = num(ms, "decay", 0.3);
-                        p->hatTone = num(ms, "tone", 0.5);
-                        p->hatTune = num(ms, "tune", 1);
-                        p->hatNoise = num(ms, "noise", 0.5);
-                        break;
-                    default:
-                        lane = kPerc;
-                        p->percTune = num(ms, "tune", 0.5);
-                        break;
-                }
-                p->laneLevel[lane] = num(ms, "level", p->laneLevel[lane]);
-                if (lane == kKick)
-                {
-                    if (!(p->kickDrive == lv.curveDrive) || !lv.curve)
-                    {
-                        lv.curveDrive = p->kickDrive;
-                        lv.curve = std::make_shared<const std::vector<float>>(dsp::shaperCurve(p->kickDrive * 0.6, 0));
-                    }
-                    p->kickCurve = lv.curve;
-                }
-                cm.voiceParams = std::move(p);
-                cm.voice = lv.drums;
-                cm.voiceLane = lane;
-            }
-            else if (cm.kind == NodeKind::mixer)
-            {
-                auto p = std::make_unique<MixerParams>();
-                static constexpr const char* kLevel[kMixerInputs] = { "level1", "level2", "level3", "level4", "level5", "level6" };
-                for (int k = 0; k < kMixerInputs; ++k) p->level[k] = num(ms, kLevel[k], 0.8);
-                p->master = num(ms, "master", 0.8);
-                for (int k = 0; k < kMixerInputs; ++k)
-                {
-                    p->pan[k] = panClamp(num(ms, kMixerPan[k], 0));
-                    if (p->pan[k] != 0) lv.panned = true;
-                }
-                if (panHint.count(ms.id)) lv.panned = true;
-                cm.mixerParams = std::move(p);
-                cm.mixer = lv.mixer;
-            }
-            if (isPanSource(cm.kind))
-            {
-                cm.panPos = panClamp(num(ms, "pan", 0));
-                if (cm.panPos != 0 || panHint.count(ms.id)) lv.panned = true;
-                if (lv.panned)
-                {
-                    if (!lv.panState) lv.panState = std::make_shared<PanState>();
-                    cm.pan = lv.panState;
-                }
-            }
-            else if (cm.kind != NodeKind::mixer && cm.kind != NodeKind::output && cm.kind != NodeKind::bypass)
-            {   // an effect may carry a pan through (decided once the inputs are known, below); its smoothing lives here
-                if (!lv.panState) lv.panState = std::make_shared<PanState>();
-                cm.carryPan = lv.panState;
-            }
-            // the mixer has no PanState (its pan gains live in MixerState); `panned` marks it stereo below
-            if (cm.kind == NodeKind::mixer && lv.panned) cm.stereoOut = true;
+            compileModule(ms, lv, cm);
             g->modules.push_back(std::move(cm));
+            snaps.push_back(&ms);
         }
         // forget modules that left the patch (their state lives on in graphs that still reference it)
         for (auto it = live.begin(); it != live.end();)
@@ -1574,7 +1808,7 @@ struct Engine::Impl final : ModuleHost
             t.tapOwner = ia->second;
             t.tapPort = (uint8_t) k;
             CompiledModule& owner = g->modules[(size_t) ia->second];
-            if (owner.kind == NodeKind::lfo || owner.rand || owner.drumseq || owner.step || owner.randmem) g->modTaps.push_back((int) g->modules.size()); // filled with the mod sources
+            if (owner.kind == NodeKind::lfo || owner.rand || owner.drumseq || owner.step || owner.randmem || owner.multiseq) g->modTaps.push_back((int) g->modules.size()); // filled with the mod sources
             else t.audioInputs = { ia->second }; // (orders the tap after its owner)
             if (owner.filterParams) owner.filterParams->bands = true; // VCF BP / HP: the band-pass and high-pass run beside
             taps[key] = (int) g->modules.size();
@@ -1596,7 +1830,7 @@ struct Engine::Impl final : ModuleHost
                 const bool toReset = c.to.port == "rst";
                 const bool target = b.kind == NodeKind::drums || b.kind == NodeKind::bass || b.kind == NodeKind::lead
                                     || b.kind == NodeKind::pad || b.seq || b.drumseq || b.euclid || b.rand || b.acidseq || b.chordarp || b.chance
-                                    || b.step || b.slider || b.metro || b.randmem || b.hmod;
+                                    || b.step || b.slider || b.metro || b.randmem || b.hmod || b.multiseq;
                 if (a.kind == NodeKind::clock && target && out >= 0 && out < kClockOuts)
                 {
                     const uint8_t input = c.to.port == "xclk" ? 1 : 0;
@@ -1622,6 +1856,12 @@ struct Engine::Impl final : ModuleHost
                 if (b.type == ModuleType::harmony && c.to.port.size() == 4 && c.to.port.rfind("hin", 0) == 0) dst = (uint8_t) (kNoteDstTrig1 + (c.to.port[3] - '1')); // IN 1..4
                 if (b.type == ModuleType::twindrum) dst = (uint8_t) (kNoteDstTrig1 + (c.to.port == "trigb" ? 1 : 0));
                 if (b.type == ModuleType::duck && b.extraParams) b.extraParams->duckEvents = true; // duck TRIG: a dip per trigger
+                if (b.type == ModuleType::multiseq) // TRANS 0, CHORD 1
+                {
+                    const bool chord = c.to.port == "chord";
+                    dst = (uint8_t) (kNoteDstTrig1 + (chord ? 1 : 0));
+                    (chord ? b.multiseqParams->chordPatched : b.multiseqParams->transPatched) = true;
+                }
                 a.noteRoutes.push_back(NoteRoute { ib->second, noteSrcPort(a.type, c.from.port), dst });
                 if (b.kind == NodeKind::bass && c.to.port == "note") b.bassParams->noteConnected = true;
                 if (b.kind == NodeKind::lead && c.to.port == "note") b.leadParams->noteConnected = true;
@@ -1791,6 +2031,7 @@ struct Engine::Impl final : ModuleHost
             g->songTotal += cp.bars;
             g->parts.push_back(std::move(cp));
         }
+        buildAutomation(*g, s, index, snaps, share, variantIds);
         return g.release();
     }
 
@@ -1807,6 +2048,16 @@ struct Engine::Impl final : ModuleHost
         for (const ModuleSnapshot& m : s.modules) hint(m);
         for (const auto& sc : s.scenes)
             for (const ModuleSnapshot& m : sc.modules) hint(m);
+        // ... and one whose pan is automated away from the centre (song mode only: lanes play nowhere else)
+        if (songActive(s.song))
+            for (const AutoLaneSnapshot& lane : s.song.automation)
+            {
+                const bool pan = lane.param == "pan"
+                                 || std::any_of(std::begin(kMixerPan), std::end(kMixerPan), [&](const char* k) { return lane.param == k; });
+                if (pan && std::any_of(lane.points.begin(), lane.points.end(), [](const AutoPointSnapshot& p) { return panClamp(p.v) != 0; }))
+                    panHint.insert(lane.module);
+            }
+        autoFrameCount = autoSlotCount = autoSharedTracks = 0;
         std::unique_ptr<CompiledGraph> root(compile(s));
         if (s.scenes.empty()) return root.release();
         constexpr size_t kMaxScenes = 512;
@@ -1815,10 +2066,11 @@ struct Engine::Impl final : ModuleHost
         for (size_t i = 0; i < s.scenes.size() && i < kMaxScenes; ++i)
         {
             variant.modules = s.modules;
+            std::unordered_set<std::string> variantIds; // modules this scene swaps (their automation frames are its own)
             for (const ModuleSnapshot& over : s.scenes[i].modules)
                 for (ModuleSnapshot& m : variant.modules)
-                    if (m.id == over.id && m.type == over.type) m = over;
-            root->scenes.emplace_back(compile(variant));
+                    if (m.id == over.id && m.type == over.type) m = over, variantIds.insert(m.id);
+            root->scenes.emplace_back(compile(variant, root.get(), &variantIds));
         }
         root->sceneTable.push_back(root.get());
         for (auto& sc : root->scenes) root->sceneTable.push_back(sc.get());
@@ -1839,6 +2091,7 @@ struct Engine::Impl final : ModuleHost
         CompiledGraph* g = pending.exchange(nullptr, std::memory_order_acq_rel);
         if (!g) return;
         CompiledGraph* old = currentRoot;
+        if (current) restoreAutomation(*current); // the retired set gets its base params back (hygiene)
         currentRoot = g;
         if (old) retire.push(old);
         // Song switched on mid-playback: part 1 starts on the next bar that has not been scheduled yet.
@@ -1847,14 +2100,16 @@ struct Engine::Impl final : ModuleHost
         // Enter the scene the song is in at the last scheduled step (a knob turn must not snap a variation back).
         curScene = transport.playing && lastStep >= 0 ? g->sceneAtStep(lastStep, songOrigin) : 0;
         current = curScene > 0 ? g->sceneTable[(size_t) curScene] : g;
+        // ... and its automation at that step (adopted below), so a knob turn mid-song does not play a 16th at base
+        if (transport.playing && lastStep >= 0) lendAutomation(*current, lastStep);
         const double now = timeOf(frame);
         modAdopt(*g, now, engineSeed);
         masterBus.adopt(g->master, now);
         for (CompiledModule& m : current->modules)
         {
+            adoptParams(m, g->bpm, now);
             if (m.seq)
             {
-                m.seq->adopt(*m.seqParams);
                 if (!m.seq->seen)
                 {
                     m.seq->seen = true;
@@ -1863,7 +2118,6 @@ struct Engine::Impl final : ModuleHost
             }
             if (m.drumseq)
             {
-                m.drumseq->adopt(*m.drumseqParams);
                 if (!m.drumseq->seen)
                 {
                     m.drumseq->seen = true;
@@ -1889,25 +2143,13 @@ struct Engine::Impl final : ModuleHost
             if (m.slider && !m.slider->seen) m.slider->seen = true, m.slider->seed(mixSeed(engineSeed, m.handle));
             if (m.coin && !m.coin->seen) m.coin->seen = true, m.coin->seed(mixSeed(engineSeed, m.handle));
             if (m.randmem && !m.randmem->seen) m.randmem->seen = true, m.randmem->seed(mixSeed(engineSeed, m.handle));
+            if (m.multiseq && !m.multiseq->seen) m.multiseq->seen = true, m.multiseq->seed(mixSeed(engineSeed, m.handle));
             if (m.voice && !m.voice->seen)
             {
                 m.voice->seen = true;
                 seedTrack(m);
             }
-            if (m.delay) m.delay->adopt(*m.delayParams, g->bpm, now); // apply() + onGlobal() (BPM change)
-            if (m.chorus) m.chorus->adopt(*m.chorusParams, now);
-            if (m.flanger) m.flanger->adopt(*m.flangerParams, now);
-            if (m.filter) m.filter->adopt(*m.filterParams, now);
-            if (m.distortion) m.distortion->adopt(*m.distortionParams, now);
-            if (m.bitcrusher) m.bitcrusher->adopt(*m.bitcrusherParams, now);
-            if (m.compressor) m.compressor->adopt(*m.compressorParams, now);
-            if (m.reverb) m.reverb->adopt(*m.reverbParams, now);
-            if (m.width) m.width->adopt(*m.widthParams, now);
             if (!m.track) continue;
-            if (m.drums) m.drums->adopt(*m.drumsParams);
-            if (m.bass) m.bass->adopt(*m.bassParams, now);
-            if (m.lead) m.lead->adopt(*m.leadParams, now);
-            if (m.pad) m.pad->adopt(*m.padParams, now);
             TrackState& st = *m.track;
             if (!st.seen)
             {
@@ -1927,19 +2169,93 @@ struct Engine::Impl final : ModuleHost
     }
 
     /** Song reached a step in another scene: the track modules take that scene's params (a live knob edit). */
-    void switchScene(int scene, double t) noexcept
+    void switchScene(int scene, double t, int64_t step) noexcept
     {
         CompiledGraph* to = currentRoot->sceneTable[(size_t) scene];
+        restoreAutomation(*current);
         current = to;
         curScene = scene;
-        for (CompiledModule& m : to->modules)
+        if (transport.playing) lendAutomation(*to, step); // before the adopt: no glide to base and back
+        for (CompiledModule& m : to->modules) adoptParams(m, to->bpm, t);
+    }
+
+    /** A module's knob params took new values (graph swap, scene, automation frame): the states that glide or cache
+     *  them adopt them at `t`. The rest read their params bundle when they render. First-sight seeding: adoptGraph. */
+    static void adoptParams(CompiledModule& m, double bpm, double t) noexcept
+    {
+        if (m.seq) m.seq->adopt(*m.seqParams);
+        if (m.drumseq) m.drumseq->adopt(*m.drumseqParams);
+        if (m.lfo) m.lfo->adopt(*m.lfoParams, bpm, t);
+        if (m.delay) m.delay->adopt(*m.delayParams, bpm, t); // apply() + onGlobal() (BPM change)
+        if (m.chorus) m.chorus->adopt(*m.chorusParams, t);
+        if (m.flanger) m.flanger->adopt(*m.flangerParams, t);
+        if (m.filter) m.filter->adopt(*m.filterParams, t);
+        if (m.distortion) m.distortion->adopt(*m.distortionParams, t);
+        if (m.bitcrusher) m.bitcrusher->adopt(*m.bitcrusherParams, t);
+        if (m.compressor) m.compressor->adopt(*m.compressorParams, t);
+        if (m.reverb) m.reverb->adopt(*m.reverbParams, t);
+        if (m.width) m.width->adopt(*m.widthParams, t);
+        if (!m.track) return;
+        if (m.drums) m.drums->adopt(*m.drumsParams);
+        if (m.bass) m.bass->adopt(*m.bassParams, t);
+        if (m.lead) m.lead->adopt(*m.leadParams, t);
+        if (m.pad) m.pad->adopt(*m.padParams, t);
+    }
+
+    /** Effects carrying a panned source's pan (compile: m.panPos = source's, after compileModule) re-derive it: a
+     *  frame of a carried effect has its own (unset) panPos, and an automated source pan moves the carried one. */
+    static void refreshCarriedPans(CompiledGraph& g) noexcept
+    {
+        for (int idx : g.audioOrder)
         {
-            if (!m.track) continue;
-            if (m.drums) m.drums->adopt(*m.drumsParams);
-            if (m.bass) m.bass->adopt(*m.bassParams, t);
-            if (m.lead) m.lead->adopt(*m.leadParams, t);
-            if (m.pad) m.pad->adopt(*m.padParams, t);
+            CompiledModule& m = g.modules[(size_t) idx];
+            if (m.carried && !m.audioInputs.empty()) m.panPos = g.modules[(size_t) m.audioInputs[0]].panPos;
         }
+    }
+
+    static constexpr int64_t kAutoBase = INT64_MIN; // lendAutomation: every module at its base params
+
+    /** Swap the frames for global step `step` into g's automated modules (base when the song is off or step is
+     *  kAutoBase). Returns whether any module changed; with `adoptAt` >= 0 the changed ones adopt their params at that
+     *  time. Pointer swaps only. */
+    bool lendAutomation(CompiledGraph& g, int64_t step, double adoptAt = -1) noexcept
+    {
+        if (g.automation.empty()) return false;
+        const int64_t ss = step == kAutoBase ? -1 : g.songStepAt(step, songOrigin);
+        bool any = false;
+        for (AutoTrack& t : g.automation)
+        {
+            const AutoFrames& f = *t.f;
+            int want = -1;
+            if (ss >= 0)
+            {
+                const auto k = (size_t) (ss / f.stride);
+                if (k < f.slot.size()) want = f.slot[k];
+            }
+            if (want == t.lent) continue;
+            CompiledModule& m = g.modules[(size_t) t.module];
+            if (t.lent >= 0) swapParams(m, *f.frames[(size_t) t.lent]); // base back
+            if (want >= 0) swapParams(m, *f.frames[(size_t) want]);
+            t.lent = want;
+            any = true;
+            if (adoptAt >= 0) adoptParams(m, g.bpm, adoptAt);
+        }
+        if (any) refreshCarriedPans(g); // a frame's own panPos is 0 on a carried effect: re-derive from the source
+        return any;
+    }
+
+    /** Put the base params back into g's automated modules (stop, leaving a scene graph, graph swap). No adopt. */
+    void restoreAutomation(CompiledGraph& g) noexcept
+    {
+        bool any = false;
+        for (AutoTrack& t : g.automation)
+        {
+            if (t.lent < 0) continue;
+            swapParams(g.modules[(size_t) t.module], *t.f->frames[(size_t) t.lent]);
+            t.lent = -1;
+            any = true;
+        }
+        if (any) refreshCarriedPans(g); // a frame's own panPos is 0 on a carried effect: re-derive from the source
     }
 
     void seedTrack(CompiledModule& m) noexcept
@@ -1959,6 +2275,7 @@ struct Engine::Impl final : ModuleHost
         if (m.coin) m.coin->seed(mixSeed(engineSeed, m.handle));
         if (m.chance) m.chance->seed(mixSeed(engineSeed, m.handle));
         if (m.randmem) m.randmem->seed(mixSeed(engineSeed, m.handle));
+        if (m.multiseq) m.multiseq->seed(mixSeed(engineSeed, m.handle));
         if (m.perc4) m.perc4->seed(mixSeed(engineSeed, m.handle));
         if (m.fracture) m.fracture->seed(mixSeed(engineSeed, m.handle));
         if (m.dual) m.dual->seed(mixSeed(engineSeed, m.handle));
@@ -1979,7 +2296,8 @@ struct Engine::Impl final : ModuleHost
         if (!resume) songOrigin = 0;
         lastBar = -1;
         lastStep = from - 1;
-        if (const int sc = currentRoot->sceneAtStep(from, songOrigin); sc != curScene) switchScene(sc, now);
+        if (const int sc = currentRoot->sceneAtStep(from, songOrigin); sc != curScene) switchScene(sc, now, from);
+        lendAutomation(*current, from, now);
         for (int ti : current->tracks)
             {
                 TrackState& st = *current->modules[(size_t) ti].track;
@@ -2004,6 +2322,7 @@ struct Engine::Impl final : ModuleHost
                 if (m.metro) m.metro->onStart();
                 if (m.randmem) m.randmem->onStart();
                 if (m.hmod) m.hmod->onStart();
+                if (m.multiseq) m.multiseq->onStart();
             }
         modStart(*current, now + kPlayLead); // LfoModule.onStart: phase 0 on the downbeat
         transport.start(now + kPlayLead);
@@ -2015,6 +2334,7 @@ struct Engine::Impl final : ModuleHost
         pendingPlay = false;
         resumeStep = std::max<int64_t>(lastStep, 0);
         transport.stop();
+        if (current) lendAutomation(*current, kAutoBase, now); // stopped: the automated knobs go back to their base values
         if (current)
             for (int ti : current->tracks)
             {
@@ -2038,6 +2358,7 @@ struct Engine::Impl final : ModuleHost
                 if (m.carve) m.carve->stop();
                 if (m.twin) m.twin->stop();
                 if (m.randmem) m.randmem->stop();
+                if (m.multiseq) m.multiseq->stop();
             }
         lastBar = -1;
         pendingCount = 0;
@@ -2097,7 +2418,8 @@ struct Engine::Impl final : ModuleHost
     void stepAt(int64_t g, double time, double dur) noexcept
     {
         lastStep = g;
-        if (const int want = currentRoot->sceneAtStep(g, songOrigin); want != curScene) switchScene(want, std::max(chunkNow, time - kGateLead));
+        if (const int want = currentRoot->sceneAtStep(g, songOrigin); want != curScene) switchScene(want, std::max(chunkNow, time - kGateLead), g);
+        lendAutomation(*current, g, std::max(chunkNow, time - kGateLead));
         CompiledGraph& G = *current;
         const int64_t bar = g >= 0 ? g / 16 : -((-g + 15) / 16);
         if (bar != lastBar)
@@ -2113,7 +2435,11 @@ struct Engine::Impl final : ModuleHost
         const CompiledSongPart* songPart = songBar < 0 ? nullptr : G.partAt(songBar);
         auto clockTo = [&](const ClockTarget& ct, const Tick& t) {
             CompiledModule& d = G.modules[(size_t) ct.idx];
-            if (!ct.toReset && songPart && (d.drumseq || d.acidseq || d.euclid || d.chordarp || d.randmem || d.hmod) && CompiledGraph::isMuted(songPart, d.handle)) return;
+            if (!ct.toReset && songPart && (d.drumseq || d.acidseq || d.euclid || d.chordarp || d.randmem || d.hmod || d.multiseq) && CompiledGraph::isMuted(songPart, d.handle))
+            {
+                if (d.multiseq) d.multiseq->mute();
+                return;
+            }
             if (ct.toReset)
             {
                 if (d.drumseq) d.drumseq->onReset(t);
@@ -2127,6 +2453,7 @@ struct Engine::Impl final : ModuleHost
                 else if (d.slider) d.slider->onReset(t);
                 else if (d.metro) d.metro->onReset(t);
                 else if (d.hmod) d.hmod->onReset(t);
+                else if (d.multiseq) d.multiseq->onReset(t);
             }
             else if (d.drums) d.drums->onClock(*d.drumsParams, t, G.groove, *this);
             else if (d.bass) d.bass->onClock(*d.bassParams, G.harmony, t, G.groove, *this);
@@ -2143,6 +2470,7 @@ struct Engine::Impl final : ModuleHost
             else if (d.slider) d.slider->onClock(*d.sliderParams, G.harmony, t, *this);
             else if (d.metro) d.metro->onClock(*d.metroParams, G.harmony, t, *this);
             else if (d.hmod) d.hmod->onClock(*d.hmodParams, G.harmony, t, *this);
+            else if (d.multiseq) d.multiseq->onClock(*d.multiseqParams, G.harmony, t, *this);
             else if (d.randmem)
             {
                 if (ct.input == 1) d.randmem->onXClock(*d.randmemParams, G.harmony, t, *this);
@@ -2338,7 +2666,7 @@ struct Engine::Impl final : ModuleHost
                     case NodeKind::tap:
                     {
                         const CompiledModule& o = G.modules[(size_t) m.tapOwner];
-                        if (o.lfo || o.rand || o.drumseq || o.step || o.randmem) break; // a mod tap: filled by modRenderSources
+                        if (o.lfo || o.rand || o.drumseq || o.step || o.randmem || o.multiseq) break; // a mod tap: filled by modRenderSources
                         if (m.tapPort == kTapL || m.tapPort == kTapR)
                             std::memcpy(m.buf, m.tapPort == kTapR && o.stereoOut ? o.bufR : o.buf, sizeof(float) * (size_t) n);
                         else if (o.filter) std::memcpy(m.buf, o.filter->band(m.tapPort), sizeof(float) * (size_t) n);
@@ -2756,4 +3084,8 @@ MeterView Engine::meters() const
 int Engine::activeVoices() const { return impl->voiceCount.load(std::memory_order_relaxed); }
 uint64_t Engine::droppedActivity() const { return impl->dropped.load(std::memory_order_relaxed); }
 void Engine::collectGarbage() { impl->collect(); }
+Engine::AutomationStats Engine::automationStats() const
+{
+    return AutomationStats { impl->autoFrameCount, impl->autoSlotCount, impl->autoSharedTracks };
+}
 } // namespace phase

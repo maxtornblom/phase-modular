@@ -153,6 +153,10 @@ public:
     /** Headless tools (--render) turn this off so they never replace the user's autosaved rack. */
     /** Non-zero: every export renders with this seed (the engine's live random extras), for reproducible test renders. */
     void setExportSeed(uint64_t s) { exportSeed_ = s; }
+    /** While a rack plays, render a few candidates for the next Random press in the background and keep the best one. */
+    Q_INVOKABLE void setAuditions(bool on);
+    /** Headless: the same choice for the next Random press, made right now. Returns the best penalty (-1 = none). */
+    double auditionNow(int candidates, uint32_t firstSeed);
     Q_INVOKABLE void setAutosaveAllowed(bool on) { autosaveAllowed_ = on; if (!on) autosaveTimer_.stop(); }
     Q_INVOKABLE void setSetting(const QString& key, const QVariant& value);
     Q_INVOKABLE void resetSettings();
@@ -249,6 +253,14 @@ private:
     QVariantMap harmony_;
     QVariantMap settings_;
     bool autosaveAllowed_ = true;
+
+    // auditions for the next Random press (EngineAudition.cpp)
+    struct Audition;
+    void scheduleAudition();
+    void startAudition();
+    QTimer auditionTimer_;
+    bool auditions_ = false;
+    std::shared_ptr<Audition> audition_;
     uint64_t exportSeed_ = 0;
     void refreshSettings();
     QString exportStatus_;

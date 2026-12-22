@@ -1,6 +1,6 @@
 # PHASE modular
 
-![PHASE modular screenshot](docs/screenshot.png)
+![A random acid techno rack playing in PHASE](docs/screenshot.png)
 
 PHASE is a free random rack generator for modular music. Pick a style, hit RANDOMIZE, and PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine and a Qt Quick (QML) interface that draws on the GPU. The musical logic (generators, genres, arrangement, undo) is TypeScript, run inside the app by Qt's JavaScript engine.
 
@@ -8,6 +8,9 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 
 ## Features
 
+- **Random listens first** — while a rack plays, PHASE renders a few candidates for the next RANDOM in the background, measures them (level, punch, width, balance, busyness) and plays you the best one
+- **Tidy racks** — every module is the same height and stands in rows like a hardware rack: clock and sequencers on top, each voice next to its effects, output last. Press T (or the Tidy button) to sort a rack you patched yourself
+- **Knob automation** — right click any knob and choose Automate: a lane opens in the Arrange view where you draw the curve (click to add points, drag to move, double click to delete, hold points for steps). The knob follows it while the song plays and in exports, and dragging the knob by hand overrides it until you let go
 - **One-click generation** — RANDOMIZE builds a complete patch biased toward the selected genre, and makes it move: an arrangement of sections (groove, full, break, drop, strip, sized per genre) that drops parts out and brings them back, slow 4-8 bar filter sweeps, livelier pattern variation, and in many styles an extra layer from the modular modules (a Euclid polyrhythm on Perc 4, a Chord Arp pluck through a low pass gate and stereo delay, or a sweeping noise texture). An arrangement you made yourself is kept; turn the song off to loop the rack
 - **Modular rack** — drums, bass, lead, pad, sequencer, LFO, and effects modules connected by virtual cables
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
@@ -15,12 +18,31 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 - **Genres** — 24 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
 - **Export** — mix, per-part stems, per-rack stems or MIDI; 16 or 24 bit WAV, rendered faster than real time in the background
 - **Arrange** — build a track from parts (name, bars) with per-part mutes for drums, bass, lead and pad; AUTO-ARRANGE builds one from the rack; RECORD can capture the whole arrangement
-- **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on RANDOMIZE), interface (knob sensitivity, cable style, meters), light and dark theme, autosave
+- **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on RANDOMIZE), interface (knob sensitivity, cable style, meters, sound display), light and dark theme, autosave
 - **Mixer** — a strip per part with dB fader and meter, variations, on/off and solo, and a master chain you can patch like any rack
 - **Rack tabs, notes, saved parts and racks, style manager** — several racks on one clock, notes pinned on the canvas, your own styles
 - **Save / load patches** — JSON patch files preserve the full rack state
 - **Stereo mixes** — generated racks pan hats, percussion and leads and run most delays, choruses and reverbs in stereo; kick, bass and the drum kit stay centred. A pan survives a mono effect after it
 - **Hardware-style panels** — a large main knob, labelled jacks in a bay along the bottom of each module (outputs on their own plate), lines from a knob to the jack that modulates it, filter curves, fader-style step strips and a tempo readout on the clock
+
+## The window
+
+![The Arrange view in the dark theme, with automation lanes](docs/arrange.png)
+
+- **Header** — tempo, play / stop / record, position, swing, groove, key, scale, chords (the lock keeps them), save / open / export, light and dark
+- **Styles and actions** — a tab per style; the chosen one opens into RANDOM, VARIATION, RANDOM KNOBS, undo and the parts
+- **Parts** — Drums, Kick, Snare, Clap, Hat, Perc, Bass, Lead, Pad, Atmos and Seq. A click rolls that part again (Replace), adds another one (Add) or keeps only that one (Solo)
+- **Left column** — the Racks, Mixer and Arrange views (Ctrl+click shows several at once), search, and folding groups for projects, saved sounds, styles and every module by kind. Click a module to add it or drag it into place; Ctrl+\\ folds the column to a strip of icons
+- **Bottom bar** — the master, a scope and spectrum, and the engine status. W (or the button at the right) switches the sound display off, which folds the bar to one line and gives the panels the room
+
+| Key | Action | Key | Action |
+|-----|--------|-----|--------|
+| Space | Play / stop | Ctrl+1 / 2 / 3 | Racks / Mixer / Arrange |
+| R | Random track | Tab | Next view |
+| N | Variation | T | Tidy the rack |
+| K | Random knobs | F | Fit the rack or the selection |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo | V / H | Select / hand tool |
+| Ctrl+S / O / E | Save / open / export | W | Sound display on / off |
 
 ## Genres
 
@@ -66,6 +88,7 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 - **Dual Filter, Morph Filter, Morph XY, Sieve, XMod** — two linked filters in series or parallel with a built-in modulator; four morphing resonant peaks (vowels, phaser, comb, metal ...); a stereo 7-stage XY morph through eight sets of four frames; a stereo row of 2-10 notches, peaks or phaser stages with its own sweep; and nine ways to combine two sounds (ring, fold, XOR, compare, three vocoders) with a built-in oscillator
 - **Step Seq, Seq 16, Slider Seq, Metro Seq, Quantizer, Coin** — hand-made lines: Step Seq has a note per step with accents, ratchets, chance, swing, nudge and push (Seq 16 is the plain version); Slider Seq plays eight sliders forward, at random or there and back; Metro Seq gives each of eight stages a pulse count and gate mode; Quantizer snaps a CV or notes to a scale; Coin sends each trigger to A or B
 - **Twin Drum** — two channels, each a bass drum, snare, hat, FM drum, envelope or LFO with four knobs
+- **Multi Seq** — four 16-step tracks (A-D) on one panel, each with its own division, length and mode: its own notes, an arpeggio over a chord, or following another track; accents, slides, ties, ratchets, swing and an EVOLVE knob that mutates the loop and brings it home again
 - **Rand Mem, Harmony** — Rand Mem makes three random gates (coin toss, clusters, drums, Markov ...) and three random notes with a MEMORY that locks a loop; Harmony plays a chord progression on BASS / ROOT / 3RD / 5TH / 7TH with voice leading and moves melodies on IN 1-4 onto the chord
 - **Perc 4** — four FM percussion voices with pitch bend and noise, one set of knobs, 8 character sets (VARI); TRIG 1-4 in, OUT 1-4 and a soft-limited MIX out
 - **Acid Seq, Chord Arp, Chance Seq** — Acid Seq is a 16-step 303-style line (note, octave up / down, accent, slide, rest, edited on its note grid and flag rows) whose CV plays the Acid Synth with its slides and accents; Chord Arp arpeggiates the patch's own chord progression from a 6-row grid (R, 3, 5 and an octave up) and sends the chord notes (C1-C4, ROOT, C GATE) for pads and bass; Chance Seq is musical random with three rhythm (T1-T3) and three note (X1-X3) outputs and a LOOP control from always new to locked
@@ -97,7 +120,7 @@ npm run start        # bundles the logic, builds the app (Release) and runs it
 | `npm run test:native` | Engine tests (doctest, allocation guard) and the VST3 hosting test, through ctest |
 | `npm run package` | Release build archived as `dist/phase-linux.tar.gz` (AppImage too when `linuxdeploy` is installed) |
 
-Useful flags for the app: `--logic=<file>` (another logic bundle), `--fresh` (start from a new random rack), `--panels=racks,mixer,arrange`, `--check` (headless engine check), `--shot=<png>` (screenshot), `--theme=light`, `--no-autosave` (never replace the autosaved rack, for screenshots and tests), `--fit` (fit the whole rack in view), `--play`, `--size=1920x1080`, `--sidebar=closed`. The README screenshot is `QT_SCALE_FACTOR=2 phase --fresh --no-autosave --play --fit --size=1440x1000 --sidebar=closed --run="phase.actions.randomizeAll('industrial')" --shot=docs/screenshot.png` (with a seeded `Math.random`).
+Useful flags for the app: `--logic=<file>` (another logic bundle), `--fresh` (start from a new random rack), `--panels=racks,mixer,arrange`, `--check` (headless engine check), `--shot=<png>` (screenshot), `--theme=light`, `--no-autosave` (never replace the autosaved rack, for screenshots and tests), `--fit` (fit the whole rack in view), `--play`, `--size=1920x1080`, `--sidebar=closed`. The README pictures are `QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 phase --fresh --no-autosave --play --fit --size=1440x960 --theme=light --run="phase.actions.randomizeAll('acid')" --shot=docs/screenshot.png` and the same with `--theme=dark --panels=arrange` (with a seeded `Math.random`).
 
 Headless renders for comparing generator changes: `phase --render=<dir> --logic=native/build/app/logic.js --genres=acid,dub --takes=6 --bars=16 --seed=1` writes `<genre>-<n>.wav` and the rack as `<genre>-<n>.json`; the same seed gives the same racks and audio every run. `--js=<code>` runs after each randomise (for experiments). Render mode never autosaves.
 
@@ -113,7 +136,7 @@ CI (`.github/workflows/ci.yml`) runs the unit tests and the engine tests, and bu
 
 The UI used to be React in a web view; it was replaced by the native one (history before that change keeps the old code). See `NATIVE_UI_PLAN.md` for how the move was done.
 
-JUCE is AGPLv3 or commercially licensed; PHASE is released under AGPL-3.0 (see `LICENSE`).
+JUCE is AGPLv3 or commercially licensed; PHASE is released under AGPL-3.0 (see `LICENSE`). The interface font is Inter, under the SIL Open Font License (`native/app/fonts/OFL-Inter.txt`).
 
 ## Stack
 

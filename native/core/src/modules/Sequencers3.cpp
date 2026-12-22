@@ -1,6 +1,7 @@
 #include "Sequencers3.h"
 
 #include "Bass.h" // Harmony
+#include "phase/Semantics.h" // chordRootAt
 #include "phase/Theory.h"
 
 #include <algorithm>
@@ -375,5 +376,258 @@ void HarmonyModState::onNote(const HarmonyModParams& p, int input, const NoteEve
         }
     }
     host.emitNotePort(handle, (uint8_t) (outIn + input), o);
+}
+
+// ---------------------------------------------------------------- MULTISEQ
+
+void MultiSeqState::restart() noexcept
+{
+    resetPending = false;
+    for (Track& t : tr) t.workLoop = -1, t.hitsIn = 0, t.pos = 0, t.hasNote = false, t.n = 0;
+}
+
+void MultiSeqState::onStart() noexcept
+{
+    restart();
+    stepBase = lastStep = 0;
+    epoch = 0;
+    tickEnd = 0;
+    muted = false;
+    for (Track& t : tr) t.nVel = 0, t.held = 0;
+}
+
+void MultiSeqState::mute() noexcept
+{
+    muted = true;
+    for (Track& t : tr) t.n = 0;
+}
+
+void MultiSeqState::stop() noexcept
+{
+    for (Track& t : tr) t.n = 0, t.nVel = 0;
+}
+
+const Step* MultiSeqState::pattern(const MultiSeqParams& p, int t, int len, int64_t loop) noexcept
+{
+    const MultiSeqTrack& tp = p.track[t];
+    const Step* home = p.steps + MultiSeqParams::kSteps * t;
+    if (tp.evolve <= 0) return home;
+    Track& s = tr[t];
+    const bool edited = s.workLoop < 0 || s.workLen != len || s.workSeed != tp.seed || s.workEvolve != tp.evolve
+                        || !std::equal(home, home + MultiSeqParams::kSteps, s.home, [](const Step& a, const Step& b) {
+                               return a.w == b.w && a.deg == b.deg && a.oct == b.oct && a.slide == b.slide && a.tie == b.tie && a.rat == b.rat;
+                           });
+    if (!edited && s.workLoop == loop) return s.work;
+    const bool accumulate = tp.evolve > 0.9;
+    if (edited || !accumulate) std::copy(home, home + MultiSeqParams::kSteps, s.work);
+    std::copy(home, home + MultiSeqParams::kSteps, s.home);
+    s.workLoop = loop, s.workLen = len, s.workSeed = tp.seed, s.workEvolve = tp.evolve;
+    // the amount grows over 8 loops; every 8th is home again (unless accumulating)
+    const double amount = tp.evolve * (double) (loop % 8) / 7;
+    Rng rng(mixSeed(((uint64_t) (tp.seed ? (uint32_t) tp.seed : moduleSeed) << 8) | (uint64_t) t, (uint64_t) loop));
+    for (int i = 0; i < len; ++i)
+    {
+        if (rng.next() >= amount * 0.35) continue;
+        Step& a = s.work[i];
+        Step& b = s.work[(i + 1) % len];
+        switch (rng.int_(0, 3))
+        {
+            case 0: // a ghost hit on a rest (or a ratchet on a step that plays)
+                if (a.w <= 0) { a.w = 0.4f, a.tie = false, a.deg = b.deg; break; }
+                [[fallthrough]];
+            case 1: a.rat = std::max(a.rat, 2); break;
+            case 2: std::swap(a.deg, b.deg), std::swap(a.oct, b.oct); break;
+            default: a.oct = a.oct > 0 ? 0 : a.oct < 0 ? 0 : (rng.next() < 0.5 ? -1 : 1); break;
+        }
+    }
+    return s.work;
+}
+
+bool MultiSeqState::passes(const MultiSeqTrack& tp, int t, int64_t n) const noexcept
+{
+    // CHANCE as a function of the step number, so a tie or a slide can look ahead
+    return tp.chance >= 1 || mixSeed(moduleSeed ^ 0x9c3au ^ ((uint64_t) epoch << 32), (uint64_t) n * 4 + (uint64_t) t) / 4294967296.0 < tp.chance;
+}
+
+void MultiSeqState::advance(const MultiSeqParams& p, const Harmony& h, int t, int64_t n, double time, double dur, int64_t globalStep,
+                            int depth) noexcept
+{
+    const MultiSeqTrack& tp = p.track[t];
+    Track& s = tr[t];
+    const int len = std::clamp(tp.len, 1, MultiSeqParams::kSteps);
+    const int pos = (int) (n % len);
+    const Step* steps = pattern(p, t, len, n / len);
+    const Step& st = steps[pos];
+    s.pos = pos;
+    moved = true;
+    if (st.tie || st.w <= 0 || !passes(tp, t, n)) return; // (a tied step: the note before is already long enough)
+
+    int ties = 0;
+    while (pos + ties + 1 < len && steps[pos + ties + 1].tie) ++ties;
+    const int next = pos + ties + 1; // a slide into the step after holds this note into it
+    const Step& after = steps[next % len];
+    const bool slide = (next < len || tp.evolve <= 0) && after.slide && !after.tie && after.w > 0 && passes(tp, t, n + ties + 1);
+
+    auto late = [&](int at) { return at % len % 2 ? tp.swing * 0.5 * dur : 0.0; }; // SWING
+    time += late(pos);
+    double midi;
+    const double shift = p.transPatched ? trans.at(time) : 0.0;
+    const int oct = 12 * (tp.oct + std::clamp(st.oct, -1, 1));
+    if (tp.mode != MultiSeqTrack::arp) midi = 48 + std::clamp(st.deg, 0, 12) + oct + shift + p.mroot;
+    else
+    {
+        const Scale& sc = p.scale >= 0 && p.scale < (int) std::size(kScales) ? kScales[p.scale] : *h.scale;
+        const int key = h.key + p.mroot;
+        // chord tones as scale-degree offsets; the step's note counts through them and on into the next octave
+        static constexpr int kTones[5][5] = { { 0, 2, 4 }, { 0, 2, 4, 6 }, { 0, 2, 4, 6, 8 }, { 0, 3, 4 }, { 0, 4 } };
+        static constexpr int kCount[5] = { 3, 4, 5, 3, 2 };
+        const int type = std::min<int>(tp.type, 4), idx = std::clamp(st.deg, 0, 12);
+        const int tone = kTones[type][idx % kCount[type]] + sc.n * (idx / kCount[type]);
+        const int src = tp.src - 1;
+        double root = 0;
+        bool given = false;
+        if (src >= 0 && src != t && tr[src].hasNote) root = tr[src].note, given = true;
+        else if (src < 0 && p.chordPatched && hasChord && time >= chordFrom - 1e-9) root = 60 + chordIn.at(time) + shift, given = true;
+        if (given) // the root stays exact; the other tones keep the scale's intervals from its nearest degree
+        {
+            const int pc = (((int) std::lround(root) - key) % 12 + 12) % 12;
+            int deg = 0, best = 99;
+            for (int i = 0; i < sc.n; ++i)
+                if (const int d = std::abs(sc.steps[i] - pc); std::min(d, 12 - d) < best) best = std::min(d, 12 - d), deg = i;
+            midi = root + degreeToSemis(sc, deg + tone) - degreeToSemis(sc, deg) + oct;
+        }
+        else
+        {
+            const int deg = chordRootAt(h.progression, h.barsPerChord, globalStep + tp.ahead);
+            midi = 48 + key + degreeToSemis(sc, deg + tone) + oct + shift;
+        }
+    }
+    s.note = midi;
+    s.hasNote = true;
+
+    const int rat = std::clamp(st.rat, 1, 4);
+    const double period = dur / rat;
+    const bool acc = st.w >= 0.8f;
+    double vel = std::clamp((double) st.w, 0.0, 1.0);
+    if (tp.human > 0) vel *= 1 - tp.human * 0.35 * (mixSeed(moduleSeed ^ 0x51e7u ^ ((uint64_t) epoch << 32), (uint64_t) n * 4 + (uint64_t) t) / 4294967296.0);
+    for (int k = 0; k < rat; ++k)
+    {
+        const bool last = k == rat - 1;
+        double length = period * tp.gateLen;
+        if (last && slide) length = period + ties * dur + 0.02 * dur + late(next) - late(pos); // (into a swung step)
+        else if (last && ties > 0) length = period + (ties - 1) * dur + tp.gateLen * dur;
+        const double at = time + k * period;
+        if (s.n < kQueue) s.queue[s.n++] = { at, midi, vel, length, last && slide, acc };
+        for (int f = 0; f < MultiSeqParams::kTracks; ++f) // the FOLLOW tracks of this one (a follow cycle is never entered)
+            if (p.track[f].mode == MultiSeqTrack::follow && p.track[f].src == t + 1 && f != t && depth < MultiSeqParams::kTracks)
+                advance(p, h, f, tr[f].hitsIn++, at, period, globalStep, depth + 1);
+    }
+}
+
+void MultiSeqState::flush(double before, unsigned mask, ModuleHost& host) noexcept
+{
+    for (int t = 0; t < MultiSeqParams::kTracks; ++t)
+    {
+        if (!(mask & (1u << t))) continue;
+        Track& s = tr[t];
+        // take the due hits out before sending any: a note can come back in through CHORD and queue more
+        Hit due[kQueue];
+        int nDue = 0, kept = 0;
+        for (int i = 0; i < s.n; ++i)
+            if (s.queue[i].time >= before - 1e-9) s.queue[kept++] = s.queue[i];
+            else due[nDue++] = s.queue[i];
+        s.n = kept;
+        for (int i = 0; i < nDue; ++i)
+        {
+            const Hit q = due[i];
+            const NoteEvent ev { q.time, q.midi, q.vel, q.dur, q.slide, q.acc };
+            host.note(handle, ev.time, midiByte(q.midi), (float) ev.vel, (float) ev.dur);
+            host.emitNotePort(handle, (uint8_t) (2 * t), ev);     // CV
+            host.emitNotePort(handle, (uint8_t) (2 * t + 1), ev); // GATE
+            if (q.acc) host.emitNotePort(handle, (uint8_t) (8 + t), ev);
+            if (s.nVel == kVel) std::move(s.vel + 1, s.vel + kVel, s.vel), --s.nVel; // (uncabled: the oldest goes)
+            s.vel[s.nVel++] = { q.time, q.vel };
+        }
+    }
+}
+
+void MultiSeqState::activity(double time, ModuleHost& host) noexcept
+{
+    if (!moved) return;
+    moved = false;
+    host.activity(handle, time, (float) (tr[0].pos | tr[1].pos << 4 | tr[2].pos << 8 | tr[3].pos << 12)); // the four playheads
+}
+
+void MultiSeqState::onClock(const MultiSeqParams& p, const Harmony& h, const Tick& tick, ModuleHost& host) noexcept
+{
+    const int64_t idx = tick.index < 0 ? 0 : tick.index;
+    if (resetPending)
+    {
+        restart();
+        stepBase = idx;
+        ++epoch;
+    }
+    muted = false;
+    lastStep = tick.globalStep;
+    tickEnd = tick.time + tick.dur;
+    const int64_t rel = std::max<int64_t>(0, idx - stepBase);
+    if (p.count > 0)
+    {
+        bool done[MultiSeqParams::kTracks] {};
+        for (int pass = 0; pass <= MultiSeqParams::kTracks; ++pass)
+            for (int t = 0; t < MultiSeqParams::kTracks; ++t)
+            {
+                const MultiSeqTrack& tp = p.track[t];
+                if (done[t] || tp.mode == MultiSeqTrack::follow) continue;
+                // an ARP track waits for the track it takes its root from (cycles go in the last pass)
+                int dep = tp.mode == MultiSeqTrack::arp ? tp.src - 1 : -1;
+                for (int k = 0; k < MultiSeqParams::kTracks && dep >= 0 && p.track[dep].mode == MultiSeqTrack::follow; ++k) dep = p.track[dep].src - 1;
+                if (pass < MultiSeqParams::kTracks && dep >= 0 && dep != t && !done[dep]) continue;
+                done[t] = true;
+                const int div = std::clamp(tp.div, 1, 128);
+                if (rel % div == 0) advance(p, h, t, rel / div, tick.time, tick.dur * div, tick.globalStep);
+            }
+    }
+    flush(tickEnd, 0xf, host);
+    activity(tick.time, host);
+}
+
+void MultiSeqState::onNote(const MultiSeqParams& p, const Harmony& h, int input, const NoteEvent& ev, ModuleHost& host) noexcept
+{
+    if (input == 0) return trans.on(ev);
+    if (!hasChord) hasChord = true, chordFrom = ev.time;
+    chordIn.on(ev);
+    if (p.count == 0 || muted) return;
+    unsigned mask = 0; // the tracks a CHORD note drives: FOLLOW with SRC CHORD and their followers
+    for (int f = 0; f < MultiSeqParams::kTracks; ++f)
+    {
+        int root = f;
+        for (int k = 0; k < MultiSeqParams::kTracks && p.track[root].mode == MultiSeqTrack::follow && p.track[root].src > 0; ++k)
+            root = p.track[root].src - 1;
+        if (p.track[root].mode == MultiSeqTrack::follow && p.track[root].src == 0) mask |= 1u << f;
+    }
+    if (!mask) return;
+    for (int f = 0; f < MultiSeqParams::kTracks; ++f)
+        if (p.track[f].mode == MultiSeqTrack::follow && p.track[f].src == 0)
+            advance(p, h, f, tr[f].hitsIn++, ev.time, ev.dur, lastStep);
+    // up to the end of the current tick, later ticks send the rest (without a clock: the chord note's length)
+    flush(tickEnd > ev.time ? tickEnd : ev.time + (tickEnd > 0 ? 1e-6 : ev.dur), mask, host);
+    activity(ev.time, host);
+}
+
+void MultiSeqState::renderVel(int track, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept
+{
+    Track& s = tr[std::clamp(track, 0, MultiSeqParams::kTracks - 1)];
+    for (int i = 0; i < count; ++i)
+    {
+        const double t = grid.at(f0 + i);
+        while (s.nVel > 0 && s.vel[0].time <= t)
+        {
+            s.held = s.vel[0].vel;
+            std::move(s.vel + 1, s.vel + s.nVel, s.vel);
+            --s.nVel;
+        }
+        out[i] = (float) s.held;
+    }
 }
 } // namespace phase

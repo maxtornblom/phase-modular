@@ -1,11 +1,11 @@
 import QtQuick
 import QtQuick.Dialogs
 
-// The module list on the left: click to add a module in the middle of the rack. (Drag-to-place comes later.)
+// The left column: buttons for the views, a search field, and groups that fold open: your projects and saved sounds, the
+// styles, then every module by kind. A click on a module adds it in the middle of the rack, a drag places it.
 Rectangle {
     id: root
-    property var generators: []
-    property var effects: []
+    objectName: "sidebar"
     property var engine
     property var userPresets: []
     property string presetName: ""
@@ -16,7 +16,7 @@ Rectangle {
     Connections { target: Prefs; function onSnippetsRevChanged() { root.refreshSnippets() } }
     function refreshPresets() { userPresets = engine && engine.hasLogic ? engine.eval("phase.presets.list()") : [] }
     onVisibleChanged: if (visible) { refreshPresets(); refreshSnippets() }
-    Component.onCompleted: { refreshPresets(); refreshSnippets() }
+    Component.onCompleted: { refreshPresets(); refreshSnippets(); readOpen() }
     signal addSnippet(string name)
     signal addRackFile(string text)   // the text of a rack file chosen with Import rack
     property string note: ""
@@ -40,56 +40,227 @@ Rectangle {
     signal add(string type)                                   // a click: add in the middle of the rack
     signal dropped(string type, real width, real sx, real sy)  // a drag released at this window position
     signal dragging(var item, real sx, real sy)                // null item = no drag in progress
+    property var categories: []
+    property var shown: []              // the views on screen
+    signal pick(string id, bool add)
+    signal toggleSidebar
+    signal openRequested
+    signal stylesRequested
 
-    color: Theme.panel
-    border.width: 0
+    readonly property bool searching: query !== ""
+    property var openGroups: ({ seq: true })
+    function toggle(id) { const o = Object.assign({}, openGroups); o[id] = !o[id]; openGroups = o; if (engine && engine.hasLogic) engine.run("localStorage.setItem('phase.browser'," + JSON.stringify(JSON.stringify(o)) + ")") }
+    function openAt(id) { if (id === "") return; if (!openGroups[id]) toggle(id); Qt.callLater(() => { for (const c of col.children) if (c.gid === id) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, c.y)) }) }
+    function readOpen() { try { const o = JSON.parse(engine.eval("localStorage.getItem('phase.browser')")); if (o) openGroups = o } catch (e) {} }
+
+    color: Theme.bg
+
+    component Heading: Rectangle {  // the row of a group: icon, name, how many, and a plus where there is something to add
+        id: hd
+        property string gid: ""
+        property string icon: ""
+        property string label: ""
+        property int count: -1
+        property string addTip: ""      // set = show the plus
+        readonly property bool open: root.searching || !!root.openGroups[gid]
+        signal addClicked
+        width: col.width; height: 34; radius: 5
+        color: hm.containsMouse ? Theme.hover : open ? Theme.group : "transparent"
+        Icon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: hd.icon; size: 17; color: Theme.text }
+        Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: hd.label; color: Theme.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+        Text { visible: hd.count >= 0; anchors.right: parent.right; anchors.rightMargin: hd.addTip !== "" ? 34 : 12; anchors.verticalCenter: parent.verticalCenter; text: hd.count; color: Theme.dim; font.pixelSize: 11 }
+        MouseArea { id: hm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.toggle(hd.gid) }
+        Rectangle {
+            visible: hd.addTip !== ""
+            anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
+            color: pm.containsMouse ? Theme.pressed : "transparent"
+            Icon { anchors.centerIn: parent; name: "plus"; size: 16; color: Theme.text }
+            Tip { text: hd.addTip; shown: pm.containsMouse }
+            MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: hd.addClicked() }
+        }
+    }
+    component Entry: Rectangle {    // one line in a group: a coloured square and a name
+        id: en
+        property string label: ""
+        property color dot: "transparent"
+        property bool on: false
+        property bool removable: false
+        property string tip: ""
+        signal clicked
+        signal removed
+        width: col.width; height: 28; radius: 5
+        color: on ? Theme.group : em.containsMouse || xm.containsMouse ? Theme.hover : "transparent"
+        Rectangle { x: 28; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 1.5; color: en.dot }
+        Text { x: 45; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 45 - (en.removable ? 26 : 8); elide: Text.ElideRight; text: en.label; color: Theme.text2; font.pixelSize: 12; font.weight: en.on ? Font.DemiBold : Font.Medium }
+        Tip { text: en.tip; shown: em.containsMouse }
+        MouseArea { id: em; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: en.clicked() }
+        Icon {
+            visible: en.removable && (em.containsMouse || xm.containsMouse)
+            anchors.right: parent.right; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter; name: "x"; size: 13; color: xm.containsMouse ? "#e5484d" : Theme.dim
+            MouseArea { id: xm; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: en.removed() }
+        }
+    }
+    component Small: Rectangle {    // a flat button inside a group
+        id: sb
+        property string text: ""
+        signal clicked
+        height: 26; radius: 5; color: sbm.containsMouse ? Theme.hover : Theme.surface
+        Text { anchors.centerIn: parent; text: sb.text; color: Theme.text; font.pixelSize: 11; font.weight: Font.Medium }
+        MouseArea { id: sbm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sb.clicked() }
+    }
+    component Hint: Text { width: col.width - 40; x: 28; topPadding: 6; bottomPadding: 6; color: Theme.faint; font.pixelSize: 11; wrapMode: Text.WordWrap }
+
+    // ---- views ----
+    Row {
+        x: 10; y: 6; spacing: 4
+        Repeater {
+            model: [{ id: "racks", icon: "patch", tip: "Racks (Ctrl+1)" }, { id: "mixer", icon: "mixer", tip: "Mixer (Ctrl+2)" }, { id: "arrange", icon: "arrange", tip: "Arrange (Ctrl+3)" }]
+            Rectangle {
+                id: vb
+                required property var modelData
+                objectName: "view-" + modelData.id
+                readonly property bool on: root.shown.indexOf(modelData.id) >= 0
+                width: 40; height: 28; radius: 5; color: on ? Theme.group : vm.containsMouse ? Theme.hover : "transparent"
+                Icon { anchors.centerIn: parent; name: vb.modelData.icon; size: 18; color: vb.on || vm.containsMouse ? Theme.text : Theme.dim }
+                Tip { text: vb.modelData.tip + ". Ctrl+click shows it beside the others"; shown: vm.containsMouse }
+                MouseArea { id: vm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: (e) => root.pick(vb.modelData.id, (e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier)) !== 0) }
+            }
+        }
+    }
+    Rectangle {
+        anchors.right: parent.right; anchors.rightMargin: 8; y: 6; width: 30; height: 28; radius: 5; color: cb.containsMouse ? Theme.hover : Theme.surface
+        Icon { anchors.centerIn: parent; name: "sidebar"; size: 16; color: Theme.text }
+        Tip { text: "Fold away (Ctrl+\\)"; shown: cb.containsMouse }
+        MouseArea { id: cb; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleSidebar() }
+    }
+
+    Rectangle { // search
+        x: 10; y: 42; width: root.width - 18; height: 32; radius: 5; color: Theme.surface; border.width: searchIn.activeFocus ? 1 : 0; border.color: Theme.border
+        Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 16; color: Theme.dim }
+        TextInput {
+            id: searchIn
+            x: 34; width: parent.width - 58; anchors.verticalCenter: parent.verticalCenter
+            color: Theme.text; font.pixelSize: 12; clip: true; selectByMouse: true
+            text: root.query
+            onTextEdited: root.query = text
+            Keys.onEscapePressed: { root.query = ""; focus = false }
+            Text { visible: !parent.text && !parent.activeFocus; text: "Search"; color: Theme.dim; font.pixelSize: 12 }
+        }
+        Icon {
+            visible: root.searching; anchors.right: parent.right; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter; name: "x"; size: 13; color: Theme.dim
+            MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: root.query = "" }
+        }
+    }
 
     Flickable {
-        anchors.fill: parent
+        id: flick
+        x: 10; y: 82; width: root.width - 18; height: root.height - y
         contentHeight: col.height + 20
-        clip: true
+        clip: true; boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height   // never steal a drag from a list item when everything fits
         Column {
             id: col
-            x: 10; y: 10; width: root.width - 20
-            spacing: 2
+            width: flick.width - 6
+            spacing: 3
 
-            Rectangle { // search
-                width: col.width; height: 32; radius: 8; color: Theme.surface; border.width: 1; border.color: searchIn.activeFocus ? Theme.border : Theme.line
-                Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 14; color: Theme.dim }
-                TextInput {
-                    id: searchIn
-                    x: 32; width: parent.width - 42; anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.text; font.pixelSize: 13; clip: true
-                    onTextEdited: root.query = text
-                    Keys.onEscapePressed: { text = ""; root.query = ""; focus = false }
-                    Text { visible: !parent.text && !parent.activeFocus; text: "Search"; color: Theme.dim; font.pixelSize: 13 }
+            Column { // projects: whole racks stored under a name
+                readonly property string gid: "projects"
+                readonly property var list: root.userPresets.filter(n => root.hit(n))
+                width: col.width; spacing: 1
+                visible: !root.masterView && (!root.searching || list.length > 0)
+                Heading { id: hp; gid: "projects"; icon: "open"; label: "Projects"; count: root.userPresets.length; addTip: "Store this project"; onAddClicked: { root.userPresets = root.engine.call("presets.save", [root.presetName]); root.presetName = ""; if (!open) root.toggle(gid) } }
+                Column {
+                    visible: hp.open; width: col.width; spacing: 1
+                    Item {
+                        visible: !root.searching; width: col.width; height: 34
+                        Rectangle {
+                            x: 24; y: 4; width: parent.width - 24 - 62; height: 26; radius: 5; color: Theme.surface; border.width: nameIn.activeFocus ? 1 : 0; border.color: Theme.accent
+                            TextInput {
+                                id: nameIn
+                                anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; verticalAlignment: TextInput.AlignVCenter
+                                color: Theme.text; font.pixelSize: 12; clip: true
+                                text: root.presetName; onTextEdited: root.presetName = text
+                                onAccepted: { root.userPresets = root.engine.call("presets.save", [text]); root.presetName = ""; focus = false }
+                                Text { visible: !parent.text && !parent.activeFocus; text: "Name"; color: Theme.faint; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
+                            }
+                        }
+                        Small { anchors.right: parent.right; y: 4; width: 56; text: "Store"; onClicked: { root.userPresets = root.engine.call("presets.save", [root.presetName]); root.presetName = ""; nameIn.focus = false } }
+                    }
+                    Repeater { model: parent.visible ? root.userPresets.filter(n => root.hit(n)) : []
+                        Entry { required property var modelData; label: modelData; dot: Theme.faint; removable: true; onClicked: root.engine.act("presets.load", [modelData]); onRemoved: root.userPresets = root.engine.call("presets.remove", [modelData]) } }
+                    Small { visible: !root.searching; x: 24; width: col.width - 24; text: "Open a file…"; onClicked: root.openRequested() }
                 }
             }
-            Item { width: 1; height: 8 }
 
-            Repeater {
-                model: [{ h: "Generators", list: root.masterView ? [] : root.generators.filter(g => root.hit(g.label)) }, { h: "Effects", list: root.effects.filter(g => root.hit(g.label)) }]
+            Column { // saved racks, parts and sounds
+                readonly property string gid: "sounds"
+                width: col.width; spacing: 1
+                visible: !root.searching || root.snippets.some(s => root.hit(s.name))
+                Heading { id: hs; gid: "sounds"; icon: "star"; label: "Sounds"; count: root.snippets.length; addTip: "Save this rack"; onAddClicked: { root.engine.call("snippets.saveRack", ["Rack " + (root.snippets.length + 1)]); Prefs.snippetsRev++; root.savedTab = "racks"; if (!open) root.toggle(gid) } }
                 Column {
+                    visible: hs.open; width: col.width; spacing: 3; topPadding: 3
+                    Row {   // Racks | Sounds
+                        visible: !root.searching; x: 24; spacing: 4
+                        Repeater {
+                            model: [{ t: "Racks", v: "racks" }, { t: "Sounds", v: "sounds" }]
+                            Rectangle {
+                                required property var modelData
+                                objectName: "saved-tab-" + modelData.v
+                                width: (col.width - 28) / 2; height: 26; radius: 5
+                                color: root.savedTab === modelData.v ? Theme.selected : (tm.containsMouse ? Theme.hover : Theme.surface)
+                                Text { anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.pixelSize: 11; font.weight: root.savedTab === modelData.v ? Font.DemiBold : Font.Medium }
+                                MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.savedTab = modelData.v }
+                            }
+                        }
+                    }
+                    Row {
+                        visible: !root.searching && root.savedTab === "racks"; x: 24; spacing: 4
+                        Small { width: (col.width - 28) / 2; text: "Export…"; onClicked: exportRackDialog.open() }
+                        Small { width: (col.width - 28) / 2; text: "Import…"; onClicked: importRackDialog.open() }
+                    }
+                    Hint { visible: root.note !== ""; text: root.note }
+                    Hint { visible: !root.searching && root.shownSnippets.length === 0; text: root.savedTab === "racks" ? "No racks saved yet. The + above saves this one." : "Right-click a module, then Save sound." }
+                    Repeater { model: root.searching ? root.snippets.filter(s => root.hit(s.name)) : root.shownSnippets
+                        Entry { required property var modelData; label: modelData.name; dot: modelData.kind === "rack" ? "#5c8df6" : modelData.kind === "sound" ? "#3fd36a" : "#f9b27c"; removable: true; onClicked: root.addSnippet(modelData.name); onRemoved: { root.engine.call("snippets.remove", [modelData.name]); Prefs.snippetsRev++ } } }
+                }
+            }
+
+            Column { // the styles, each with its factory rack
+                id: stylesGroup
+                readonly property string gid: "styles"
+                readonly property var all: root.engine && root.engine.hasLogic && Prefs.stylesRev >= 0 ? root.engine.eval("phase.genres()") : []
+                readonly property var list: all.filter(g => root.hit(g.label))
+                width: col.width; spacing: 1
+                visible: !root.masterView && list.length > 0
+                Heading { id: ht; gid: "styles"; icon: "dice"; label: "Styles"; count: stylesGroup.all.length; addTip: "Add or change styles"; onAddClicked: root.stylesRequested() }
+                Repeater { model: ht.open ? stylesGroup.list : []
+                    Entry { required property var modelData; label: modelData.label; dot: modelData.color; on: root.engine.globals.genre === modelData.id; tip: "Load this style's factory rack"; onClicked: root.engine.act("loadFactoryPreset", [modelData.id]) } }
+            }
+
+            Repeater { // the modules, by kind
+                model: root.categories
+                Column {
+                    id: group
                     required property var modelData
-                    width: col.width
-                    visible: modelData.list.length > 0
-                    Text { text: modelData.h.toUpperCase(); color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 26; verticalAlignment: Text.AlignVCenter }
+                    readonly property string gid: modelData.id
+                    readonly property var list: modelData.list.filter(m => root.hit(m.label) && (!root.masterView || m.effect))
+                    width: col.width; spacing: 1
+                    visible: list.length > 0
+                    Heading { id: hg; gid: group.gid; icon: group.modelData.icon; label: group.modelData.label; count: group.list.length }
                     Repeater {
-                        model: modelData.list
+                        model: hg.open ? group.list : []
                         Rectangle {
                             required property var modelData
                             objectName: "sbitem-" + modelData.type
-                            width: col.width; height: 30; radius: 6
-                            color: m.containsMouse ? Theme.selected : "transparent"
-                            Rectangle { x: 6; y: 7; width: 4; height: 16; radius: 2; color: modelData.color }
-                            Text { x: 20; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text2; font.pixelSize: 13 }
-                            Text { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.short || ""; color: Theme.faint; font.pixelSize: 9; font.letterSpacing: 0.8 }
+                            width: col.width; height: 28; radius: 5
+                            color: m.containsMouse ? Theme.hover : "transparent"
+                            Rectangle { x: 28; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 1.5; color: modelData.color }
+                            Text { x: 45; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text2; font.pixelSize: 12; font.weight: Font.Medium }
                             MouseArea {
                                 id: m
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                preventStealing: true   // the list scrolls now, so it must not take the drag from the item; cursorShape: Qt.PointingHandCursor
+                                preventStealing: true   // the list scrolls, so it must not take the drag from the item
                                 property point press
                                 property bool moved: false
                                 onPressed: (e) => { press = mapToItem(null, e.x, e.y); moved = false }
@@ -110,116 +281,11 @@ Rectangle {
                     }
                 }
             }
-
-            Column { // saved parts and racks
-                width: col.width
-                Row {
-                    height: 34
-                    Text { text: "SAVED"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4; width: col.width - 92 }
-                    Rectangle {
-                        visible: root.savedTab === "racks"
-                        y: 6; width: 92; height: 24; radius: 6; color: sr.containsMouse ? Theme.hover : Theme.surface2
-                        Text { anchors.centerIn: parent; text: "Save this rack"; color: Theme.text; font.pixelSize: 10 }
-                        MouseArea { id: sr; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.engine.call("snippets.saveRack", ["Rack " + (root.snippets.length + 1)]); Prefs.snippetsRev++ } }
-                    }
-                }
-                Row {   // Racks | Sounds
-                    spacing: 4; height: 28
-                    Repeater {
-                        model: [{ t: "Racks", v: "racks" }, { t: "Sounds", v: "sounds" }]
-                        Rectangle {
-                            required property var modelData
-                            objectName: "saved-tab-" + modelData.v
-                            width: (col.width - 4) / 2; height: 24; radius: 6
-                            color: root.savedTab === modelData.v ? Theme.selected : (tm.containsMouse ? Theme.hover : Theme.surface2)
-                            Text { anchors.centerIn: parent; text: modelData.t; color: root.savedTab === modelData.v ? Theme.text : Theme.text2; font.pixelSize: 10; font.weight: root.savedTab === modelData.v ? Font.DemiBold : Font.Normal }
-                            MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.savedTab = modelData.v }
-                        }
-                    }
-                }
-                Row {
-                    visible: root.savedTab === "racks"
-                    spacing: 4; height: root.savedTab === "racks" ? 28 : 0
-                    Repeater {
-                        model: [{ t: "Export rack…", f: 0 }, { t: "Import rack…", f: 1 }]
-                        Rectangle {
-                            required property var modelData
-                            width: (col.width - 4) / 2; height: 24; radius: 6; color: fm.containsMouse ? Theme.hover : Theme.surface2
-                            Text { anchors.centerIn: parent; text: modelData.t; color: Theme.text; font.pixelSize: 10 }
-                            MouseArea { id: fm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: modelData.f === 0 ? exportRackDialog.open() : importRackDialog.open() }
-                        }
-                    }
-                }
-                Text { visible: root.note !== ""; text: root.note; color: Theme.dim; font.pixelSize: 10; width: col.width; wrapMode: Text.WordWrap }
-                Text { visible: root.shownSnippets.length === 0; text: root.savedTab === "racks" ? "Nothing saved yet. Use Save this rack." : "Right-click a module, then Save sound."; color: Theme.faint; font.pixelSize: 11; wrapMode: Text.WordWrap; width: col.width }
-                Repeater {
-                    model: root.shownSnippets
-                    Rectangle {
-                        required property var modelData
-                        width: col.width; height: 28; radius: 6
-                        color: sm.containsMouse ? Theme.selected : "transparent"
-                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: (modelData.kind === "rack" ? "▦ " : modelData.kind === "sound" ? "♫ " : "◆ ") + modelData.name; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 40 }
-                        MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.addSnippet(modelData.name) }
-                        Text {
-                            anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                            text: "×"; color: sx.containsMouse ? "#ff6b6b" : Theme.faint; font.pixelSize: 16
-                            MouseArea { id: sx; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.engine.call("snippets.remove", [modelData.name]); Prefs.snippetsRev++ } }
-                        }
-                    }
-                }
-            }
-
-            Column { // factory machines and the user's stored racks
-                width: col.width
-                visible: !root.masterView
-                Text { text: "GENRE PRESETS"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4 }
-                Repeater {
-                    model: root.engine && root.engine.hasLogic ? root.engine.eval("phase.genres()").filter(g => root.hit(g.label)) : []
-                    Rectangle {
-                        required property var modelData
-                        width: col.width; height: 28; radius: 6
-                        color: gm.containsMouse ? Theme.selected : "transparent"
-                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 16 }
-                        MouseArea { id: gm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("loadFactoryPreset", [modelData.id]) }
-                    }
-                }
-                Text { text: "MY PRESETS"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; height: 34; verticalAlignment: Text.AlignBottom; bottomPadding: 4 }
-                Row {
-                    spacing: 4
-                    Rectangle {
-                        width: col.width - 52; height: 28; radius: 6; color: Theme.surface; border.width: 1; border.color: nameIn.activeFocus ? "#ff5a1f" : Theme.hover
-                        TextInput {
-                            id: nameIn
-                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; verticalAlignment: TextInput.AlignVCenter
-                            color: Theme.text; font.pixelSize: 12; clip: true
-                            text: root.presetName; onTextEdited: root.presetName = text
-                            onAccepted: { root.userPresets = root.engine.call("presets.save", [text]); root.presetName = ""; focus = false }
-                            Text { visible: !parent.text && !parent.activeFocus; text: "Name"; color: Theme.faint; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
-                        }
-                    }
-                    Rectangle {
-                        width: 44; height: 28; radius: 6; color: sv.containsMouse ? Theme.hover : Theme.surface2
-                        Text { anchors.centerIn: parent; text: "Save"; color: Theme.text; font.pixelSize: 11 }
-                        MouseArea { id: sv; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.userPresets = root.engine.call("presets.save", [root.presetName]); root.presetName = ""; nameIn.focus = false } }
-                    }
-                }
-                Text { visible: root.userPresets.length === 0; text: "Nothing stored yet."; color: Theme.faint; font.pixelSize: 11; topPadding: 6 }
-                Repeater {
-                    model: root.userPresets
-                    Rectangle {
-                        required property var modelData
-                        width: col.width; height: 28; radius: 6
-                        color: um.containsMouse ? Theme.selected : "transparent"
-                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: Theme.text2; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width - 40 }
-                        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("presets.load", [modelData]) }
-                        Text {
-                            anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                            text: "×"; color: xm.containsMouse ? "#ff6b6b" : Theme.faint; font.pixelSize: 16
-                            MouseArea { id: xm; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.userPresets = root.engine.call("presets.remove", [modelData]) }
-                        }
-                    }
-                }
-            }
         }
+    }
+    Rectangle { // how far down the list is
+        visible: flick.contentHeight > flick.height
+        anchors.right: parent.right; anchors.rightMargin: 3; width: 4; radius: 2; color: Theme.border
+        y: flick.y + flick.contentY / flick.contentHeight * flick.height; height: Math.max(30, flick.height * flick.height / flick.contentHeight - 6)
     }
 }

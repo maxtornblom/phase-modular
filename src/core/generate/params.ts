@@ -50,6 +50,19 @@ export function generateArpGrid(rng: Rng): DrumPattern {
   return { kind: 'drums', length: 16, lanes };
 }
 
+/** A MULTISEQ pattern: 64 steps, track t at 16t..16t+15. Writes a new line into the edited track; the others stay
+ *  (a new module: track A plays, B-D rest). */
+export function generateMultiSeq(rng: Rng, edit: number, old?: NotePattern): NotePattern {
+  const rest = () => ({ w: 0, deg: 0, oct: 0, len: 1, acc: false, slide: false, tie: false, rat: 1 });
+  const steps = Array.from({ length: 64 }, (_, i) => ({ ...(old?.steps[i] ?? rest()) }));
+  const notes = [0, 3, 5, 7, 10, 12];
+  for (let i = 0; i < 16; i++) {
+    const hit = i === 0 || rng.chance(i % 2 === 0 ? 0.75 : 0.35);
+    steps[edit * 16 + i] = { ...rest(), w: hit ? (i % 4 === 0 && rng.chance(0.6) ? 1 : 0.7) : 0, deg: i === 0 ? 0 : rng.pick(notes), slide: hit && i > 0 && rng.chance(0.1) };
+  }
+  return { kind: 'notes', length: 64, steps };
+}
+
 export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['pattern'] {
   const p = m.params;
   switch (m.type) {
@@ -68,6 +81,8 @@ export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['patter
       return generateStepLine(rng, m.type === 'stepseq');
     case 'chordarp':
       return generateArpGrid(rng);
+    case 'multiseq':
+      return generateMultiSeq(rng, Math.max(0, 'abcd'.indexOf(String(p.edit ?? 'a'))), m.pattern?.kind === 'notes' ? m.pattern : undefined);
     case 'sequencer':
       return generateSequence(rng, Number(p.length), Number(p.range), String(p.mode), p.rhythm === 'euclid' ? Number(p.pulses ?? 5) : 0);
     default:

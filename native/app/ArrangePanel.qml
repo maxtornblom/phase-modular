@@ -1,7 +1,9 @@
 import QtQuick
+import QtQuick.Shapes
 
 // Arrange: every part of the rack gets a lane; where there is a clip the part plays. Select, move (Alt copies), trim,
 // draw, cut, delete and duplicate clips; give clips variations and glides; drag on the ruler to loop a stretch.
+// Below the track lanes, after a divider, sit the knob automation lanes: a polyline of points (click to add, drag to move, double-click to delete).
 // The editing rules live in the TypeScript logic (placeClip, splitAt, commitLanes); this file is the view and the pointer work.
 Rectangle {
     id: root
@@ -19,7 +21,7 @@ Rectangle {
     property var draft: null
     readonly property var lanes: draft ? draft : stored
     property var sel: ({})            // "trackId:start" -> true
-    property string tool: "select"    // select | draw | cut
+    property string tool: "select"    // select | draw | cut | hand
     property string amount: "medium"
     property real px: 14              // pixels per bar
     property int bar: -1              // playhead (song bar), -1 when not playing
@@ -30,6 +32,25 @@ Rectangle {
     property var clipboard: []        // [{track, clip}]
     property var drag: null
 
+    // ---- knob automation lanes ----
+    readonly property var autos: arr.automation || []
+    property var autoDraft: ({})                       // laneId -> points while one is being dragged
+    property var autoSel: ({ lane: "", idx: ({}) })    // the selected points of one lane: index -> true
+    property string flashLane: ""
+    readonly property real autoH: 72
+    readonly property real autoCollapsedH: 24
+    readonly property real autoHeadH: 22
+    readonly property real trackBottom: rulerH + sectionH + 2 + tracks.length * (laneH + laneGap)
+    readonly property var autoRows: {
+        const out = []
+        let y = trackBottom + autoHeadH
+        for (const l of autos) { const h = l.collapsed ? autoCollapsedH : autoH; out.push({ y: y, h: h }); y += h + laneGap + 2 }
+        return out
+    }
+    readonly property real autoBottom: autos.length && autoRows.length ? autoRows[autoRows.length - 1].y + autoRows[autoRows.length - 1].h : trackBottom
+    readonly property real contentH: autoBottom + 10
+    property real stepAtBar: 0
+
     readonly property real labelW: 112
     readonly property real rulerH: 18
     readonly property real sectionH: 20
@@ -37,7 +58,8 @@ Rectangle {
     readonly property real laneGap: 2
 
     function lanesTotal(l) { let m = 0; for (const t of tracks) for (const c of (l[t.id] || [])) m = Math.max(m, c.start + c.len); return m }
-    readonly property int visibleBars: Math.max(32, Math.ceil((Math.max(lanesTotal(lanes), arr.total) + 8) / 8) * 8)
+    function autoLastBar() { let m = 0; for (const l of autos) for (const p of l.points) m = Math.max(m, p.bar); return Math.ceil(m) }
+    readonly property int visibleBars: Math.max(32, Math.ceil((Math.max(lanesTotal(lanes), arr.total, autoLastBar()) + 8) / 8) * 8)
     readonly property real contentW: visibleBars * px
 
     function keyOf(track, c) { return track + ":" + c.start }
@@ -58,7 +80,62 @@ Rectangle {
     property real lastEvent: 0
     Connections {
         target: root.engine
-        function onActivity(id, v) { if (id === "__song") { root.bar = v; root.lastEvent = Date.now() } }
+        function onActivity(id, v) { if (id === "__song") { root.bar = v; root.lastEvent = Date.now(); root.stepAtBar = root.engine.step } }
+    }
+    // the song position in 16ths, for the ghost pointers on automated knobs (Prefs.songStep; -1 when nothing plays)
+    function updateSongStep() {
+        if (bar < 0) { Prefs.songStep = -1; return }
+        const ab = arr.loop ? arr.loop.start + bar % Math.max(1, arr.loop.len) : bar % Math.max(1, arr.total)
+        Prefs.songStep = ab * 16 + Math.max(0, Math.min(15, engine.step - stepAtBar))
+    }
+    Timer {
+        interval: 66; repeat: true
+        running: !!root.engine && root.engine.playing && root.arr.enabled && root.autos.length > 0
+        onTriggered: root.updateSongStep()
+        onRunningChanged: if (!running) Prefs.songStep = -1
+    }
+    function laneById(id) { for (const l of autos) if (l.id === id) return l; return null }
+    function pointsOf(l) { return autoDraft[l.id] || l.points }
+    function commitAuto(id, pts) {
+        const clean = pts.map(p => p.hold ? { bar: p.bar, v: p.v, hold: true } : { bar: p.bar, v: p.v })
+        autoDraft = ({})
+        engine.act("song.setAutomationPoints", [id, clean])
+    }
+    function setAutoSel(id, idx) { autoSel = { lane: id, idx: idx } }
+    function autoSelCount() { return autoSel.lane === "" ? 0 : Object.keys(autoSel.idx).length }
+    function deleteAutoPoints(id, idx) {
+        const l = laneById(id)
+        if (!l) return
+        commitAuto(id, l.points.filter((p, k) => !idx[k]))
+        autoSel = { lane: "", idx: ({}) }
+    }
+    function toggleHold(id, idx) {
+        const l = laneById(id)
+        if (!l) return
+        const all = Object.keys(idx).every(k => l.points[Number(k)] && l.points[Number(k)].hold)
+        commitAuto(id, l.points.map((p, k) => idx[k] ? { bar: p.bar, v: p.v, hold: !all } : p))
+    }
+    function fmtAuto(l, v) { const a = Math.max(Math.abs(l.min), Math.abs(l.max)); return a >= 100 ? String(Math.round(v)) : a >= 10 ? v.toFixed(1) : v.toFixed(2) }
+    function revealLane(id) {
+        for (let i = 0; i < autos.length; ++i) if (autos[i].id === id) {
+            flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, autoRows[i].y - 30))
+            flashLane = id
+            flashTimer.restart()
+        }
+    }
+    Timer { id: flashTimer; interval: 1400; onTriggered: root.flashLane = "" }
+    function fit() {
+        const bars = Math.max(8, arr.total, lanesTotal(stored), autoLastBar())
+        px = Math.max(5, Math.min(60, (flick.width - 24) / bars))
+        flick.contentX = 0; flick.contentY = 0
+    }
+    function laneMenu(l, sx, sy) {
+        root.menuRequested([{ heading: l.label },
+            { label: l.collapsed ? "Expand" : "Collapse", run: () => root.engine.act("song.setAutomationCollapsed", [l.id, !l.collapsed]) },
+            { label: "Go to module", run: () => root.goToSource(l.module) },
+            { sep: true },
+            { label: "Clear points", run: () => root.engine.act("song.clearAutomation", [l.id]) },
+            { label: "Remove lane", danger: true, run: () => root.engine.act("song.removeAutomation", [l.id]) }], sx, sy)
     }
     Timer { interval: 400; running: true; repeat: true; onTriggered: if (Date.now() - root.lastEvent > 4 * 60000 / Math.max(1, root.arr.bpm) * 2.2) root.bar = -1 }
 
@@ -68,13 +145,13 @@ Rectangle {
         x: 0; y: 0; width: parent.width; height: 44; color: Theme.panel
         Row {
             x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            Text { anchors.verticalCenter: parent.verticalCenter; text: "ARRANGE"; color: Theme.dim; font.pixelSize: 12; font.letterSpacing: 1; font.weight: Font.Bold; rightPadding: 6 }
             SmallBtn { text: "LOOP"; accentText: true; checked: !root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [false]) }
             SmallBtn { text: "ARRANGE"; accentText: true; checked: root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [true]) }
             Item { width: 8; height: 1 }
             SmallBtn { text: "Select"; checked: root.tool === "select"; onClicked: root.tool = "select" }
             SmallBtn { text: "Draw"; checked: root.tool === "draw"; onClicked: root.tool = "draw" }
             SmallBtn { text: "Cut"; checked: root.tool === "cut"; onClicked: root.tool = "cut" }
+            SmallBtn { text: "Hand"; checked: root.tool === "hand"; onClicked: root.tool = "hand" }
             Item { width: 8; height: 1 }
             SmallBtn { text: root.amount.charAt(0).toUpperCase() + root.amount.slice(1); onClicked: root.amount = root.amount === "subtle" ? "medium" : root.amount === "medium" ? "wild" : "subtle" }
             SmallBtn { text: "+ VARIATION"; enabled: root.canVary(); onClicked: root.engine.act("song.addVariationToClips", [root.selRefs(), root.amount]) }
@@ -94,7 +171,7 @@ Rectangle {
     }
 
     Text {
-        visible: root.tracks.length === 0
+        visible: root.tracks.length === 0 && root.autos.length === 0
         anchors.centerIn: parent; text: "The rack has no tracks yet. Random or add a part first."; color: Theme.faint; font.pixelSize: 14
     }
 
@@ -102,10 +179,12 @@ Rectangle {
     Item {
         id: board
         x: 0; y: bar0.height; width: parent.width; height: parent.height - bar0.height - 4
-        visible: root.tracks.length > 0
+        visible: root.tracks.length > 0 || root.autos.length > 0
 
-        Column { // lane labels, fixed on the left
-            x: 0; y: root.rulerH + root.sectionH + 2; width: root.labelW; spacing: root.laneGap
+        Item { // lane labels, fixed on the left (they scroll up and down with the lanes)
+            x: 0; y: 0; width: root.labelW; height: parent.height; clip: true
+        Column {
+            x: 0; y: root.rulerH + root.sectionH + 2 - flick.contentY; width: root.labelW; spacing: root.laneGap
             Repeater {
                 model: root.tracks
                 Rectangle {
@@ -122,15 +201,54 @@ Rectangle {
             }
         }
 
+        Text { visible: root.autos.length > 0; x: 12; y: root.trackBottom + 4 - flick.contentY; text: "AUTOMATION"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; font.weight: Font.Bold }
+        Repeater {
+            model: root.autos
+            Rectangle {
+                id: albl
+                required property var modelData
+                required property int index
+                readonly property var row: root.autoRows[index] || ({ y: 0, h: 0 })
+                readonly property bool coll: modelData.collapsed === true
+                objectName: "auto-label"
+                x: 0; y: row.y - flick.contentY; width: root.labelW - 6; height: row.h; radius: 5; color: Theme.panel
+                opacity: root.arr.enabled ? 1 : 0.55
+                border.width: root.flashLane === modelData.id ? 2 : 0; border.color: Theme.accent
+                Rectangle { x: 0; y: 6; width: 3; height: parent.height - 12; radius: 1.5; color: modelData.color }
+                readonly property var parts: modelData.label.split(" · ")
+                Text { x: 12; y: coll ? (parent.height - height) / 2 : 7; text: coll ? modelData.label : (parts[1] || modelData.label); color: Theme.text2; font.pixelSize: coll ? 10 : 11; font.weight: coll ? Font.Normal : Font.DemiBold; width: parent.width - 32; elide: Text.ElideRight }
+                Text { visible: !coll; x: 12; y: 23; text: parts[0]; color: Theme.dim; font.pixelSize: 10; width: parent.width - 20; elide: Text.ElideRight }
+                Text { visible: !coll; x: 12; y: 40; text: root.fmtAuto(modelData, modelData.min) + " – " + root.fmtAuto(modelData, modelData.max); color: Theme.faint; font.pixelSize: 10 }
+                Text { x: parent.width - 18; y: coll ? (parent.height - height) / 2 : 7; text: coll ? "▸" : "▾"; color: Theme.dim; font.pixelSize: 11 }
+                MouseArea {
+                    anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onPressed: (m) => {
+                        if (m.button === Qt.RightButton) { const g = mapToItem(null, m.x, m.y); root.laneMenu(albl.modelData, g.x, g.y) }
+                        else if (m.x > parent.width - 24) root.engine.act("song.setAutomationCollapsed", [albl.modelData.id, !albl.coll])
+                    }
+                }
+            }
+        }
+        }
+
         Flickable {
             id: flick
             x: root.labelW; y: 0; width: parent.width - root.labelW; height: parent.height
             contentWidth: root.contentW + 20
-            contentHeight: root.rulerH + root.sectionH + 2 + root.tracks.length * (root.laneH + root.laneGap) + 10
+            contentHeight: root.contentH
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             interactive: false // dragging is for clips; scroll with the wheel
-            WheelHandler { acceptedDevices: PointerDevice.AllDevices; acceptedModifiers: Qt.NoModifier; onWheel: (e) => { flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, flick.contentX - (e.angleDelta.y + e.angleDelta.x) * 0.6)) } }
+            // the wheel scrolls sideways; with more lanes than fit it scrolls up and down, and Shift goes sideways
+            WheelHandler {
+                acceptedDevices: PointerDevice.AllDevices; acceptedModifiers: Qt.KeyboardModifierMask
+                onWheel: (e) => {
+                    const tall = flick.contentHeight > flick.height + 1
+                    if (tall && !(e.modifiers & Qt.ShiftModifier) && Math.abs(e.angleDelta.y) >= Math.abs(e.angleDelta.x))
+                        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - e.angleDelta.y * 0.6))
+                    else flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, flick.contentX - (e.angleDelta.y + e.angleDelta.x) * 0.6))
+                }
+            }
 
             // ruler: bar numbers; drag to set the loop region, click inside it to clear it
             Item {
@@ -266,6 +384,7 @@ Rectangle {
 
                         onPressed: (m) => {
                             root.forceActiveFocus()
+                            root.autoSel = ({ lane: "", idx: ({}) })
                             const track = lane.modelData.id
                             const b = barAt(m.x)
                             root.lastBar = b
@@ -332,6 +451,220 @@ Rectangle {
                 }
             }
 
+            // ---- automation lanes, after a divider ----
+            Rectangle { visible: root.autos.length > 0; x: 0; y: root.trackBottom + 1; width: root.contentW; height: 1; color: Theme.border; enabled: false }
+            Repeater {
+                model: root.autos
+                Item {
+                    id: al
+                    required property var modelData
+                    required property int index
+                    objectName: "auto-lane"
+                    readonly property var row: root.autoRows[index] || ({ y: 0, h: 0 })
+                    readonly property bool coll: modelData.collapsed === true
+                    readonly property var pts: root.autoDraft[modelData.id] || modelData.points
+                    readonly property real pad: coll ? 4 : 9
+                    readonly property real span: Math.max(1, height - 2 * pad)
+                    readonly property color col: modelData.color
+                    readonly property var selIdx: root.autoSel.lane === modelData.id ? root.autoSel.idx : ({})
+                    property int hoverIdx: -1
+                    property var adrag: null      // a point drag, or a press on empty lane (marquee / add)
+                    property var marq: null
+                    readonly property int infoIdx: adrag && adrag.kind === "move" && adrag.moved ? adrag.anchor : hoverIdx
+                    x: 0; y: row.y; width: root.contentW; height: row.h
+                    opacity: root.arr.enabled ? 1 : 0.55
+
+                    function clamp01(n) { return isNaN(n) ? 0 : Math.max(0, Math.min(1, n)) }
+                    function nOf(v) { const mn = modelData.min, mx = modelData.max; return clamp01(modelData.exp && mn > 0 ? Math.log(Math.max(v, mn) / mn) / Math.log(mx / mn) : (v - mn) / (mx - mn)) }
+                    function vOf(n) { const mn = modelData.min, mx = modelData.max, c = clamp01(n); return modelData.exp && mn > 0 ? mn * Math.pow(mx / mn, c) : mn + c * (mx - mn) }
+                    function yOf(n) { return pad + (1 - n) * span }
+                    function snap(bar, free) { const b = Math.max(0, bar); return free ? b : Math.round(b * 16) / 16 }
+                    function hit(mx, my) {
+                        let best = -1, bd = 81
+                        for (let i = 0; i < pts.length; ++i) {
+                            const dx = mx - pts[i].bar * root.px, dy = my - yOf(nOf(pts[i].v)), d = dx * dx + dy * dy
+                            if (d <= bd) { bd = d; best = i }
+                        }
+                        return best
+                    }
+                    // the polyline as drawn: flat out to both edges, a hold point steps to the next one
+                    readonly property var line: {
+                        const out = []
+                        if (!pts.length) return out
+                        const p0 = pts[0]
+                        out.push(Qt.point(0, yOf(nOf(p0.v))))
+                        for (let i = 0; i < pts.length; ++i) {
+                            const x = pts[i].bar * root.px, y = yOf(nOf(pts[i].v))
+                            if (i > 0 && pts[i - 1].hold) out.push(Qt.point(x, yOf(nOf(pts[i - 1].v))))
+                            out.push(Qt.point(x, y))
+                        }
+                        out.push(Qt.point(root.contentW, yOf(nOf(pts[pts.length - 1].v))))
+                        return out
+                    }
+                    function makeDrag(i, idx, m) {
+                        const orig = JSON.parse(JSON.stringify(pts)), G = 1 / 16
+                        let dtMin = -1e9, dtMax = 1e9, dnMin = -1, dnMax = 1
+                        for (const key of Object.keys(idx)) {
+                            const k = Number(key)
+                            if (k >= orig.length) continue
+                            let j = k - 1, c = 0
+                            while (j >= 0 && idx[j]) { j--; c++ }
+                            dtMin = Math.max(dtMin, (j >= 0 ? orig[j].bar + (c + 1) * G : c * G) - orig[k].bar)
+                            let u = k + 1; c = 0
+                            while (u < orig.length && idx[u]) { u++; c++ }
+                            if (u < orig.length) dtMax = Math.min(dtMax, orig[u].bar - (c + 1) * G - orig[k].bar)
+                            const n = nOf(orig[k].v)
+                            dnMin = Math.max(dnMin, -n); dnMax = Math.min(dnMax, 1 - n)
+                        }
+                        return { kind: "move", anchor: i, idx: idx, orig: orig, mx0: m.x, my0: m.y, moved: false, dtMin: dtMin, dtMax: dtMax, dnMin: dnMin, dnMax: dnMax }
+                    }
+                    function pressLeft(m) {
+                        root.forceActiveFocus()
+                        root.sel = ({})
+                        const i = hit(m.x, m.y), shift = (m.modifiers & Qt.ShiftModifier) !== 0
+                        let idx = Object.assign({}, selIdx)
+                        if (i >= 0) {
+                            if (shift) { if (idx[i]) { delete idx[i]; root.setAutoSel(modelData.id, idx); return } idx[i] = true }
+                            else if (!idx[i]) { idx = ({}); idx[i] = true }
+                            root.setAutoSel(modelData.id, idx)
+                            adrag = makeDrag(i, idx, m)
+                        } else {
+                            if (!shift) { idx = ({}); root.setAutoSel(modelData.id, idx) }
+                            adrag = { kind: "empty", mx0: m.x, my0: m.y, base: idx, marquee: false }
+                        }
+                    }
+                    function dragTo(m) {
+                        const d = adrag
+                        if (!d) return
+                        const dx = m.x - d.mx0, dy = m.y - d.my0
+                        if (d.kind === "move") {
+                            if (!d.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return
+                            d.moved = true
+                            const free = (m.modifiers & Qt.ShiftModifier) !== 0
+                            const a0 = d.orig[d.anchor].bar
+                            const dt = Math.max(d.dtMin, Math.min(d.dtMax, snap(a0 + dx / root.px, free) - a0))
+                            const dn = Math.max(d.dnMin, Math.min(d.dnMax, -dy / span))
+                            const next = d.orig.map((p, k) => d.idx[k] ? Object.assign({}, p, { bar: p.bar + dt, v: vOf(nOf(p.v) + dn) }) : p)
+                            const o = Object.assign({}, root.autoDraft); o[modelData.id] = next; root.autoDraft = o
+                        } else {
+                            if (!d.marquee && Math.abs(dx) < 4 && Math.abs(dy) < 4) return
+                            d.marquee = true
+                            const x0 = Math.min(d.mx0, m.x), x1 = Math.max(d.mx0, m.x), y0 = Math.min(d.my0, m.y), y1 = Math.max(d.my0, m.y)
+                            marq = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+                            const idx = Object.assign({}, d.base)
+                            for (let i = 0; i < pts.length; ++i) {
+                                const px = pts[i].bar * root.px, py = yOf(nOf(pts[i].v))
+                                if (px >= x0 && px <= x1 && py >= y0 && py <= y1) idx[i] = true
+                            }
+                            root.setAutoSel(modelData.id, idx)
+                        }
+                    }
+                    function release(m) {
+                        const d = adrag
+                        adrag = null; marq = null
+                        if (!d) return
+                        if (d.kind === "move") {
+                            const next = root.autoDraft[modelData.id]
+                            if (!d.moved || !next) { root.autoDraft = ({}); return }
+                            if (next.some((p, k) => p.bar !== d.orig[k].bar || p.v !== d.orig[k].v)) root.commitAuto(modelData.id, next)
+                            else root.autoDraft = ({})
+                        } else if (!d.marquee) {   // a click on the empty lane adds a point (snapped to 1/16 bar, Shift = free)
+                            const bar = snap(m.x / root.px, (m.modifiers & Qt.ShiftModifier) !== 0)
+                            const np = { bar: bar, v: vOf(1 - (m.y - pad) / span) }
+                            const next = pts.filter(p => Math.abs(p.bar - bar) > 1e-6).concat([np]).sort((a, b) => a.bar - b.bar)
+                            const idx = {}; idx[next.findIndex(p => p === np)] = true
+                            root.setAutoSel(modelData.id, idx)
+                            root.commitAuto(modelData.id, next)
+                        }
+                    }
+                    function pointMenu(i, m) {
+                        let idx = selIdx
+                        if (!idx[i]) { idx = {}; idx[i] = true; root.setAutoSel(modelData.id, idx) }
+                        const g = mapToItem(null, m.x, m.y), id = modelData.id, keys = Object.keys(idx)
+                        const allHold = keys.every(k => pts[Number(k)] && pts[Number(k)].hold)
+                        root.menuRequested([{ heading: modelData.label + (keys.length > 1 ? " · " + keys.length + " points" : " · bar " + (pts[i].bar + 1).toFixed(2)) },
+                            { label: "Hold (step to the next point)", checked: allHold, run: () => root.toggleHold(id, idx) },
+                            { label: keys.length > 1 ? "Delete " + keys.length + " points" : "Delete point", danger: true, run: () => root.deleteAutoPoints(id, idx) }], g.x, g.y)
+                    }
+
+                    Rectangle { anchors.fill: parent; radius: 4; color: Theme.panel; border.width: root.flashLane === modelData.id ? 2 : 0; border.color: Theme.accent }
+                    Repeater {   // a faint line every 4 bars
+                        model: Math.floor(root.visibleBars / 4)
+                        Rectangle { required property int index; x: index * 4 * root.px; width: 1; height: al.height; color: Theme.line; opacity: 0.7 }
+                    }
+                    Rectangle { visible: !al.coll; x: 0; y: al.height / 2; width: parent.width; height: 1; color: Theme.line; opacity: 0.5 }
+                    Shape {
+                        anchors.fill: parent
+                        ShapePath {   // the area under the line
+                            strokeColor: "transparent"; fillColor: Qt.rgba(al.col.r, al.col.g, al.col.b, 0.14)
+                            PathPolyline { path: al.line.length ? al.line.concat([Qt.point(root.contentW, al.height), Qt.point(0, al.height)]) : [] }
+                        }
+                        ShapePath {
+                            strokeColor: al.col; strokeWidth: 1.8; fillColor: "transparent"; joinStyle: ShapePath.RoundJoin
+                            PathPolyline { path: al.line }
+                        }
+                    }
+                    Repeater {
+                        model: al.coll ? [] : al.pts
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+                            readonly property bool sel: al.selIdx[index] === true
+                            objectName: "auto-point"
+                            x: modelData.bar * root.px - 5; y: al.yOf(al.nOf(modelData.v)) - 5; width: 10; height: 10
+                            radius: modelData.hold ? 2 : 5
+                            color: sel ? "#ffffff" : al.col
+                            border.width: 2; border.color: al.hoverIdx === index || sel ? "#ffffff" : Theme.panel
+                        }
+                    }
+                    Rectangle {   // value and bar of the point under the mouse / being dragged
+                        visible: !al.coll && al.infoIdx >= 0 && al.infoIdx < al.pts.length
+                        readonly property var p: al.infoIdx >= 0 && al.infoIdx < al.pts.length ? al.pts[al.infoIdx] : ({ bar: 0, v: 0 })
+                        x: p.bar * root.px + 9; y: Math.max(0, Math.min(al.height - height, al.yOf(al.nOf(p.v)) - height / 2)); width: infoT.width + 10; height: 16; radius: 3
+                        color: Theme.surface; border.width: 1; border.color: Theme.border
+                        Text { id: infoT; anchors.centerIn: parent; text: root.fmtAuto(al.modelData, parent.p.v) + " · " + (parent.p.bar + 1).toFixed(2); color: Theme.text; font.pixelSize: 10 }
+                    }
+                    Rectangle { visible: al.marq !== null; x: al.marq ? al.marq.x : 0; y: al.marq ? al.marq.y : 0; width: al.marq ? al.marq.w : 0; height: al.marq ? al.marq.h : 0; color: Qt.rgba(1, 1, 1, 0.08); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.6) }
+                    Text { visible: !al.coll && al.pts.length === 0; x: 10; anchors.verticalCenter: parent.verticalCenter; text: "click to add a point"; color: Theme.faint; font.pixelSize: 11 }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !al.coll && root.tool !== "hand"
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        hoverEnabled: true
+                        cursorShape: al.hoverIdx >= 0 ? Qt.SizeAllCursor : Qt.CrossCursor
+                        onExited: al.hoverIdx = -1
+                        onPositionChanged: (m) => { if (pressed) al.dragTo(m); else al.hoverIdx = al.hit(m.x, m.y) }
+                        onPressed: (m) => {
+                            if (m.button === Qt.RightButton) { const i = al.hit(m.x, m.y); if (i >= 0) al.pointMenu(i, m); return }
+                            al.pressLeft(m)
+                        }
+                        onReleased: (m) => { if (m.button === Qt.LeftButton) al.release(m) }
+                        onDoubleClicked: (m) => {
+                            const i = al.hit(m.x, m.y)
+                            if (m.button !== Qt.LeftButton || i < 0) return
+                            al.adrag = null
+                            root.deleteAutoPoints(al.modelData.id, { [i]: true })
+                        }
+                    }
+                }
+            }
+
+            // hand tool: drag anywhere to pan
+            MouseArea {
+                visible: root.tool === "hand"; enabled: visible
+                x: 0; y: 0; width: Math.max(root.contentW, flick.width); height: Math.max(root.contentH, flick.height)
+                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                property point p0; property real cx0; property real cy0
+                onPressed: (m) => { p0 = mapToItem(null, m.x, m.y); cx0 = flick.contentX; cy0 = flick.contentY }
+                onPositionChanged: (m) => {
+                    if (!pressed) return
+                    const p = mapToItem(null, m.x, m.y)
+                    flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, cx0 - (p.x - p0.x)))
+                    flick.contentY = Math.max(0, Math.min(Math.max(0, flick.contentHeight - flick.height), cy0 - (p.y - p0.y)))
+                }
+            }
+
             // the loop region over the lanes, and the playhead
             Rectangle { visible: root.loop !== null; x: root.loop ? root.loop.start * root.px : 0; y: root.rulerH; width: root.loop ? root.loop.len * root.px : 0; height: root.tracks.length * (root.laneH + root.laneGap) + root.sectionH + 2; color: Qt.rgba(1, 0.35, 0.12, 0.08); enabled: false }
             Rectangle {
@@ -342,7 +675,7 @@ Rectangle {
         }
     }
 
-    // ---- keyboard: V / B / C tools, S split at the playhead while playing (at the mouse when stopped), Delete, Esc, Ctrl+A / C / V / D, arrows ----
+    // ---- keyboard: V / B / C / H tools, F fits the song to the window, S split at the playhead while playing (at the mouse when stopped), Delete, Esc, Ctrl+A / C / V / D, arrows ----
     Keys.onPressed: (e) => {
         const mod = (e.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
         const k = e.text.toLowerCase()
@@ -352,6 +685,10 @@ Rectangle {
         else if (!mod && k === "b") tool = "draw"
         else if (!mod && k === "c") tool = "cut"
         else if (!mod && k === "s") { const at = bar >= 0 ? bar : hoverBar;  /* playhead while playing, mouse position when stopped */ apply((t, clips) => (!has || clips.some(c => sel[keyOf(t, c)])) ? splitAt(clips, at) : clips) }
+        else if (!mod && k === "f") fit()
+        else if (!mod && k === "h") tool = "hand"
+        else if (!has && autoSelCount() > 0 && (e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace)) deleteAutoPoints(autoSel.lane, autoSel.idx)
+        else if (!has && autoSelCount() > 0 && e.key === Qt.Key_Escape) autoSel = { lane: "", idx: ({}) }
         else if (has && (e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace)) { apply((t, clips) => clips.filter(c => !sel[keyOf(t, c)])); sel = ({}) }
         else if (e.key === Qt.Key_Escape && has) sel = ({})
         else if (mod && e.key === Qt.Key_A) { const s = {}; for (const t of tracks) for (const c of (stored[t.id] || [])) s[keyOf(t.id, c)] = true; sel = s }

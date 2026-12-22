@@ -1,23 +1,24 @@
 // Song arrangement: ordered parts, each a number of bars with some modules muted.
 import { newId } from './patch';
 import { normalizeClips } from './arrangement';
-import type { Clip, ModuleState, ModuleType, Patch, Song, SongPart } from './types';
+import { normalizeAutomation } from './automation';
+import type { AutoLane, Clip, ModuleState, ModuleType, Patch, Song, SongPart } from './types';
 
-export const SONG_TRACK_TYPES: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'drumseq', 'acidseq', 'euclid', 'chordarp'];
+export const SONG_TRACK_TYPES: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'drumseq', 'acidseq', 'euclid', 'chordarp', 'multiseq'];
 /** The role a song track plays in an arrangement: a drum sequencer (or a Euclid rhythm) is drums, an acid seq the bass,
  *  a chord arp a lead. The note sequencers are muted by sending nothing (the voices they play ring out). */
-export const songRole = (t: ModuleType): ModuleType => (t === 'drumseq' || t === 'euclid' ? 'drums' : t === 'acidseq' ? 'bass' : t === 'chordarp' ? 'lead' : t);
+export const songRole = (t: ModuleType): ModuleType => (t === 'drumseq' || t === 'euclid' ? 'drums' : t === 'acidseq' ? 'bass' : t === 'chordarp' || t === 'multiseq' ? 'lead' : t);
 /** Activity id the engine emits once per bar in song mode; value = song bar (0..total-1). */
 export const SONG_ACTIVITY_ID = '__song';
 
 export const defaultSong = (): Song => ({ enabled: false, parts: [] });
 
-export function songTotalBars(song: Song): number {
+export function songTotalBars(song: Pick<Song, 'enabled' | 'parts'>): number {
   return song.parts.reduce((n, p) => n + p.bars, 0);
 }
 
 /** Song bar is wrapped modulo the total. Returns null when there are no parts. */
-export function partAtBar(song: Song, songBar: number): { index: number; part: SongPart; barInPart: number; startBar: number } | null {
+export function partAtBar(song: Pick<Song, 'enabled' | 'parts'>, songBar: number): { index: number; part: SongPart; barInPart: number; startBar: number } | null {
   const total = songTotalBars(song);
   if (total <= 0) return null;
   const bar = ((Math.floor(songBar) % total) + total) % total;
@@ -78,7 +79,7 @@ function parseFades(raw: unknown, moduleIds: Set<string>): SongPart['fades'] {
 }
 
 /** Never throws. Valid input comes back structurally identical (same key order). */
-export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
+export function normalizeSong(raw: unknown, moduleIds: Set<string>, moduleTypes?: ReadonlyMap<string, ModuleType>): Song {
   try {
     if (typeof raw !== 'object' || raw === null) return defaultSong();
     const r = raw as Record<string, unknown>;
@@ -123,6 +124,8 @@ export function normalizeSong(raw: unknown, moduleIds: Set<string>): Song {
       }
       song.lanes = lanes;
     }
+    const automation = moduleTypes ? normalizeAutomation(r.automation, moduleTypes) : undefined;
+    if (automation) song.automation = automation;
     return song;
   } catch {
     return defaultSong();
@@ -146,6 +149,11 @@ export function pruneSong(song: Song, moduleIds: Set<string>): Song {
     }),
   };
   if (song.lanes) next.lanes = Object.fromEntries(Object.entries(song.lanes).filter(([id]) => moduleIds.has(id)));
+  if (song.automation) {
+    const automation = song.automation.filter((l) => moduleIds.has(l.module));
+    if (automation.length) next.automation = automation;
+    else delete next.automation;
+  }
   return next;
 }
 
@@ -165,8 +173,23 @@ export function remapSongIds(song: Song, before: ModuleState[], after: ModuleSta
     }
   }
   const { lanes: _lanes, ...rest } = song; // lanes are re-derived from the remapped sections
+  let automation: AutoLane[] | undefined;
+  if (song.automation) {
+    const seen = new Set<string>();
+    const lanes: AutoLane[] = [];
+    for (const l of song.automation) {
+      const module = afterIds.has(l.module) ? l.module : map.get(l.module);
+      const key = module + '\u0000' + l.param;
+      if (!module || seen.has(key)) continue;
+      seen.add(key);
+      lanes.push(module === l.module ? l : { ...l, module });
+    }
+    if (lanes.length) automation = lanes;
+  }
+  const { automation: _automation, ...rest2 } = rest;
   return {
-    ...rest,
+    ...rest2,
+    ...(automation ? { automation } : {}),
     parts: song.parts.map((p) => {
       const muted: string[] = [];
       for (const id of p.muted) {

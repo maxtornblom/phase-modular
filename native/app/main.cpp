@@ -8,6 +8,7 @@
 //   --arrange-test    with --panels=arrange and an auto-arranged song: drag/delete clips and set a loop with simulated mouse events
 //   --multiselect-test  (with --fresh) marquee, Shift-click, group drag, Ctrl+A/F/Ctrl+D/Delete on a rack built here
 //   --cable-hover-test  (with --fresh) hovering a cable lights the jacks at both ends (objectName "jack-hot")
+//   --automation-test (with --fresh --panels=racks,arrange) right-click a knob, Automate, then add / drag / delete points on the lane; --shot-menu=file.png saves the knob menu
 //   --mixer-test      with --panels=mixer: drag the first fader, switch the first strip off and solo it, check the logic saw it
 //   --check   headless (add --audio to play through the sound card): load the patch, play 3 s through the engine, print step/events/level, exit 0 if it ran.
 #include "EngineController.h"
@@ -17,6 +18,8 @@
 #include <QCoreApplication>
 #include <functional>
 #include <algorithm>
+#include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -51,6 +54,8 @@ int main(int argc, char* argv[])
 #endif
     QGuiApplication::setDesktopFileName("phase");   // matches phase.desktop, so the taskbar shows the installed icon
     QGuiApplication::setWindowIcon(QIcon(":/phase.svg"));
+    for (const char* f : { "Regular", "Medium", "SemiBold", "Bold" }) QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/Inter-%1.ttf").arg(f));
+    { QFont f = app.font(); f.setFamily("Inter"); app.setFont(f); }
     // JUCE's audio layer expects a message manager; Qt owns the event loop, so this thread is its message thread.
     // JUCE's own queue is not pumped (only device-change notifications use it; a later step can pump it if needed).
     juce::MessageManager::getInstance()->setCurrentThreadAsMessageThread();
@@ -63,11 +68,12 @@ int main(int argc, char* argv[])
     if (!renderDir.isEmpty())
     {
         QString logic, genres, after;
-        int takes = 1, bars = 16, seed = 0;
+        int takes = 1, bars = 16, seed = 0; int auditions = 0;
         for (const QString& a : args)
         {
             if (a.startsWith("--logic=")) logic = a.mid(8);
             if (a.startsWith("--genres=")) genres = a.mid(9);
+            if (a.startsWith("--audition=")) auditions = a.mid(11).toInt();
             if (a.startsWith("--takes=")) takes = std::max(1, a.mid(8).toInt());
             if (a.startsWith("--bars=")) bars = std::max(1, a.mid(7).toInt());
             if (a.startsWith("--seed=")) seed = a.mid(7).toInt();
@@ -89,6 +95,11 @@ int main(int argc, char* argv[])
                 const uint32_t s = (uint32_t) seed * 7919u + [&] { uint32_t h = 2166136261u; for (QChar ch : j[0]) h = (h ^ ch.unicode()) * 16777619u; return h; }() + (uint32_t) j[1].toInt() * 104729u;
                 c.run(QString("Math.random = (function (a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } })(%1)").arg(s));
                 c.setExportSeed(s);
+            }
+            if (auditions > 0)   // --audition=N: as in the app, the best of N seeds (the first press only sets the style)
+            {
+                c.run("phase.actions.randomizeAll('" + j[0] + "')");
+                c.auditionNow(auditions, (uint32_t) seed * 31u + (uint32_t) j[1].toInt() * 1009u);
             }
             const QString err = c.run("phase.actions.randomizeAll('" + j[0] + "')");
             if (!err.isEmpty()) { QTextStream(stderr) << j[0] << ": " << err << "\n"; ++failed; QTimer::singleShot(0, step); return; }
@@ -394,6 +405,241 @@ int main(int argc, char* argv[])
             }
             app.exit(0);
         });
+    if (args.contains("--automation-test"))   // knob menu -> Automate -> lane in Arrange: click adds, drag moves, double-click deletes, Delete removes the selection
+        QTimer::singleShot(1500, &app, [&engine, &app, args] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            if (ctrl) {   // a small rack with one filter, so the first knob is an ordinary automatable one
+                ctrl->run("phase.actions.newPatch()");
+                ctrl->run("phase.actions.addModule('drums', 100, 400)");
+                ctrl->run("phase.actions.addModule('lowpass', 100, 100)");
+                QTest::qWait(100);
+                if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+                QTest::qWait(100);
+            }
+            QQuickItem* knob = nullptr;   // a knob of a rack module (the master bar has knobs too)
+            std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) {
+                if (knob) return;
+                if (r->objectName() == "module") if (r->property("info").toMap()["type"] == "lowpass") if (auto* k = findItem(r, "knob")) { const QPointF c = k->mapToScene(QPointF(k->width() / 2, k->height() / 2)); if (c.x() > 0 && c.y() > 0 && c.x() < w->width() && c.y() < w->height()) { knob = k; return; } }
+                for (QQuickItem* c : r->childItems()) walk(c);
+            };
+            if (w) walk(w->contentItem());
+            if (!ctrl || !knob) { QTextStream(stderr) << "no knob\n"; app.exit(1); return; }
+            auto out = [](const QString& s) { QTextStream(stdout) << s << "\n"; };
+            auto lanes = [&] { return ctrl->arrange()["automation"].toList(); };
+            auto pts = [&] { return lanes().value(0).toMap()["points"].toList(); };
+            QTest::mouseClick(w, Qt::RightButton, {}, knob->mapToScene(QPointF(knob->width() / 2, knob->height() / 2)).toPoint());
+            QTest::qWait(200);
+            auto* menu = findItem(w->contentItem(), "contextmenu");
+            out(QString("knob right-click: menu visible %1").arg(menu && menu->isVisible() ? 1 : 0));
+            for (const QString& f : args) if (f.startsWith("--shot-menu=")) w->grabWindow().save(f.mid(12));
+            if (!menu || !menu->isVisible()) { app.exit(1); return; }
+            const QPointF m0(menu->property("mx").toDouble(), menu->property("my").toDouble());
+            QTest::mouseClick(w, Qt::LeftButton, {}, menu->mapToScene(m0 + QPointF(40, 6 + 24 + 14)).toPoint());   // heading, then "Automate"
+            QTest::qWait(500);
+            out(QString("Automate: lanes %1, points %2, knob dot %3").arg(lanes().size()).arg(pts().size()).arg(findItem(w->contentItem(), "knob-auto-dot") ? 1 : 0));
+            for (const QString& f : args) if (f.startsWith("--shot-lane=")) w->grabWindow().save(f.mid(12));
+            auto* panel = findItem(w->contentItem(), "arrange");
+            auto* lane = findItem(w->contentItem(), "auto-lane");
+            if (!panel || !lane || lanes().isEmpty()) { out("no automation lane"); app.exit(1); return; }
+            const double px = panel->property("px").toDouble();
+            auto at = [&](double bar, double fy) { auto* l = findItem(w->contentItem(), "auto-lane"); return l->mapToScene(QPointF(bar * px, l->height() * fy)).toPoint(); };   // the lane item is rebuilt on every change
+            const int n0 = pts().size();
+            QTest::mouseClick(w, Qt::LeftButton, {}, at(6.01, 0.25));
+            QTest::qWait(200);
+            QVariantList p1 = pts();
+            out(QString("click on the empty lane: points %1 -> %2, new bar %3").arg(n0).arg(p1.size()).arg(p1.size() > 1 ? p1[1].toMap()["bar"].toDouble() : -1));
+            const double v1 = p1.value(1).toMap()["v"].toDouble();
+            QTest::mousePress(w, Qt::LeftButton, {}, at(6.0, 0.25));
+            for (int i = 1; i <= 6; ++i) QTest::mouseMove(w, at(6.0 + i * 0.5, 0.25 + i * 0.08));
+            QTest::mouseRelease(w, Qt::LeftButton, {}, at(9.0, 0.25 + 6 * 0.08));
+            QTest::qWait(200);
+            QVariantList p2 = pts();
+            out(QString("drag: bar %1 -> %2, value %3 -> %4").arg(p1.value(1).toMap()["bar"].toDouble()).arg(p2.value(1).toMap()["bar"].toDouble()).arg(v1, 0, 'f', 3).arg(p2.value(1).toMap()["v"].toDouble(), 0, 'f', 3));
+            ctrl->run("phase.actions.undo()");
+            QTest::qWait(150);
+            out(QString("undo: points %1, bar %2").arg(pts().size()).arg(pts().value(1).toMap()["bar"].toDouble()));
+            ctrl->run("phase.actions.redo()");
+            QTest::qWait(150);
+            const double moved = pts().value(1).toMap()["bar"].toDouble();
+            QTest::mouseDClick(w, Qt::LeftButton, {}, at(moved, 1 - (pts().value(1).toMap()["v"].toDouble() - lanes().value(0).toMap()["min"].toDouble()) / (lanes().value(0).toMap()["max"].toDouble() - lanes().value(0).toMap()["min"].toDouble())));
+            QTest::qWait(200);
+            out(QString("double-click on the point: points %1 -> %2").arg(p2.size()).arg(pts().size()));
+            // marquee over the whole lane then Delete
+            QTest::mousePress(w, Qt::LeftButton, {}, at(30, 0.05));
+            for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, at(30 - i * 3.75, 0.05 + i * 0.1));
+            QTest::mouseRelease(w, Qt::LeftButton, {}, at(0, 0.95));
+            QTest::keyClick(w, Qt::Key_Delete);
+            QTest::qWait(200);
+            out(QString("marquee + Delete: points %1").arg(pts().size()));
+            QTest::keyClick(w, Qt::Key_F);
+            QTest::keyClick(w, Qt::Key_H);
+            QTest::qWait(50);
+            out(QString("keys F / H: tool %1").arg(panel->property("tool").toString()));
+            ctrl->run("phase.actions.undo()");
+            QTest::qWait(150);
+            out(QString("undo of the delete: points %1").arg(pts().size()));
+            out(QString("automation: %1").arg(lanes().size() == 1 && menu ? "all ok" : "FAILED"));
+            app.exit(0);
+        });
+    if (args.contains("--gui-test"))   // the window around the rack: the sound display's switch, folding the left column, its views, the single-voice part buttons
+        QTimer::singleShot(1000, &app, [&engine, &app] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            auto* rack = w ? findItem(w->contentItem(), "rack") : nullptr;
+            if (!ctrl || !rack) { app.exit(1); return; }
+            QTextStream out(stdout);
+            bool ok = true;
+            auto check = [&](bool cond, const QString& what) { out << (cond ? "  ok   " : "  FAIL ") << what << "\n"; if (!cond) ok = false; };
+            auto click = [&](const QString& name) {
+                auto* it = findItem(w->contentItem(), name);
+                if (!it) { check(false, "there is a " + name); return; }
+                QTest::mouseClick(w, Qt::LeftButton, {}, it->mapToScene(QPointF(it->width() / 2, it->height() / 2)).toPoint());
+                QTest::qWait(150);
+            };
+            auto shown = [&] { return findItem(w->contentItem(), "scope") != nullptr; };
+            auto saved = [&] { return ctrl->eval("phase.settings.get().showScope").toBool(); };
+            const double h0 = rack->height();
+            check(shown() && saved(), "the sound display is there to begin with");
+            click("scope-toggle");
+            check(!shown() && !saved(), "a click hides it and the choice is stored");
+            check(rack->height() > h0 + 30, QString("the rack gets its room (%1 -> %2)").arg(h0).arg(rack->height()));
+            click("scope-toggle");
+            check(shown() && saved() && std::abs(rack->height() - h0) < 1, "another click brings it back");
+            QTest::keyClick(w, Qt::Key_W); QTest::qWait(150);
+            check(!shown(), "W hides it too");
+            QTest::keyClick(w, Qt::Key_W); QTest::qWait(150);
+            check(shown(), "and shows it");
+            const double w0 = rack->width();
+            QTest::keyClick(w, Qt::Key_Backslash, Qt::ControlModifier); QTest::qWait(150);
+            check(rack->width() > w0 + 100, "Ctrl+\\ folds the left column away");
+            QTest::keyClick(w, Qt::Key_Backslash, Qt::ControlModifier); QTest::qWait(150);
+            click("view-mixer");
+            check(!rack->isVisible(), "the mixer view replaces the racks");
+            click("view-racks");
+            check(rack->isVisible(), "and the racks come back");
+            ctrl->run("phase.actions.newPatch()");
+            QTest::qWait(150);
+            for (const char* v : { "kick", "hat", "atmos" })
+            {
+                const int n = ctrl->layout().size();
+                click(QString("part-") + v);
+                check(ctrl->layout().size() > n, QString("the %1 button adds one to an empty rack (%2 -> %3 modules)").arg(v).arg(n).arg(ctrl->layout().size()));
+            }
+            out << (ok ? "gui: all ok\n" : "gui: FAILED\n");
+            out.flush();
+            app.exit(ok ? 0 : 1);
+        });
+    if (args.contains("--panel-test"))   // every kind of control on the module panels: knob, slider, switch, selector, step cells, note grid
+        QTimer::singleShot(1000, &app, [&engine, &app] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            if (!ctrl) { app.exit(1); return; }
+            QTextStream out(stdout);
+            bool ok = true;
+            auto check = [&](bool cond, const QString& what) { out << (cond ? "  ok   " : "  FAIL ") << what << "\n"; if (!cond) ok = false; };
+            QQuickItem* mod = nullptr;
+            auto show = [&](const QString& type) {
+                ctrl->run("phase.actions.newPatch()");
+                ctrl->run("phase.actions.addModule('" + type + "', 48, 48)");
+                QTest::qWait(120);
+                if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+                QTest::qWait(120);
+                mod = nullptr;
+                std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (r->objectName() == "module" && r->property("info").toMap()["type"].toString() == type) mod = r; for (QQuickItem* c : r->childItems()) if (!mod) walk(c); };
+                walk(w->contentItem());
+            };
+            auto at = [&](double x, double y) { return mod->mapToScene(QPointF(x, y)).toPoint(); };
+            auto ctl = [&](const char* id) { const QVariantMap c = mod->property("face").toMap()["controls"].toMap()[id].toMap(); return at(c["x"].toDouble(), c["y"].toDouble()); };
+            auto js = [&](const QString& e) { return ctrl->eval("(function(m){return " + e + "})(phase.store.get().patch.modules.filter(m => m.type !== 'output')[0])").toString(); };
+            auto drag = [&](QPoint a, int up) { QTest::mousePress(w, Qt::LeftButton, {}, a); for (int i = 1; i <= std::abs(up); ++i) QTest::mouseMove(w, a - QPoint(0, up > 0 ? i : -i)); QTest::mouseRelease(w, Qt::LeftButton, {}, a - QPoint(0, up)); QTest::qWait(60); };
+            auto click = [&](QPoint p) { QTest::mouseClick(w, Qt::LeftButton, {}, p); QTest::qWait(80); };
+
+            show("adsr");
+            const double sus = js("m.params.sustain").toDouble();
+            drag(ctl("sustain"), 25);
+            check(js("m.params.sustain").toDouble() > sus, "a slider follows the mouse");
+            click(ctl("long"));
+            check(js("m.params.long") == "true", "a switch turns on");
+            show("clock");
+            const double bpm = js("phase.store.get().patch.bpm").toDouble();
+            drag(ctl("_bpm"), 20);
+            check(js("phase.store.get().patch.bpm").toDouble() > bpm, "the main knob turns (BPM)");
+            show("lpg");
+            const QString mode = js("m.params.mode");
+            click(ctl("mode"));
+            check(js("m.params.mode") != mode, "a click steps a selector: " + js("m.params.mode"));
+            show("distortion");
+            click(ctl("mode"));
+            auto* menu = findItem(w->contentItem(), "contextmenu");
+            check(menu && menu->isVisible(), "a selector with many positions opens its list");
+            click(QPoint(w->width() - 40, w->height() / 2)); // (closes the list)
+            show("sliderseq");
+            const QVariantMap bank = mod->property("face").toMap()["banks"].toMap();
+            const QVariantList bankRows = bank["rows"].toList();
+            const double col = (bank["w"].toDouble() - 6) / 8;
+            click(at(bank["x"].toDouble() + col * 1.5, bankRows[0].toMap()["y"].toDouble() + 8));
+            check(js("m.params.s2").toDouble() > 0.9, "a click puts a step's slider there: " + js("m.params.s2"));
+            const QString gate = js("m.params.g3");
+            click(at(bank["x"].toDouble() + col * 2.5, bankRows[1].toMap()["y"].toDouble() + 10));
+            check(js("m.params.g3") != gate, "a click switches a step's gate");
+            show("seq16");
+            const QVariantMap g = mod->property("face").toMap()["widget"].toMap();
+            const double gx = g["x"].toDouble(), gy = g["y"].toDouble(), gw = g["w"].toDouble(), gh = g["h"].toDouble();
+            click(at(gx + 32 + (gw - 50) / 32, gy + 27));
+            check(js("m.pattern.steps[0].deg") == "12", "the note grid sets a note: " + js("m.pattern.steps[0].deg"));
+            const QString on = js("m.pattern.steps[0].w > 0");
+            click(at(gx + 32 + (gw - 50) / 32, gy + gh - 10));
+            check(js("m.pattern.steps[0].w > 0") != on, "a gate cell switches the step");
+            show("drumseq");
+            const QVariantMap d = mod->property("face").toMap()["widget"].toMap();
+            const QString hit = js("m.pattern.lanes.snare.w[0] > 0");
+            const double lane = (d["h"].toDouble() - 24) / 6;
+            click(at(d["x"].toDouble() + 28 + (d["w"].toDouble() - 46) / 32, d["y"].toDouble() + 24 + lane * 1.5));
+            check(js("m.pattern.lanes.snare.w[0] > 0") != hit, "a drum cell toggles");
+            out << (ok ? "panels: all ok\n" : "panels: FAILED\n");
+            out.flush();
+            app.exit(ok ? 0 : 1);
+        });
+    if (args.contains("--acid-test"))   // the acid synth's own panel: turn the big dial, step a switch by click and by drag, pick a wave
+        QTimer::singleShot(1000, &app, [&engine, &app] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            if (!ctrl) { app.exit(1); return; }
+            QTextStream out(stdout);
+            bool ok = true;
+            auto check = [&](bool cond, const QString& what) { out << (cond ? "  ok   " : "  FAIL ") << what << "\n"; if (!cond) ok = false; };
+            ctrl->run("phase.actions.newPatch()");
+            ctrl->run("phase.actions.addModule('acid', 48, 48)");
+            QTest::qWait(150);
+            if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+            QTest::qWait(150);
+            QQuickItem* mod = nullptr;
+            std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (r->objectName() == "module" && r->property("info").toMap()["type"] == "acid") mod = r; for (QQuickItem* c : r->childItems()) if (!mod) walk(c); };
+            walk(w->contentItem());
+            if (!mod) { out << "no acid module\n"; app.exit(1); return; }
+            auto at = [&](double x, double y) { return mod->mapToScene(QPointF(x, y)).toPoint(); };
+            auto val = [&](const char* k) { return ctrl->eval(QString("phase.store.get().patch.modules.filter(m => m.type === 'acid')[0].params.%1").arg(k)).toString(); };
+            auto drag = [&](QPoint a, int up) { QTest::mousePress(w, Qt::LeftButton, {}, a); for (int i = 1; i <= up; ++i) QTest::mouseMove(w, a - QPoint(0, i)); QTest::mouseRelease(w, Qt::LeftButton, {}, a - QPoint(0, up)); QTest::qWait(60); };
+            const double before = val("cutoff").toDouble();
+            drag(at(276, 142), 40);
+            check(val("cutoff").toDouble() > before, "dragging the big dial opens the cutoff");
+            const QString sweep = val("fsweep");
+            QTest::mouseClick(w, Qt::LeftButton, {}, at(59, 382));
+            QTest::qWait(60);
+            check(val("fsweep") != sweep && val("fsweep") != "undefined", "a click steps SWEEP on: " + val("fsweep"));
+            drag(at(131, 382), 130);
+            check(val("muffler") == "2", "a slow drag turns MUFFLER all the way: " + val("muffler"));
+            QTest::mouseClick(w, Qt::LeftButton, {}, at(59, 314));
+            QTest::qWait(60);
+            check(val("softatk") == "true", "a click switches SOFT ATK on");
+            QTest::mouseClick(w, Qt::LeftButton, {}, at(364, 382 - 16 - 14 + 18 + 12));
+            QTest::qWait(60);
+            check(val("wave") == "square", "the SQR ring picks the square wave: " + val("wave"));
+            out << (ok ? "acid panel: all ok\n" : "acid panel: FAILED\n");
+            out.flush();
+            app.exit(ok ? 0 : 1);
+        });
     if (args.contains("--multiselect-test"))   // marquee, Shift-click, F, Delete, Ctrl+D and a group drag on a small rack built here
         QTimer::singleShot(1000, &app, [&engine, &app, args] {
             auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
@@ -405,11 +651,11 @@ int main(int argc, char* argv[])
             auto check = [&](bool cond, const QString& what) { out << (cond ? "  ok   " : "  FAIL ") << what << "\n"; if (!cond) ok = false; };
             // a rack of our own: the output plus three low-pass filters in a row below it
             ctrl->run("phase.actions.newPatch()");
-            for (int i = 0; i < 3; ++i) ctrl->run(QString("phase.actions.addModule('lowpass', %1, 400)").arg(i * 360));
+            for (int i = 0; i < 3; ++i) ctrl->run(QString("phase.actions.addModule('lowpass', %1, 624)").arg(i * 360));
             ctrl->run("phase.actions.moveModule(phase.store.get().patch.modules.filter(m => m.type === 'output')[0].id, 0, 0)");
             QTest::qWait(100);
             QMetaObject::invokeMethod(rack, "clearSelection");
-            QMetaObject::invokeMethod(rack, "fit");
+            QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
             QTest::qWait(100);
             std::vector<QQuickItem*> mods;
             std::function<void(QQuickItem*)> collect = [&](QQuickItem* r) { if (r->objectName() == "module") mods.push_back(r); for (QQuickItem* c : r->childItems()) collect(c); };
@@ -470,10 +716,10 @@ int main(int argc, char* argv[])
             out << "group drag by 40px at zoom " << zoom << ": module 1 y " << before["y"].toDouble() << "\n";
             check(selCount() == 3, "selection survives a group drag");
             check(mx(1) == x0 && std::abs(my(3) - my(1)) < 1.0 && mx(3) == x2, "group moved together");
-            check(std::abs(my(1) - (400 + 40 / zoom)) < 2.0, "group moved by the drag distance");
+            check(std::abs(my(1) - (624 + 40 / zoom)) <= 13.0, "group moved by the drag distance (in steps of the 24 grid)");
             ctrl->run("phase.actions.undo()");
             QTest::qWait(80);
-            check(std::abs(my(1) - 400) < 1.0 && std::abs(my(3) - 400) < 1.0, "one undo step puts the whole group back");
+            check(std::abs(my(1) - 624) < 1.0 && std::abs(my(3) - 624) < 1.0, "one undo step puts the whole group back");
             // plain click on the header of a selected module in a multi-selection: drag keeps it; a plain click collapses
             QTest::mouseClick(w, Qt::LeftButton, {}, head);
             QTest::qWait(80);
@@ -514,7 +760,7 @@ int main(int argc, char* argv[])
             ctrl->run("phase.actions.addModule('noise', 0, 400)");   // a free-running generator is cabled to the output
             ctrl->run("phase.actions.moveModule(phase.store.get().patch.modules.filter(m => m.type === 'output')[0].id, 700, 400)");
             QTest::qWait(100);
-            QMetaObject::invokeMethod(rack, "fit");
+            QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
             QTest::qWait(100);
             auto hot = [&] {
                 int n = 0;
@@ -591,7 +837,7 @@ int main(int argc, char* argv[])
                         QTextStream(stdout) << "wheel over module at (" << off.x() << "," << off.y() << "): zoom " << zb << " -> " << rack->property("zoom").toDouble() << "\n";
                     }
                 QTextStream(stdout) << "wheel on empty rack: zoom " << z0 << " -> " << rack->property("zoom").toDouble() << " (must grow)\n";
-                QMetaObject::invokeMethod(rack, "fit");   // the wheel zoomed in: fit the rack again so the later clicks land on the modules
+                QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));   // the wheel zoomed in: fit the rack again so the later clicks land on the modules
                 QTest::qWait(60);
             }
             // drag on empty background pans the rack
@@ -714,7 +960,9 @@ int main(int argc, char* argv[])
             {
                 QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(5, 5)); // close the menu left open by the previous test
                 QTest::qWait(50);
-                auto* item = findItem(w->contentItem(), "sbitem-lowpass");
+                auto* list = findItem(w->contentItem(), "sidebar");   // searching opens the group a module is in
+                auto find = [&](const char* what) { if (list) list->setProperty("query", what); QTest::qWait(80); return findItem(w->contentItem(), QString("sbitem-") + what); };
+                auto* item = find("lowpass");
                 const int n0 = ctrl->layout().size();
                 if (item)
                 {
@@ -729,7 +977,7 @@ int main(int argc, char* argv[])
                     QTest::qWait(100);
                     QTextStream(stdout) << "drag lowpass from the list onto the rack: modules " << n0 << " -> " << ctrl->layout().size() << "\n";
                     // a generator from higher up the list, dragged mostly downwards (a scrollable list must not steal the drag)
-                    if (auto* gen = findItem(w->contentItem(), "sbitem-noise"))
+                    if (auto* gen = find("noise"))
                     {
                         const int g0 = ctrl->layout().size();
                         const QPoint gf = gen->mapToScene(QPointF(40, 15)).toPoint();

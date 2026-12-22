@@ -1,15 +1,17 @@
 // Entry point of the logic bundle that runs inside the Qt app's JavaScript engine (no DOM, no React): the patch
 // store with undo/redo, every action, and the conversion to the engine's JSON. Bundled by scripts/bundle-logic.mjs.
+import { CATEGORIES, styleColor } from '../core/catalog';
 import { GENRES } from '../core/genres';
 import { PARAM_HELP, PORT_HELP } from '../core/help';
 import { estimateHeight } from '../core/patch';
 import { deletePreset, listPresets, loadPreset, savePreset } from '../state/library';
-import type { Patch } from '../core/types';
+import type { ModuleType, Patch } from '../core/types';
 import { patchToMidi } from '../core/midi';
 import { NOTE_NAMES, SCALES, degreeLabel } from '../core/theory';
 import { EFFECT_TYPES, SOURCE_TYPES, SPECS } from '../core/moduleSpecs';
 import { clipEnd, lanesOf, placeClip, splitAt } from '../core/arrangement';
 import { isVariantModule } from '../engine-client/scenes';
+import { automationValueAt } from '../core/automation';
 import { songTotalBars, songTracks } from '../core/song';
 import * as songActions from '../state/songActions';
 import { parsePatch, serializePatch } from '../core/patch';
@@ -64,6 +66,13 @@ function arrangeView(p: ReturnType<typeof store.get>['patch']) {
     loop: p.song.loop ?? null,
     parts: p.song.parts.map((x) => ({ id: x.id, name: x.name, bars: x.bars })),
     lanes: lanesOf(p.song, ids),
+    automation: (p.song.automation ?? []).flatMap((l) => {
+      const m = p.modules.find((x) => x.id === l.module);
+      const d = m && SPECS[m.type].params.find((x) => x.id === l.param);
+      if (!m || !d) return [];
+      const same = p.modules.filter((x) => x.type === m.type);
+      return [{ id: l.id, module: l.module, param: l.param, label: SPECS[m.type].label + (same.length > 1 ? ' ' + (same.indexOf(m) + 1) : '') + ' · ' + d.label.toUpperCase(), color: SPECS[m.type].color, min: d.min ?? 0, max: d.max ?? 1, exp: d.curve === 'exp', collapsed: !!l.collapsed, points: l.points.map((q) => ({ bar: q.bar, v: q.v, hold: !!q.hold })) }];
+    }),
     tracks: tracks.map((t) => {
       seen[t.type] = (seen[t.type] ?? 0) + 1;
       return {
@@ -86,8 +95,11 @@ const snapshotJson = (soloId?: string) => {
   const off = p.mixer?.off ?? [];
   const solo = p.mixer?.solo ?? [];
   const racks = [{ id: 'main', name: 'Rack 1' }, ...(p.racks ?? [])].map((r) => ({ ...r, off: off.indexOf(`rack:${r.id}`) >= 0, solo: solo.indexOf(`rack:${r.id}`) >= 0 }));
-  return JSON.stringify({ ...patchView(p), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, notes: (p.notes ?? []).filter((n) => (n.rack ?? 'main') === getRackView()), globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
+  return JSON.stringify({ ...patchView(p, store.get().heldLanes), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, notes: (p.notes ?? []).filter((n) => (n.rack ?? 'main') === getRackView()), globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
 };
+
+/** The engine's view of the rack a Random press with this seed would give (see actions.auditionKey). */
+const auditionJson = (seed: number) => JSON.stringify(patchView(actions.auditionPatch(seed)));
 
 /** What the Export dialog needs: bars of the song, the parts (stems), and a name for the files. */
 const exportInfo = () => {
@@ -180,8 +192,11 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   actions,
   song: songActions,
   arrangement: { placeClip, splitAt, clipEnd },
-  toEnginePatch,
+  toEnginePatch: (p: Patch) => toEnginePatch(p, store.get().heldLanes),
+  automationValueAt,
   snapshotJson,
+  auditionJson,
+  widths: Object.fromEntries(Object.entries(SPECS).map(([t, s]) => [t, s.width])),
   notes: { add: addNote, setText: setNoteText, move: moveNote, remove: removeNote },
   snippets: { list: () => listSnippets().map((s) => ({ name: s.name, kind: s.kind })), savePart: (id: string, name: string) => (savePart(id, name), undefined), saveRack: (name: string) => (saveRack(name), undefined), saveSound: (ids: string[], name: string) => (saveSound(ids, name), undefined), remove: (name: string) => (removeSnippet(name), undefined), add: addSnippet, rackFileText, addRackFileText },
   styles: { list: styleList, setHidden: setStyleHidden, save: saveCustomStyle, remove: removeCustomStyle, exportText: exportStyles, importText: importStyles },
@@ -195,7 +210,8 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   loadJson,
   noteNames: NOTE_NAMES,
   scales: Object.entries(SCALES).map(([id, s]) => ({ id, label: s.label })),
-  genres: () => GENRES.map((g) => ({ id: g.id, label: g.label })),
+  genres: () => GENRES.map((g) => ({ id: g.id, label: g.label, color: styleColor(g.id) })),
   generators: moduleList(SOURCE_TYPES),
   effects: moduleList(EFFECT_TYPES),
+  categories: CATEGORIES.map((c) => ({ id: c.id, label: c.label, icon: c.icon, list: moduleList(c.types).map((m) => ({ ...m, effect: EFFECT_TYPES.includes(m.type as ModuleType) })) })),
 };

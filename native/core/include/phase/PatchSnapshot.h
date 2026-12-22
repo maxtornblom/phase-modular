@@ -30,6 +30,7 @@ enum class ModuleType : uint8_t
     stepseq, seq16, sliderseq, metroseq, quantizer, coin, twindrum, // more sequencers, TWINDRUM (modules/Sequencers2.h)
     randmem, // random gates + voltages with memory (modules/Sequencers3.h)
     harmony, // chord progression + melody harmoniser (modules/Sequencers3.h)
+    multiseq, // four-track note sequencer (modules/Sequencers3.h)
     unknown
 };
 
@@ -45,6 +46,8 @@ struct Step
     int len = 1;
     bool acc = false;
     bool slide = false;
+    bool tie = false; // MULTISEQ: continues the previous note, no new gate
+    int rat = 1;      // MULTISEQ: ratchet, hits in the step (1..4)
 };
 
 struct NotePattern
@@ -120,10 +123,28 @@ struct SongPartSnapshot
     std::vector<SceneRamp> ramp;  // ascending by step
 };
 
+// Knob automation (EnginePatch.song.automation): a module param's value over the song. `step` is in 16ths from the
+// song start (part 1 bar 0), `v` in param units. Linear between points, a step when the earlier point holds; the
+// first value before the first point, the last after the last one (automationValueAt in Semantics.h).
+struct AutoPointSnapshot
+{
+    double step = 0;
+    double v = 0;
+    bool hold = false;
+};
+
+struct AutoLaneSnapshot
+{
+    std::string module;
+    std::string param;
+    std::vector<AutoPointSnapshot> points; // ascending by step
+};
+
 struct SongSnapshot
 {
     bool enabled = false;
     std::vector<SongPartSnapshot> parts;
+    std::vector<AutoLaneSnapshot> automation; // empty = none
 };
 
 struct PatchSnapshot

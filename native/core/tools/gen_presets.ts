@@ -1,4 +1,6 @@
 // Factory presets of every genre as C++ (native render sweep): npx vite-node native/core/tools/gen_presets.ts > native/core/tests/gen_presets.h
+// tests/gen_presets.h is a fixture: the hashes in gen_stereo_golden.h (recorded from the mono engine) belong to these very
+// presets, so it is not regenerated when the generators change.
 // The includer defines helpers in namespace gen: ParamValue-list `P`, `mod`, `notes`, `drums`, `cable` (see test_presets.cpp).
 import { GENRES } from '../../../src/core/genres';
 import { createEmptyPatch } from '../../../src/core/patch';

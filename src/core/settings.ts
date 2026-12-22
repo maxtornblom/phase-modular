@@ -16,6 +16,8 @@ export interface AppSettings {
   knobSensitivity: number;
   cableStyle: 'curved' | 'straight' | 'tidy';
   showMeters: boolean;
+  /** the sound display (scope and spectrum) in the bottom bar */
+  showScope: boolean;
   uiScale: 0.8 | 0.9 | 1 | 1.1 | 1.25 | 1.5;
   autosave: boolean;
 }
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   knobSensitivity: 1,
   cableStyle: 'curved',
   showMeters: true,
+  showScope: true,
   uiScale: 1,
   autosave: true,
 };
@@ -61,6 +64,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     knobSensitivity: num(r.knobSensitivity, 0.25, 4, d.knobSensitivity),
     cableStyle: oneOf<AppSettings['cableStyle']>(r.cableStyle, ['curved', 'straight', 'tidy'], d.cableStyle),
     showMeters: bool(r.showMeters, d.showMeters),
+    showScope: bool(r.showScope, d.showScope),
     uiScale: oneOf<AppSettings['uiScale']>(r.uiScale, [0.8, 0.9, 1, 1.1, 1.25, 1.5], d.uiScale),
     autosave: bool(r.autosave, d.autosave),
   };

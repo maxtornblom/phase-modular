@@ -18,10 +18,15 @@
 // least from its last note), BASS is the root an octave down and CHANGE a short trigger. Notes on IN 1-4 are snapped
 // to the scale, then moved along it to the nearest tone of the chord sounding at their time (IN k = HBASSIN: the chord
 // root nearest the input) and re-emitted on OUT 1-4. With CLK unpatched it counts the master 16ths itself.
+// MULTISEQ (native only): four 16-step note tracks A-D. A track advances every DIV clock ticks. NOTES plays its own
+//  notes, ARP takes the step's note as a chord-tone index (root from another track, the CHORD input or the patch
+//  progression), FOLLOW plays its own notes on every hit of its SRC. Steps: velocity (off / 0.7 / accent 1), note,
+//  octave, SLD (slide into the step), TIE, RAT. The pattern is 64 steps, track t at steps[16t .. 16t + 15].
 // Audio thread only; nothing allocates after construction.
 #pragma once
 
 #include "NoteEvent.h"
+#include "Sequencers.h" // KeyIn
 #include "Tick.h"
 #include "Track.h"
 #include "phase/Rng.h"
@@ -157,5 +162,91 @@ private:
     int64_t stepBase = 0, block = -1;
     bool resetPending = false, havePrev = false;
     double prev[4] {};
+};
+
+struct MultiSeqTrack
+{
+    enum Mode : uint8_t { notes, arp, follow };
+    enum Type : uint8_t { triad, seventh, ninth, sus, power };
+    uint8_t mode = notes;
+    uint8_t src = 0; // 0 = CHORD input, 1..4 = track A..D
+    uint8_t type = triad;
+    int div = 1, len = 16, oct = 0, ahead = 0, seed = 0;
+    double gateLen = 0.5, chance = 1, swing = 0, human = 0, evolve = 0;
+};
+
+struct MultiSeqParams
+{
+    static constexpr int kTracks = 4, kSteps = 16;
+    MultiSeqTrack track[kTracks];
+    int mroot = 0;
+    int scale = -1; // -1 = the patch scale, else an index into kScales
+    bool transPatched = false, chordPatched = false; // (set when the cables compile)
+    Step steps[kMaxSteps] {};
+    int count = 0;
+};
+
+class MultiSeqState
+{
+public:
+    explicit MultiSeqState(uint32_t handle_) : handle(handle_) {}
+    const uint32_t handle;
+    bool seen = false; // seeded once the audio thread has adopted it
+    void seed(uint32_t s) noexcept { moduleSeed = s; for (Track& t : tr) t.workLoop = -1; }
+    /** A CLK tick: advances the tracks and sends the hits that start before the next tick. */
+    void onClock(const MultiSeqParams& p, const Harmony& h, const Tick& tick, ModuleHost& host) noexcept;
+    /** A note on TRANS (input 0) or CHORD (input 1). */
+    void onNote(const MultiSeqParams& p, const Harmony& h, int input, const NoteEvent& ev, ModuleHost& host) noexcept;
+    void onReset(const Tick&) noexcept { resetPending = true; }
+    void onStart() noexcept;
+    /** The song mutes the module: what is queued is dropped and CHORD notes play nothing until the next tick. */
+    void mute() noexcept;
+    void stop() noexcept;
+    /** A VEL .. D VEL (mod, 0..1): the velocity of the track's last hit, held. */
+    void renderVel(int track, float* out, int count, const TimeGrid& grid, int64_t f0) noexcept;
+
+private:
+    static constexpr int kQueue = 64, kVel = 32;
+    struct Hit
+    {
+        double time, midi, vel, dur;
+        bool slide, acc;
+    };
+    struct Vel { double time, vel; };
+    struct Track
+    {
+        Step work[MultiSeqParams::kSteps] {}, home[MultiSeqParams::kSteps] {}; // EVOLVE: this loop's copy and its source
+        int64_t workLoop = -1;
+        int workLen = 0, workSeed = 0;
+        double workEvolve = 0;
+        int64_t hitsIn = 0; // FOLLOW: source hits so far
+        int pos = 0;
+        double note = 0; // the last note played
+        bool hasNote = false;
+        Hit queue[kQueue] {};
+        int n = 0;
+        Vel vel[kVel] {};
+        int nVel = 0;
+        double held = 0;
+    };
+
+    const Step* pattern(const MultiSeqParams& p, int t, int len, int64_t loop) noexcept;
+    bool passes(const MultiSeqTrack& tp, int t, int64_t n) const noexcept;
+    /** Step `n` of track `t` at `time`, `dur` long (and the FOLLOW tracks it drives). */
+    void advance(const MultiSeqParams& p, const Harmony& h, int t, int64_t n, double time, double dur, int64_t globalStep, int depth = 0) noexcept;
+    /** Sends the queued hits of the tracks in `mask` that start before `before`. */
+    void flush(double before, unsigned mask, ModuleHost& host) noexcept;
+    /** Everything counts from step 0 again (a reset, or play). */
+    void restart() noexcept;
+    void activity(double time, ModuleHost& host) noexcept;
+
+    Track tr[MultiSeqParams::kTracks];
+    KeyIn trans, chordIn;
+    double chordFrom = 0; // time of the first CHORD note
+    bool hasChord = false, resetPending = false, moved = false, muted = false;
+    double tickEnd = 0; // end of the last clock tick (0 = none yet)
+    int64_t stepBase = 0, lastStep = 0;
+    uint32_t epoch = 0; // resets since play: CHANCE and HUMAN draw anew after each
+    uint32_t moduleSeed = 0;
 };
 } // namespace phase

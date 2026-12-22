@@ -562,3 +562,93 @@ TEST_CASE("process() performs zero heap allocations/frees with stereo effects an
     CHECK(energy > 1.0);
     CHECK(diff > 1.0);
 }
+
+TEST_CASE("process() performs zero heap allocations/frees with knob automation (frames, scenes, pan, graph swaps, stop / play)")
+{
+    auto fx = [](const char* id, ModuleType t, std::vector<std::pair<std::string, ParamValue>> p) {
+        ModuleSnapshot m;
+        m.id = id;
+        m.type = t;
+        m.params = std::move(p);
+        return m;
+    };
+    PatchSnapshot s;
+    s.bpm = 170; // fast loops: many frame swaps and wraps
+    s.modules = { clockModule(),
+                  drumsModule(fourOnFloor()),
+                  bassModule(notePattern({ 0, 3, 5, 7 }), "bas"),
+                  leadModule(notePattern({ 0, 4, 2, 5 })),
+                  oscModule("osc", 330, 0.3),
+                  fx("lfo", ModuleType::lfo, { { "shape", std::string("sine") }, { "rate", std::string("2") }, { "depth", 0.5 } }),
+                  fx("flt", ModuleType::lowpass, { { "cutoff", 1200.0 } }),
+                  fx("dst", ModuleType::distortion, { { "drive", 0.4 } }),
+                  fx("bit", ModuleType::bitcrusher, {}),
+                  fx("dly", ModuleType::delay, { { "mix", 0.3 } }),
+                  fx("rev", ModuleType::reverb, { { "size", 1.0 }, { "mix", 0.3 } }),
+                  mixerModule("mix", { 0.8, 0.8 }),
+                  outputModule() };
+    s.cables = { cable("c1", "clk", "out", "drm", "clk"), cable("c2", "clk", "out", "bas", "clk"), cable("c3", "clk", "out", "led", "clk"),
+                 cable("a1", "bas", "out", "flt", "in"),  cable("a2", "flt", "out", "dst", "in"),  cable("a3", "dst", "out", "mix", "in1"),
+                 cable("a4", "led", "out", "bit", "in"),  cable("a5", "bit", "out", "dly", "in"),  cable("a6", "dly", "out", "rev", "in"),
+                 cable("a7", "rev", "out", "mix", "in2"), cable("a8", "mix", "out", "out", "in"),  cable("a9", "drm", "out", "out", "in"),
+                 cable("a10", "osc", "out", "out", "in"), cable("m1", "lfo", "out", "flt", "cut") };
+    s.song.enabled = true;
+    s.song.parts = { { "a", "A", 1, {}, 0, {} }, { "b", "B", 1, { "drm" }, 1, {} } };
+    SceneSnapshot sc;
+    sc.modules = { bassModule(notePattern({ 0, 7, 3 }), "bas", 0.7, 0.2, 0.4) };
+    s.scenes = { sc };
+    const double end = 32;
+    s.song.automation = { { "osc", "level", { { 0, 0 }, { end, 0.6 } } },
+                          { "flt", "cutoff", { { 0, 300 }, { end / 2, 5000 }, { end, 300 } } },
+                          { "dst", "drive", { { 0, 0 }, { end, 1 } } },
+                          { "bas", "cutoff", { { 0, 200 }, { end, 2000 } } },
+                          { "bas", "drive", { { 0, 0.1, true }, { end / 2, 0.8 } } },
+                          { "drm", "kickDrive", { { 0, 0 }, { end, 1 } } },
+                          { "drm", "level", { { 0, 0.4 }, { end, 0.9 } } },
+                          { "led", "pan", { { 0, -1 }, { end, 1 } } },     // stereo + carried through the bitcrusher
+                          { "mix", "pan2", { { 0, 0.8 }, { end, -0.8 } } },
+                          { "lfo", "depth", { { 0, 0 }, { end, 1 } } },
+                          { "dly", "mix", { { 0, 0.6 }, { end, 0 } } },
+                          { "rev", "mix", { { 0, 0 }, { end, 0.5 } } } };
+    Engine e;
+    e.prepare(48000, 480);
+    e.seed(4);
+    e.setSnapshot(s);
+    CHECK(e.automationStats().frames > 100);
+    e.play();
+    std::vector<float> l(480), r(480);
+    float* out[2] = { l.data(), r.data() };
+    std::vector<NoteOut> nb(256);
+    NoteBlock notes { nb.data(), (int) nb.size(), 0 };
+    long total = 0, totalFrees = 0;
+    double energy = 0, diff = 0;
+    for (int i = 0; i < 1500; ++i)
+    {
+        if (i % 97 == 0 && i > 0) // knob edits: a new graph (new frames) mid-song
+        {
+            setParam(s.modules[4], "freq", 200.0 + 20 * (i % 5));
+            s.song.automation[1].points[1].v = 2000.0 + 300 * (i % 7);
+            e.setSnapshot(s);
+        }
+        if (i == 700) e.stop();
+        if (i == 760) e.play(true); // resume mid-song
+        if (i == 1100) e.stop();
+        if (i == 1150) e.play();
+        armed = true;
+        e.process(out, 2, (i % 7 == 0) ? 333 : 480, notes);
+        armed = false;
+        total += allocations.exchange(0);
+        totalFrees += frees.exchange(0);
+        for (size_t j = 0; j < l.size(); ++j)
+        {
+            energy += (double) l[j] * l[j];
+            diff += std::fabs((double) l[j] - r[j]);
+        }
+        e.drainActivity([](const ActivityOut&) {});
+        e.collectGarbage();
+    }
+    CHECK(total == 0);
+    CHECK(totalFrees == 0);
+    CHECK(energy > 1.0);
+    CHECK(diff > 1.0); // the pan lanes make it stereo
+}

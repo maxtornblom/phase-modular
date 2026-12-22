@@ -101,7 +101,8 @@ export type ModuleType =
   | 'coin'
   | 'twindrum'
   | 'randmem'
-  | 'harmony';
+  | 'harmony'
+  | 'multiseq';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {
@@ -113,6 +114,10 @@ export interface Step {
   len: number;
   acc: boolean;
   slide: boolean;
+  /** MULTISEQ: continues the previous note, no new gate */
+  tie?: boolean;
+  /** MULTISEQ: ratchet, hits in the step (1..4) */
+  rat?: number;
 }
 
 export interface NotePattern {
@@ -225,6 +230,22 @@ export interface Clip {
   fadeCurve?: FadeCurve;
 }
 
+/** One automation point: `bar` is a float in song bars from the start (the UI snaps to 1/16), `v` in param units; `hold`: stay at `v` until the next point instead of ramping. */
+export interface AutoPoint {
+  bar: number;
+  v: number;
+  hold?: true;
+}
+
+/** Automation of one knob over the song's timeline. At most one lane per (module, param). */
+export interface AutoLane {
+  id: string;
+  module: string;
+  param: string;
+  points: AutoPoint[];
+  collapsed?: true;
+}
+
 export interface Song {
   /** true: play the arrangement; false: loop the rack with every module playing */
   enabled: boolean;
@@ -236,6 +257,8 @@ export interface Song {
   lanes?: Record<string, Clip[]>;
   /** Loop region (bars from the start of the song): when set, the song plays only this stretch, over and over */
   loop?: { start: number; len: number };
+  /** Knob automation lanes (absent when there are none). Survives section edits. */
+  automation?: AutoLane[];
 }
 
 /** An extra rack (tab). The first rack is implicit; its modules carry no `rack`. */

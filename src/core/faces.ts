@@ -1,0 +1,256 @@
+// The panels: where every control and jack of a module sits. A panel is a rack module PANEL_H tall on a grid of columns
+// that knobs and jacks share, so a knob can stand over the CV jack that moves it (joined by a line). From the top: title and
+// hatched rule, a display or an editor, rows of controls, then the jacks; outputs stand on a plate at the bottom.
+//
+// A face is written as rows of ids:
+//   rows   'decay tune _ level'   one control per column, _ leaves a column empty, `id@1.5` picks a column,
+//                                 `:300` starts the row at that height, `*id` is the module's main knob (large, lit), `+id` a big one, `|id` a slider
+//   jacks  'trig vel | out@3'     inputs, then the outputs after the bar; `~knob:port` puts the port under that knob
+import type { ModuleType } from './types';
+
+export const PANEL_H = 504;
+const EDGE = 40; // from the side of the panel to the first column
+const JACK_ROW = 59;
+const LAST_JACKS = 440;
+
+export type ControlKind = 'knob' | 'hero' | 'big' | 'slider' | 'dial' | 'wave';
+export interface PlacedControl { x: number; y: number; k: ControlKind; r?: number }
+export interface Bank { ids: string[]; kind: 'slider' | 'button'; label: string; y: number; h: number }
+export interface PanelFace {
+  width: number;
+  title: string;
+  dark?: boolean; // light dials on black (the acid modules)
+  controls: Record<string, PlacedControl>;
+  jacks: Record<string, [x: number, y: number]>;
+  plate: [x: number, y: number, w: number, h: number] | null;
+  lines: [x: number, y0: number, y1: number, port: string][];
+  rule: number; // the line between controls and jacks (0 = none)
+  display: string; // text of the display: {param} shows that param's value ('' = no display)
+  widget: { kind: string; x: number; y: number; w: number; h: number } | null;
+  banks: { x: number; w: number; label: string; numbers: boolean; rows: Bank[] } | null;
+}
+
+interface Def {
+  title?: string;
+  n: number; // columns
+  p?: number; // column pitch
+  w?: number;
+  d?: string;
+  widget?: [kind: string, h: number, w?: number];
+  rows?: string[];
+  from?: number; // where the rows of controls start
+  jacks: string[];
+}
+
+const DRUM_SEQ_OUTS = '| bd@4 sd@5 cp@6 ch@7 oh@8 pc@9 acc@10';
+const D: Partial<Record<ModuleType, Def>> = {
+  // sequencers, clocks
+  clock: { n: 4, d: '{_bpm} BPM', rows: ['*_bpm@0.3 run@2 _swing@3', 'rate@2 resetEvery@3'], jacks: ['| s16 s8 s4 bar', '| t16 t8 bar2 bar4', '| rst out'] },
+  euclid: { n: 3, widget: ['euclid', 44], rows: ['steps pulses rotate', 'prob@0'], jacks: ['clk rst', '| hit inv'] },
+  random: { n: 3, d: 'LEN {length}', rows: ['change range gatePct', 'length octave quant'], jacks: ['clk rst', '| cv gate smth'] },
+  chanceseq: { title: 'chance seq', n: 4, d: 'LOOP {loop} %  ·  {chanceScale}', rows: ['loop length tbias jitter', 'xspread xbias chanceScale'], jacks: ['clk | t1@1 t2@2 t3@3', 'rst | x1@1 x2@2 x3@3'] },
+  randmem: { title: 'rand mem', n: 7, d: '{tmode}  ·  {rscale}', rows: ['rmrate tbias jitter tmode trange memory length', 'xspread xbias rsteps xrange rscale xmode gwidth'], jacks: ['tclk xclk rmratecv rmbiascv rmsprcv rmstpcv rmmemcv', '| t1 t2 t3 x1 x2 x3 ry', '| xm1@3 xm2@4 xm3@5'] },
+  quantizer: { n: 2, p: 80, d: '{root}  {qscale}', rows: ['qscale root', 'oct@0.5'], jacks: ['qcv@0 note@0.5 trig@1', '| cv change'] },
+  coin: { n: 1, rows: ['prob'], jacks: ['trig', '| a', '| b'] },
+  sequencer: { n: 5, widget: ['steps', 50], rows: ['length mode rhythm octave range', 'pulses density prob evolve gate'], jacks: ['clk rst | nout@2 cv@3 gate@4'] },
+  drumseq: { title: 'drum seq', n: 11, widget: ['drumgrid', 172], rows: ['style density prob variation'], from: 272, jacks: [DRUM_SEQ_OUTS, 'clk rst | bdv@4 sdv@5 cpv@6 chv@7 ohv@8 pcv@9'] },
+  chordarp: { title: 'chord arp', n: 10, widget: ['drumgrid', 172], rows: ['arpLen chordType every oct gate'], from: 272, jacks: ['| cv@6 gate@7 cgate@8 root@9', 'clk rst key | c1@6 c2@7 c3@8 c4@9'] },
+  stepseq: { title: 'step seq', n: 9, widget: ['notes', 210], rows: ['length gatelen chance human sswing nudge push octave'], from: 310, jacks: ['clk rst | cv@5 gate@6 vel@7 acc@8'] },
+  seq16: { title: 'seq 16', n: 8, widget: ['notes', 210], rows: ['length octave'], from: 310, jacks: ['clk rst | cv@6 gate@7'] },
+  multiseq: { title: 'multi seq', n: 11, widget: ['multiseq', 232, 410], rows: ['mscale@7 mroot@8 a_mode@9 a_src@10', 'a_type@7 a_div@8 a_len@9 a_oct@10', 'a_gatelen@7 a_chance@8 a_swing@9 a_human@10', 'a_evolve@7 a_seed@8 a_ahead@9'], jacks: ['| macv@4.4 magate@5.2 mbcv@6 mbgate@6.8 mccv@7.6 mcgate@8.4 mdcv@9.2 mdgate@10', 'clk rst trans chord | mavel@4.4 maacc@5.2 mbvel@6 mbacc@6.8 mcvel@7.6 mcacc@8.4 mdvel@9.2 mdacc@10'] },
+  sliderseq: { title: 'slider seq', n: 4, p: 72, rows: ['range length order octave'], from: 306, jacks: ['clk rst | cv@2 gate@3'] },
+  metroseq: { title: 'metro seq', n: 5, rows: ['stages gatelen octave'], from: 318, jacks: ['clk rst | cv@2 gate@3 stage@4'] },
+  harmony: { n: 9, d: '{hkey} {hscale}  ·  {hbars} BAR/CHORD  ·  {hcolor}', rows: ['hkey@5 hscale@6 hbars@7 hlen@8', 'hpush@5 hcolor@6 hbassin@7 hlead@8'], jacks: ['| hout1@5 hout2@6 hout3@7 hout4@8', 'hin1 hin2 hin3 hin4 | hroot@5 h3rd@6 h5th@7 h7th@8', 'clk rst | hbass@5 hchg@6'] },
+  // sound sources
+  vco: { n: 5, rows: ['*coarse@0.4 fine@2 glide@3 age@4', 'wave +pw@1 linfm@2 +fm@3 level@4'], jacks: ['note ~pw:pwm sync@2 ~fm:pitch', '| sin tri saw sqr out'] },
+  osc: { title: 'oscillator', n: 2, p: 80, d: '{wave}  {freq}', rows: ['*freq@0.5', 'fine level', 'wave@0.5'], jacks: ['pitch | out@1'] },
+  noise: { n: 3, d: '{colour}', rows: ['level tone colour'], jacks: ['in trig cut', '| white pink red', '| sh@1 out@2'] },
+  drone: { n: 3, d: '{interval}  ·  {wave}', rows: ['interval octave wave', 'detune cutoff level'], jacks: ['cut | out@2'] },
+  bass: { n: 5, widget: ['steps', 50], rows: ['style wave octave sub level', 'cutoff res envAmt decay glide', 'density prob variation drive'], jacks: ['clk note cut | nout@3 out@4'] },
+  lead: { title: 'lead', n: 6, widget: ['steps', 50], rows: ['mode arpDir wave wave2 detune octave', 'density prob variation attack decay sustain', 'release cutoff res envAmt modRate modDepth', 'modDest fmAmt fmRatio level@5'], jacks: ['clk note cut pitch | nout@4 out@5'] },
+  pad: { n: 5, widget: ['chords', 30], rows: ['movement voicing wave octave detune', 'attack release cutoff res chorus', 'space level'], jacks: ['clk note cut | out@4'] },
+  resonator: { n: 4, rows: ['decay freq structure bright', 'level'], jacks: ['trig note', 'in | out@3'] },
+  fracture: { n: 4, d: '{surface}', rows: ['freq fspread decay fpunch', 'inf surface _ tail', 'reverb level _ density'], jacks: ['trig acc ~decay:fdeccv ~density:denscv', '| out@1 l@2 r@3'] },
+  // drums
+  drums: {
+    title: 'drum machine', n: 13, widget: ['drumgrid', 178, 590],
+    rows: ['style@10 density@11 prob@12', 'variation@10 level@11', ':296 kickLevel@0 kickTune@1 kickDecay@2 kickDrive@3 snareLevel@4 snareTone@5 clapLevel@6 hatLevel@7 hatDecay@8 hatTone@9 ohhLevel@10 percLevel@11 percTune@12'],
+    jacks: ['clk trig | out@12'],
+  },
+  kick: { n: 4, rows: ['decay tune sweep ptime', 'click ktone drive level'], jacks: ['trig acc velin voct', '| out@3'] },
+  deepkick: { title: 'deep kick', n: 2, p: 80, rows: ['decay tune', 'sweep pdecay', 'click drive', 'level'], jacks: ['trig acc@0.5 voct@1', '| out@1'] },
+  hardkick: { title: 'hard kick', n: 4, rows: ['decay pitch punch ptime', 'dist tailAt tailTone clip', 'level'], jacks: ['trig acc velin voct', '| out@3'] },
+  snare: { n: 2, p: 80, rows: ['tone level'], jacks: ['trig | out@1'] },
+  asnare: { title: 'analog snare', n: 2, p: 80, rows: ['decay tune', 'snappy tone', 'drop level'], jacks: ['trig acc@0.5 velin@1', 'voct | out@1'] },
+  clap: { n: 1, rows: ['level'], jacks: ['trig', '| out'] },
+  aclap: { title: 'analog clap', n: 2, p: 80, rows: ['decay tone', 'spread body', 'level'], jacks: ['trig velin', '| out@1'] },
+  hat: { title: 'hats', n: 2, p: 80, rows: ['decay tone', 'tune noise', 'mode level'], jacks: ['trig velin', '| out@1'] },
+  perc: { n: 2, p: 80, rows: ['tune level'], jacks: ['trig | out@1'] },
+  metal: { n: 3, p: 70, d: '{metalMode}', rows: ['decay tune tone', 'grit metalMode level'], jacks: ['trig velin voct', 'choke | out@2'] },
+  fmdrum: { title: 'fm drum', n: 2, p: 80, rows: ['decay pitch', 'modRatio snap', 'fm drive', 'level'], jacks: ['trig velin@0.5 voct@1', 'fmcv | out@1'] },
+  perc4: { title: 'perc 4', n: 5, rows: ['noise tune decay fm fdbk', 'pspread bend vari level'], jacks: ['trig1 trig2 trig3 trig4', 'velcv voct deccv fmcv', '| o1 o2 o3 o4 out'] },
+  twindrum: { title: 'twin drum', n: 5, d: '{modea}  /  {modeb}', rows: ['modea a1 a2 a3 a4', 'modeb b1 b2 b3 b4'], jacks: ['triga cva | moda@3 out@4', 'trigb cvb | modb@3 outb@4'] },
+  // envelopes, modulation, level
+  lfo: { n: 2, p: 80, rows: ['*rate@0.5', 'shape depth'], jacks: ['rst ratein', '| out@0 sin@0.5 tri@1', '| saw@0.5 sqr@1'] },
+  adsr: { n: 4, p: 48, rows: ['|attack |decay |sustain |release', 'long@2 depth@3'], jacks: ['~attack:acv ~decay:dcv gate@3', '| out@3'] },
+  vca: { n: 1, rows: ['level', 'exp'], jacks: ['in', 'amp', 'amp2', '| out'] },
+  mixer: { n: 7, p: 50, rows: ['|level1 |level2 |level3 |level4 |level5 |level6 |master'], jacks: ['in1 in2 in3 in4 in5 in6 | out@6'] },
+  // filters, shapers
+  lowpass: { title: 'low-pass', n: 3, p: 70, widget: ['curve', 50], rows: ['*cutoff@1', 'res@0 cvamt@2'], jacks: ['~cvamt:cut', 'in cv2 cv3', '| out bp hp'] },
+  highpass: { title: 'high-pass', n: 3, p: 70, widget: ['curve', 50], rows: ['*cutoff@1', 'res@0 cvamt@2'], jacks: ['~cvamt:cut', 'in cv2 cv3', '| out@2'] },
+  rawvcf: { title: 'raw vcf', n: 3, p: 70, rows: ['mode *freq@1 analog', 'res drive cvamt'], jacks: ['in ~cvamt:cut', '| out@2'] },
+  lpg: { n: 2, p: 80, rows: ['resp mode', 'analog offset'], jacks: ['in trig@0.5 lpgcv@1', '| out@1'] },
+  fold: { title: 'wave fold', n: 2, p: 80, rows: ['*drive@0.5', 'symm mix', 'analog'], jacks: ['in foldcv@1', '| out@1'] },
+  multifold: { n: 2, p: 80, rows: ['folda foldb', 'symm cvamt', 'analog'], jacks: ['in in2@0.5 ~cvamt:mfcv', '| out outb@0.5 outc@1'] },
+  carve: { n: 5, widget: ['carve', 44], rows: ['thresh attack hold envAmt vca', 'gate filter res leveldb', '_ decay cutoff drive'], jacks: ['trig ~decay:deccv ~cutoff:cutin ~drive:drivecv', 'in | env@1 out@2 l@3 r@4'] },
+  dualfilter: { title: 'dual filter', n: 6, widget: ['dualfilter', 60], rows: ['freq1 res1 par link freq2 res2', 'shape1 pole1 rate wave shape2 pole2', 'drive analog mod sync mix'], jacks: ['in cut ~mod:modcv | lfo@4 out@5'] },
+  morphfilter: { title: 'morph filter', n: 3, p: 80, d: '{frame}  ·  MORPH {morph} %', rows: ['frame emph drive', 'mix morph mfreq'], jacks: ['in ~morph:morphcv ~mfreq:freqcv', '| out@2'] },
+  morphxy: { title: 'morph xy', n: 5, d: '{set}  ·  X {x}  Y {y}', rows: ['set emph x y drive', 'spread mix xamt yamt xyfreq'], jacks: ['in inr ~xamt:xcv ~yamt:ycv ~xyfreq:freqcv', '| out@2 l@3 r@4'] },
+  sieve: { n: 5, d: '{mode} x{count}  ·  {freq}', rows: ['mode count swidth depth fdbk', 'rate ssweep spread mix', '_ _ freq spacing smorph'], jacks: ['in inr ~freq:freqcv ~spacing:spacecv ~smorph:morphcv', '| out@2 l@3 r@4'] },
+  xmod: { title: 'x-mod', n: 5, d: 'ALGO {algo}', rows: ['algo timbre lvl1 lvl2 osc', 'freq@4'], jacks: ['in mod algocv timbcv voct', 'lvl1cv lvl2cv | out@3 aux@4'] },
+  // effects, dynamics
+  ringmod: { title: 'ring', n: 1, rows: ['freq', 'mix'], jacks: ['in', 'y', '| out', '| rect'] },
+  bitcrusher: { title: 'bitcrusher', n: 2, p: 80, d: '{bits} BIT', rows: ['bits ratehz', 'cdrive mix', 'rate cvamt'], jacks: ['in ~cvamt:ratecv', 'bitscv | out@1'] },
+  distortion: { n: 5, d: '{mode}', rows: ['mode drive dshape bias split', 'upper lower tone rez agc', 'bits srate drop mix level'], jacks: ['in drivecv | out@4'] },
+  reverb: { n: 2, p: 80, rows: ['*size@0.5', 'damp mix', 'predelay'], jacks: ['in', '| out l@0.5 r@1'] },
+  delay: { n: 4, d: '{time}  ·  {_bpm} BPM', rows: ['feedback time mix pingpong', 'tone tapedrive wow'], jacks: ['in timecv', '| out@1 l@2 r@3'] },
+  chorus: { n: 2, p: 80, rows: ['*depth@0.5', 'rate mix'], jacks: ['in', '| out l@0.5 r@1'] },
+  flanger: { n: 2, p: 80, rows: ['*depth@0.5', 'rate mix', 'feedback'], jacks: ['in', '| out l@0.5 r@1'] },
+  tremolo: { n: 2, p: 80, rows: ['*depth@0.5', 'rate'], jacks: ['in', '| out l@0.5 r@1'] },
+  width: { n: 3, d: '{width} %  ·  <{bassHz} MONO', rows: ['*width@1', 'haas@0 bassHz@2'], jacks: ['in', '| out l r'] },
+  eq: { n: 4, widget: ['eq', 72], rows: ['low@0.5 mid@1.5 high@2.5', 'lowfreq@0.5 freq@1.5 highfreq@2.5', 'lowcut@0.5 q@1.5 highcut@2.5'], jacks: ['in | out@1 l@2 r@3'] },
+  compressor: { n: 5, widget: ['reduction', 30], rows: ['threshold ratio knee makeup cmix', 'attack release'], jacks: ['in', '| gr@1 out@2 l@3 r@4'] },
+  duck: { n: 4, d: '{every}  ·  -{depth} %', rows: ['depth release shape every', 'thresh'], jacks: ['in sc trig', '| env out l r'] },
+  transient: { n: 2, p: 80, rows: ['+attack +sustain', 'speed outdb'], jacks: ['in', '| out l@0.5 r@1'] },
+  // ends of a rack
+  output: { title: 'out', n: 1, widget: ['levels', 130], jacks: ['in'] },
+  masterin: { title: 'in', n: 1, widget: ['levels', 130], jacks: ['| out'] },
+  masterout: { title: 'out', n: 1, widget: ['levels', 130], jacks: ['in'] },
+};
+
+const BANKS: Partial<Record<ModuleType, (width: number) => PanelFace['banks']>> = {
+  sliderseq: (w) => ({ x: 16, w: w - 32, label: 'NOTE', numbers: true, rows: [{ ids: seq('s'), kind: 'slider', label: '', y: 112, h: 118 }, { ids: seq('g'), kind: 'button', label: '', y: 246, h: 20 }] }),
+  metroseq: (w) => ({
+    x: 50, w: w - 66, label: '', numbers: true,
+    rows: [
+      { ids: seq('p'), kind: 'slider', label: 'NOTE', y: 108, h: 62 }, { ids: seq('pl'), kind: 'slider', label: 'PULSE', y: 176, h: 38 }, { ids: seq('md'), kind: 'slider', label: 'MODE', y: 220, h: 38 },
+      { ids: seq('sl'), kind: 'button', label: 'SLIDE', y: 264, h: 15 }, { ids: seq('sk'), kind: 'button', label: 'SKIP', y: 284, h: 15 },
+    ],
+  }),
+  harmony: () => ({ x: 16, w: 290, label: 'CHORD', numbers: true, rows: [{ ids: seq('hd'), kind: 'slider', label: '', y: 154, h: 116 }] }),
+};
+function seq(prefix: string): string[] {
+  return [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `${prefix}${i}`);
+}
+
+function solve(type: ModuleType, def: Def): PanelFace {
+  const pitch = def.p ?? 60;
+  const width = def.w ?? EDGE * 2 + (def.n - 1) * pitch;
+  const colX = (c: number) => Math.round(EDGE + c * pitch);
+  const read = (row: string) => {
+    let col = 0;
+    return row.trim().split(/\s+/).filter(Boolean).flatMap((tok) => {
+      const [name, at] = tok.split('@');
+      if (at !== undefined) col = Number(at);
+      const out = { name, col };
+      col = Math.floor(col) + 1;
+      return name === '_' ? [] : [out];
+    });
+  };
+
+  // jacks from the bottom up
+  const jacks: PanelFace['jacks'] = {};
+  const under: { knob: string; port: string; y: number }[] = [];
+  const outs: [number, number][] = [];
+  const top = LAST_JACKS - (def.jacks.length - 1) * JACK_ROW;
+  def.jacks.forEach((row, i) => {
+    const y = top + i * JACK_ROW;
+    const [ins, plate = ''] = row.split('|');
+    for (const { name, col } of read(ins)) {
+      const link = /^~(\w+):(\w+)$/.exec(name);
+      if (link) under.push({ knob: link[1], port: link[2], y });
+      else jacks[name] = [colX(col), y];
+    }
+    for (const { name, col } of read(plate)) {
+      jacks[name] = [colX(col), y];
+      outs.push(jacks[name]);
+    }
+  });
+  const rule = top - 44;
+
+  // controls between the display (or the editor) and the rule
+  const controls: PanelFace['controls'] = {};
+  const fixed = (def.rows ?? []).map((row) => /^:(\d+) /.exec(row)?.[1]);
+  const rows = (def.rows ?? []).map((row) => read(row.replace(/^:\d+ /, '')));
+  const lead = { '*': 'hero', '+': 'big', '|': 'slider' } as const;
+  const kindOf = (name: string): ControlKind => lead[name[0] as '*'] ?? 'knob';
+  const tall = (r: { name: string }[]) => Math.max(...r.map((c) => (kindOf(c.name) === 'hero' ? 104 : kindOf(c.name) === 'slider' ? 168 : kindOf(c.name) === 'big' ? 84 : 72)));
+  const start = def.from ?? (def.widget && (def.widget[2] ?? width) >= width - 60 ? 74 + def.widget[1] + 10 : def.d ? 112 : 82);
+  const wanted = rows.reduce((n, r, i) => n + (fixed[i] ? 0 : tall(r)), 0);
+  const squeeze = Math.min(1, (rule - 6 - start) / Math.max(1, wanted));
+  let y = start;
+  for (const [i, r] of rows.entries()) {
+    if (fixed[i]) y = Number(fixed[i]);
+    const h = tall(r) * squeeze;
+    const middle = y + (kindOf(r.find((c) => kindOf(c.name) !== 'knob')?.name ?? '') === 'hero' ? 42 : tall(r) === 168 ? 78 : tall(r) === 84 ? 34 : 27) * Math.min(1, squeeze + 0.05);
+    for (const { name, col } of r) {
+      const k = kindOf(name);
+      controls[k === 'knob' ? name : name.slice(1)] = { x: colX(col), y: Math.round(middle), k };
+    }
+    y += h;
+  }
+  const lines: PanelFace['lines'] = [];
+  for (const { knob, port, y: jy } of under) {
+    const c = controls[knob];
+    jacks[port] = [c.x, jy];
+    lines.push([c.x, c.y + (c.k === 'hero' ? 58 : c.k === 'big' ? 48 : c.k === 'slider' ? 66 : 40), jy - 12, port]);
+  }
+  const plate: PanelFace['plate'] = outs.length
+    ? (() => {
+        const xs = outs.map((o) => o[0]);
+        const ys = outs.map((o) => o[1]);
+        const half = Math.min(27, pitch * 0.45);
+        const x0 = Math.min(...xs) - half;
+        const y0 = Math.min(...ys) - 36;
+        return [x0, y0, Math.max(...xs) + half - x0, Math.max(...ys) + 19 - y0];
+      })()
+    : null;
+  return {
+    width, title: def.title ?? type, controls, jacks, plate, lines, rule: rows.length || def.widget ? rule : 0, display: def.d ?? '',
+    widget: def.widget ? { kind: def.widget[0], x: 16, y: 74, w: (def.widget[2] ?? width) - 32, h: def.widget[1] } : null,
+    banks: BANKS[type]?.(width) ?? null,
+  };
+}
+
+const dial = (x: number, y: number, r: number): PlacedControl => ({ x, y, r, k: 'dial' });
+/** Panels drawn by hand (artwork in native/app/AcidFace.qml). */
+const OWN: Partial<Record<ModuleType, PanelFace>> = {
+  acid: {
+    width: 552, title: 'acid synth', dark: true, plate: null, lines: [], rule: 0, display: '', widget: null, banks: null,
+    controls: {
+      cutoff: dial(276, 142, 52), envAmt: dial(98, 116, 33), res: dial(454, 116, 33),
+      decay: dial(98, 214, 25), tune: dial(177, 214, 25), drive: dial(375, 214, 25), accent: dial(454, 214, 25),
+      softatk: dial(59, 314, 16), vcadec: dial(131, 314, 16), accdec: dial(203, 314, 16), fsweep: dial(59, 382, 16), muffler: dial(131, 382, 16), accsweep: dial(203, 382, 16),
+      glide: dial(349, 314, 16), filterfm: dial(421, 314, 16), tracking: dial(493, 314, 16), wave: { x: 349, y: 382, r: 16, k: 'wave' }, sub: dial(421, 382, 16), level: dial(493, 382, 16),
+    },
+    jacks: { cv: [95, 446], gate: [167, 446], cut: [276, 446], out: [493, 446] },
+  },
+  acidseq: {
+    width: 636, title: 'acid seq', dark: true, plate: null, lines: [], rule: 0, display: '', banks: null,
+    widget: { kind: 'notes', x: 22, y: 146, w: 592, h: 236 },
+    controls: { length: dial(330, 92, 23), transpose: dial(420, 92, 23), octave: dial(510, 92, 23) },
+    jacks: { clk: [52, 446], rst: [104, 446], key: [156, 446], cv: [452, 446], gate: [498, 446], acc: [544, 446], slide: [590, 446] },
+  },
+};
+
+const solved = new Map<ModuleType, PanelFace>();
+export function faceOf(type: ModuleType): PanelFace {
+  let f = solved.get(type);
+  if (!f) {
+    const def = D[type];
+    f = OWN[type] ?? (def ? solve(type, def) : undefined);
+    if (!f) throw new Error(`no panel for ${type}`);
+    solved.set(type, f);
+  }
+  return f;
+}

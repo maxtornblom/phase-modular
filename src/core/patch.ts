@@ -1,5 +1,5 @@
 // Patch construction, ids, validation and (de)serialization.
-import { SPECS, defaultParams, panelLayout } from './moduleSpecs';
+import { PANEL_H, SPECS, defaultParams } from './moduleSpecs';
 import { defaultSong, normalizeSong } from './song';
 import type { Cable, ModuleState, ModuleType, Patch, Rack, RackNote, Variant } from './types';
 
@@ -35,15 +35,9 @@ export function cableKey(c: Cable): string {
   return `${c.from.module}:${c.from.port}>${c.to.module}:${c.to.port}`;
 }
 
-/** Rough panel height, mirrors the CSS layout of ModulePanel. */
-/** Panel height of a module type (title, widgets, knobs and the jack bay; see panelLayout). */
-export function estimateHeight(type: ModuleType): number {
-  return panelLayout(type).h;
-}
-
-/** The height the panel is drawn at (the same as estimateHeight since the jacks moved into the panel). */
-export function panelHeight(type: ModuleType): number {
-  return estimateHeight(type);
+/** The height a module's panel is drawn at: every panel is one rack row tall. */
+export function estimateHeight(_type: ModuleType): number {
+  return PANEL_H;
 }
 
 /** Moves modules down until no two panels of a rack overlap (racks saved with shorter panels, before the jack bay
@@ -113,7 +107,7 @@ export function parsePatch(json: string): Patch {
     cables,
     ...(racks.length ? { racks } : {}),
     ...parseNotes(p.notes),
-    song: normalizeSong(p.song, ids),
+    song: normalizeSong(p.song, ids, new Map(modules.map((m) => [m.id, m.type]))),
     ...parseMixer(p.mixer, ids),
   };
 }

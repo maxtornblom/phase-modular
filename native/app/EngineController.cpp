@@ -24,6 +24,8 @@ EngineController::EngineController(QObject* parent) : QObject(parent)
     autosaveTimer_.setSingleShot(true);
     autosaveTimer_.setInterval(1500);
     connect(&autosaveTimer_, &QTimer::timeout, this, &EngineController::autosaveNow);
+    auditionTimer_.setSingleShot(true);
+    connect(&auditionTimer_, &QTimer::timeout, this, &EngineController::startAudition);
 }
 
 bool EngineController::load(const QString& path) { return show(loadPatchFile(path)); }
@@ -169,6 +171,7 @@ bool EngineController::refreshFromLogic()
     }
     const bool ok = show(loadPatchJson(json.toString().toUtf8()));
     if (ok) scheduleAutosave();
+    if (ok) scheduleAudition();
     return ok;
 }
 

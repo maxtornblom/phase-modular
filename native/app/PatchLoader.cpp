@@ -9,6 +9,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace phase;
 
@@ -29,6 +30,8 @@ void readNotePattern(const QJsonObject& p, NotePattern& out)
         st.oct = s["oct"].toInt(0);
         st.len = s["len"].toInt(1);
         st.acc = s["acc"].toBool(false);
+        st.tie = s["tie"].toBool(false);
+        st.rat = std::clamp(s["rat"].toInt(1), 1, 4);
         st.slide = s["slide"].toBool(false);
         out.steps.push_back(st);
     }
@@ -128,6 +131,25 @@ LoadedPatch loadPatchJson(const QByteArray& json)
             sp.ramp.push_back({ std::max(0, r["step"].toInt(0)), std::max(0, r["scene"].toInt(0)) });
         }
         s.song.parts.push_back(std::move(sp));
+    }
+    // knob automation: [{ module, param, points: [{ step (16ths from the song start), v, hold? }] }]
+    for (const auto& av : song["automation"].toArray())
+    {
+        const auto a = av.toObject();
+        AutoLaneSnapshot lane;
+        lane.module = a["module"].toString().toStdString();
+        lane.param = a["param"].toString().toStdString();
+        if (lane.module.empty() || lane.param.empty()) continue;
+        for (const auto& ptv : a["points"].toArray())
+        {
+            const auto pt = ptv.toObject();
+            const double step = pt["step"].toDouble(std::nan("")), v = pt["v"].toDouble(std::nan(""));
+            if (!std::isfinite(step) || !std::isfinite(v)) continue;
+            lane.points.push_back({ std::max(0.0, step), v, pt["hold"].toBool(false) });
+            if (lane.points.size() >= 4096) break;
+        }
+        std::stable_sort(lane.points.begin(), lane.points.end(), [](const AutoPointSnapshot& x, const AutoPointSnapshot& y) { return x.step < y.step; });
+        if (!lane.points.empty()) s.song.automation.push_back(std::move(lane));
     }
     for (const auto& sv : p["scenes"].toArray())
     {

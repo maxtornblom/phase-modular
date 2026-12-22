@@ -242,6 +242,7 @@ Item {
     }
 
     // Zoom so that all selected modules fill the view (F with several selected).
+    function tidy() { userMoved = false; engine.act("tidyRack", []) }
     function zoomToSelection() {
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
         for (const id of selectedIds()) {
@@ -296,7 +297,7 @@ Item {
     function addNote() { const c = centre(); engine.act("notes.add", [c.x - 90, c.y - 40]) }
     function centre() { return { x: (width / 2 - panX) / zoom, y: (height / 2 - panY) / zoom } }
 
-    function fit(minZoom) {   // minZoom: how far it may zoom out (default 0.75 keeps the panels readable; --fit uses less)
+    function fit(minZoom) {   // minZoom: how far it may zoom out (default 0.25: the whole rack)
         if (!layout || layout.length === 0 || width <= 0 || height <= 0) return
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
         for (const m of layout) {
@@ -305,7 +306,7 @@ Item {
         }
         x0 -= 60; y0 -= 40; x1 += 60; y1 += 40
         const h = height - topInset - 70   // (keeps the rack clear of the floating toolbar at the bottom)
-        const z = Math.max(minZoom === undefined ? 0.75 : minZoom, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
+        const z = Math.max(minZoom === undefined ? 0.25 : minZoom, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
         zoom = z
         panX = (width - (x1 - x0) * z) / 2 - x0 * z
         panY = topInset + (h - (y1 - y0) * z) / 2 - y0 * z
@@ -473,6 +474,7 @@ Item {
         if (e.key === Qt.Key_F) { if (selectionCount > 1) zoomToSelection(); else if (selectedId !== "") zoomToModule(selectedId); else { zoomedId = ""; userMoved = false; fit() } }
         else if (e.key === Qt.Key_H && !(e.modifiers & Qt.ControlModifier)) tool = "hand"
         else if (e.key === Qt.Key_V && !(e.modifiers & Qt.ControlModifier)) tool = "select"
+        else if (e.key === Qt.Key_T && !(e.modifiers & Qt.ControlModifier)) tidy()
         else if (e.key === Qt.Key_A && (e.modifiers & Qt.ControlModifier)) selectMany(layout.map(m => m.id))
         else if (e.key === Qt.Key_Plus || e.key === Qt.Key_Equal) zoomAt(c, zoom * 1.2)
         else if (e.key === Qt.Key_Minus) zoomAt(c, zoom / 1.2)
@@ -487,7 +489,7 @@ Item {
 
     Rectangle { // the floating toolbar at the bottom: master chain, zoom, fit, note, cable opacity
         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 12 }
-        height: 42; width: tb.width + 12; radius: 12
+        height: 40; width: tb.width + 12; radius: 8
         color: Theme.panel; border.width: 1; border.color: Theme.line
         Row {
             id: tb
@@ -498,7 +500,7 @@ Item {
                 property string icon: ""
                 property bool on: false
                 signal clicked
-                width: Math.max(30, tl.implicitWidth + 16); height: 30; radius: 8
+                width: Math.max(30, tl.implicitWidth + 16); height: 28; radius: 5
                 color: on ? Theme.accent : tm.containsMouse ? Theme.surface : "transparent"
                 Text { id: tl; visible: tbb.icon === ""; anchors.centerIn: parent; text: tbb.text; color: tbb.on ? "white" : Theme.text; font.pixelSize: 13 }
                 Icon { visible: tbb.icon !== ""; anchors.centerIn: parent; name: tbb.icon; size: 16; color: tbb.on ? "white" : Theme.text }
@@ -514,6 +516,7 @@ Item {
             Text { anchors.verticalCenter: parent.verticalCenter; width: 44; horizontalAlignment: Text.AlignHCenter; text: Math.round(root.zoom * 100) + "%"; color: Theme.dim; font.pixelSize: 11 }
             TbBtn { text: "+"; onClicked: root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom * 1.2) }
             TbBtn { icon: "fit"; onClicked: { root.userMoved = false; root.fit() } }
+            TbBtn { icon: "tidy"; onClicked: root.tidy(); ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Tidy: lay the modules out in rows (T)" }
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
             TbBtn { icon: "file"; onClicked: root.addNote() }
             Item { // cable opacity

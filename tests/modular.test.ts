@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SPECS, SOURCE_TYPES, EFFECT_TYPES, defaultParams, panelLayout, portOffset } from '../src/core/moduleSpecs';
-import { createEmptyPatch, estimateHeight, panelHeight, parsePatch, serializePatch } from '../src/core/patch';
+import { SPECS, SOURCE_TYPES, EFFECT_TYPES, defaultParams } from '../src/core/moduleSpecs';
+import { createEmptyPatch, parsePatch, serializePatch } from '../src/core/patch';
 import { cableIsValid } from '../src/core/semantics';
 import { addModule, connect, duplicateModule, loadPatch, removeModule, toggleDrumStep, toggleLock, randomizeModule, setParam } from '../src/state/actions';
 import { patchView } from '../src/logic/view';
@@ -46,25 +46,6 @@ describe('modular specs', () => {
 
   it('keeps legacy defaults: clock resetEvery is not written to new clocks', () => {
     expect(defaultParams('clock')).toEqual({ rate: '1', run: true });
-  });
-
-  it('jacks sit in the bay at the bottom of the panel, one per slot, inputs left of outputs', () => {
-    for (const t of Object.keys(SPECS) as ModuleType[]) {
-      const L = panelLayout(t);
-      const seen = new Set<string>();
-      for (const p of SPECS[t].ports) {
-        const o = portOffset(t, p.id, p.dir);
-        expect(o.y, `${t}.${p.id}`).toBeGreaterThanOrEqual(L.jackTop);
-        expect(o.y + 24, `${t}.${p.id}`).toBeLessThanOrEqual(panelHeight(t)); // the label under the jack fits too
-        expect(o.x, `${t}.${p.id}`).toBeGreaterThan(0);
-        expect(o.x, `${t}.${p.id}`).toBeLessThan(SPECS[t].width);
-        const key = `${o.x},${o.y}`;
-        expect(seen.has(key), `${t}.${p.id} overlaps another jack`).toBe(false);
-        seen.add(key);
-      }
-      expect(panelHeight(t)).toBe(estimateHeight(t));
-    }
-    expect(panelLayout('clock').jackRows).toBe(4); // ten outputs, three to a row
   });
 
   it('every new port and param has hover help', () => {
@@ -200,7 +181,7 @@ describe('modular modules in the store', () => {
     const lay = (id: string) => v.layout.find((l) => l.id === id)!;
     expect(lay(clock).ports.filter((p) => p.dir === 'out').map((p) => p.id)).toEqual(['out', 's16', 's8', 's4', 'bar', 'bar2', 'bar4', 't8', 't16', 'rst']);
     expect(lay(seq).ports.find((p) => p.id === 'gate')?.type).toBe('gate');
-    expect(lay(ds).widgetH).toBe(118);
+    expect(lay(ds).face.widget?.kind).toBe('drumgrid');
     expect(lay(clock).params.find((p) => p.id === 'resetEvery')?.def).toBe('0');
   });
 });

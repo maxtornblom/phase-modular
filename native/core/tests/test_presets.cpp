@@ -227,3 +227,59 @@ TEST_CASE("Presets: native render vs Web Audio export (PHASE_PARITY_DIR)" * doct
     }
     Engine::setMasterBypassForTests(true);
 }
+
+TEST_CASE("Presets: knob automation compile time (every numeric knob of four modules automated over a 32-bar song)")
+{
+    double worstPlain = 0, worstAuto = 0, sumPlain = 0, sumAuto = 0;
+    size_t worstFrames = 0;
+    for (size_t i = 0; i < std::size(gen::kPresets); ++i)
+    {
+        PatchSnapshot s = gen::kPresets[i]();
+        s.song.enabled = true;
+        s.song.parts.clear();
+        s.scenes.clear();
+        for (int k = 0; k < 4; ++k) s.song.parts.push_back({ "p" + std::to_string(k), "P", 8, {}, 0, {} });
+        Engine e;
+        e.prepare(48000, 512);
+        auto timeIt = [&]() {
+            double best = 1e9;
+            for (int r = 0; r < 3; ++r)
+            {
+                const auto t0 = std::chrono::steady_clock::now();
+                e.setSnapshot(s);
+                best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                e.collectGarbage();
+            }
+            return best;
+        };
+        const double plain = timeIt();
+        // ramps on every numeric param of the first four non-output modules (a heavy, but plausible, arrangement)
+        const double total = 32 * 16;
+        int automated = 0;
+        for (const ModuleSnapshot& m : s.modules)
+        {
+            if (automated == 4 || m.type == ModuleType::output || m.type == ModuleType::clock) continue;
+            bool any = false;
+            for (const auto& [k, v] : m.params)
+                if (const double* d = std::get_if<double>(&v); d && automatable(m.type, k))
+                {
+                    s.song.automation.push_back({ m.id, k, { { 0, *d * 0.5 }, { total / 2, *d }, { total, *d * 0.75 } } });
+                    any = true;
+                }
+            automated += any;
+        }
+        const double withAuto = timeIt();
+        const auto st = e.automationStats();
+        worstPlain = std::max(worstPlain, plain);
+        worstAuto = std::max(worstAuto, withAuto);
+        sumPlain += plain;
+        sumAuto += withAuto;
+        worstFrames = std::max(worstFrames, st.frames);
+        CHECK_MESSAGE(st.frames > 0, gen::kPresetNames[i]);
+    }
+    const double n = (double) std::size(gen::kPresets);
+    MESSAGE("setSnapshot over " << n << " presets: mean " << sumPlain / n << " ms plain, " << sumAuto / n
+                                << " ms with 4 automated modules (worst " << worstPlain << " / " << worstAuto << " ms, up to "
+                                << worstFrames << " frames)");
+    CHECK(worstAuto < 1000); // generous: debug / sanitizer builds
+}

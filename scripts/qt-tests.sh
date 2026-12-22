@@ -6,11 +6,18 @@ cd "$(dirname "$0")/.."
 BIN=native/build/app/phase
 LOGIC=--logic=native/app/data/logic.js
 export QT_QPA_PLATFORM=offscreen
-fail=0
-run() { # name, expected text in the output, args...
-  local name=$1 want=$2; shift 2
-  local out; out=$(timeout 120 "$BIN" "$LOGIC" "$@" 2>&1); local code=$?
-  if [ $code -eq 0 ] && grep -qE -- "$want" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name (exit $code)"; echo "$out" | tail -8; fail=1; fi
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+n=0
+check() { # number, name, expected text in the output, args... (each check has its own empty settings folder)
+  local id=$1 name=$2 want=$3; shift 3
+  mkdir -p "$TMP/$id"
+  local out; out=$(XDG_CONFIG_HOME="$TMP/$id" XDG_DATA_HOME="$TMP/$id" timeout 120 "$BIN" "$LOGIC" "$@" 2>&1); local code=$?
+  if [ $code -eq 0 ] && grep -qE -- "$want" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name (exit $code)"; echo "$out" | tail -8; fi >"$TMP/$id.txt"
+}
+run() { # three at a time, reported in order at the end
+  n=$((n + 1))
+  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  check "$(printf %02d $n)" "$@" &
 }
 run "engine, files, autosave, export, notes, saved racks" "saved rack added" --check
 run "rack: drag, zoom, cables, menus, list" "wheel on empty rack" --drag-test --fresh
@@ -19,4 +26,10 @@ run "rack: hovering a cable lights both jacks" "cable hover: all ok" --cable-hov
 run "dialog open: wheel does not zoom the rack" "(unchanged)" --dialog-wheel-test --fresh --dialog=settings
 run "mixer: fader, on/off, solo" "clicked again: off = 0" --mixer-test --fresh --panels=mixer
 run "arrange: move, delete, loop, draw" "draw tool at the end of lane 0: clips ([0-9]+) -> " --arrange-test --fresh --panels=arrange '--run=phase.song.autoArrangeSong()'
-exit $fail
+run "automation: knob menu, lane click / drag / double-click / marquee" "automation: all ok" --automation-test --fresh --panels=racks,arrange
+run "acid panel: dial, switches, wave" "acid panel: all ok" --acid-test --fresh
+run "module panels: knob, slider, switch, selector, step cells" "panels: all ok" --panel-test --fresh
+run "window: sound display switch, left column, views, voice buttons" "gui: all ok" --gui-test --fresh
+wait
+cat "$TMP"/*.txt
+! grep -q "^FAIL" "$TMP"/*.txt

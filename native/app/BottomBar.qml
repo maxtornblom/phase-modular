@@ -1,70 +1,123 @@
 import QtQuick
 
-// The bottom bar of the web app: master knobs, a level display and the engine status.
+// Under the panels: the master, the sound display and the engine status. With the display switched off the bar folds to
+// one slim line, the master knobs become small values, and the panels get the room.
 Rectangle {
     id: root
     property var engine
     readonly property var m: engine.master
-    height: 88
-    color: Theme.topbar
-    Rectangle { width: parent.width; height: 1; color: Theme.line }
+    readonly property bool scopeShown: Prefs.showScope
+    readonly property bool tight: !scopeShown && width < 1060   // one line in a small window: only the status that matters while playing
+    signal scopeToggled
+    height: scopeShown ? 84 : 38
+    radius: 7
+    color: Theme.panel
 
-    Row {
-        id: master
-        x: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+    readonly property var controls: [
+        { k: "volume", l: "VOLUME", s: "Volume", lo: 0, hi: 1, d: 0.8, exp: false, unit: "" },
+        { k: "lowcut", l: "LOW CUT", s: "Low cut", lo: 10, hi: 400, d: 25, exp: true, unit: "Hz" },
+        { k: "highcut", l: "HIGH CUT", s: "High cut", lo: 1000, hi: 20000, d: 18000, exp: true, unit: "Hz" },
+        { k: "drive", l: "DRIVE", s: "Drive", lo: 0, hi: 1, d: 0.1, exp: false, unit: "" },
+        { k: "glue", l: "GLUE", s: "Glue", lo: 0, hi: 1, d: 0.4, exp: false, unit: "" }
+    ]
+    function valueOf(c) { return m[c.k] !== undefined ? m[c.k] : c.d }
+    function set(c, v) { const p = {}; p[c.k] = v; engine.act("setMaster", [p]) }
+
+    Row { // the master as knobs
+        id: knobs
+        visible: root.scopeShown
+        x: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 8
         Item {
             width: 18; height: 66
-            Text { anchors.centerIn: parent; rotation: -90; text: "MASTER"; color: Theme.dim; font.pixelSize: 9; font.letterSpacing: 1.8 }
+            Text { anchors.centerIn: parent; rotation: -90; text: "MASTER"; color: Theme.dim; font.pixelSize: 9; font.weight: Font.DemiBold; font.letterSpacing: 1.4 }
         }
         Repeater {
-            model: [
-                { k: "volume", l: "VOLUME", lo: 0, hi: 1, d: 0.8, exp: false, unit: "" },
-                { k: "lowcut", l: "LOW CUT", lo: 10, hi: 400, d: 25, exp: true, unit: "Hz" },
-                { k: "highcut", l: "HIGH CUT", lo: 1000, hi: 20000, d: 18000, exp: true, unit: "Hz" },
-                { k: "drive", l: "DRIVE", lo: 0, hi: 1, d: 0.1, exp: false, unit: "" },
-                { k: "glue", l: "GLUE", lo: 0, hi: 1, d: 0.4, exp: false, unit: "" }
-            ]
+            model: root.controls
             Knob {
                 required property var modelData
                 label: modelData.l; minimum: modelData.lo; maximum: modelData.hi; def: modelData.d; exp: modelData.exp; unit: modelData.unit
-                value: root.m[modelData.k] !== undefined ? root.m[modelData.k] : modelData.d
+                value: root.valueOf(modelData)
                 color: "#e8e8e8"
-                onMoved: (v) => { const p = {}; p[modelData.k] = v; root.engine.act("setMaster", [p]) }
+                onMoved: (v) => root.set(modelData, v)
+            }
+        }
+    }
+    Row { // the master on one line: drag up and down, scroll, or double-click for the usual value
+        id: values
+        visible: !root.scopeShown
+        x: 10; anchors.verticalCenter: parent.verticalCenter; spacing: 5
+        Text { height: 26; verticalAlignment: Text.AlignVCenter; text: "Master"; color: Theme.dim; font.pixelSize: 11; rightPadding: 4 }
+        Repeater {
+            model: root.controls
+            Rectangle {
+                id: mv
+                required property var modelData
+                readonly property real v: root.valueOf(modelData)
+                readonly property real pos: modelData.exp ? Math.log(v / modelData.lo) / Math.log(modelData.hi / modelData.lo) : (v - modelData.lo) / (modelData.hi - modelData.lo)
+                function at(p) { const q = Math.max(0, Math.min(1, p)); return modelData.exp ? modelData.lo * Math.pow(modelData.hi / modelData.lo, q) : modelData.lo + (modelData.hi - modelData.lo) * q }
+                width: 112; height: 26; radius: 5; clip: true
+                color: mm.containsMouse || mm.pressed ? Theme.hover : Theme.surface
+                Rectangle { anchors.bottom: parent.bottom; x: 0; height: 2; width: parent.width * Math.max(0, Math.min(1, mv.pos)); color: Theme.accent }
+                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: mv.modelData.s; color: Theme.dim; font.pixelSize: 11 }
+                Text { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; color: Theme.text; font.pixelSize: 11; font.weight: Font.DemiBold
+                    text: mv.modelData.unit === "Hz" ? (mv.v >= 1000 ? (mv.v / 1000).toFixed(1) + " k" : Math.round(mv.v) + " Hz") : Math.round(mv.v * 100) + "%" }
+                MouseArea {
+                    id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeVerCursor
+                    property real y0; property real p0
+                    onPressed: (e) => { y0 = e.y; p0 = mv.pos }
+                    onPositionChanged: (e) => { if (pressed) root.set(mv.modelData, mv.at(p0 + (y0 - e.y) / (e.modifiers & Qt.ShiftModifier ? 800 : 160))) }
+                    onDoubleClicked: root.set(mv.modelData, mv.modelData.d)
+                    onWheel: (w) => root.set(mv.modelData, mv.at(mv.pos + (w.angleDelta.y > 0 ? 0.02 : -0.02)))
+                }
             }
         }
     }
 
-    Rectangle { // level display: spectrum bands under an oscilloscope line (the web app's visualizer)
-        id: scope
-        anchors { left: master.right; leftMargin: 16; right: status.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
-        height: 64; radius: 6; color: Theme.bg; border.width: 1; border.color: Theme.line
-        Visualizer {
-            anchors.fill: parent; anchors.margins: 1
-            engine: root.engine
-            ink: Theme.light ? Qt.rgba(28 / 255, 30 / 255, 34 / 255, 0.8) : Qt.rgba(240 / 255, 240 / 255, 240 / 255, 0.85)
+    Loader { // the sound display: spectrum bands under an oscilloscope line. Not there at all while it is switched off
+        active: root.scopeShown
+        anchors { left: knobs.right; leftMargin: 14; right: status.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
+        height: 64
+        sourceComponent: Rectangle {
+            objectName: "scope"
+            radius: 5; color: Theme.bg
+            Visualizer {
+                anchors.fill: parent; anchors.margins: 1
+                engine: root.engine
+                ink: Theme.light ? Qt.rgba(28 / 255, 30 / 255, 34 / 255, 0.8) : Qt.rgba(240 / 255, 240 / 255, 240 / 255, 0.85)
+            }
         }
     }
 
-    Grid {
+    Row {
         id: status
-        anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
-        columns: 4; columnSpacing: 14; rowSpacing: 4
-        component S: Row {
-            property string t: ""
-            property color c: Theme.dim
-            property bool dot: false
-            property color dotColor: Theme.faint
-            spacing: 6
-            Rectangle { visible: dot; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 3.5; color: dotColor }
-            Text { text: parent.t; color: parent.c; font.family: "monospace"; font.pixelSize: 10; font.letterSpacing: 0.6 }
+        anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+        spacing: 12
+        Grid {
+            anchors.verticalCenter: parent.verticalCenter
+            columns: root.scopeShown ? 3 : 6; columnSpacing: 14; rowSpacing: 6
+            component S: Row {
+                property string t: ""
+                property color c: Theme.dim
+                property color dotColor: "transparent"
+                spacing: 6
+                Rectangle { visible: parent.dotColor.a > 0; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 1.5; color: parent.dotColor }
+                Text { text: parent.t; color: parent.c; font.pixelSize: 11; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
+            }
+            S { dotColor: root.engine.playing ? "#3fc25a" : Theme.border; t: root.engine.playing ? "Playing" : "Ready" }
+            S { visible: !root.tight; t: (root.engine.sampleRate / 1000).toFixed(1) + " kHz" }
+            S { visible: !root.tight; t: root.engine.latencyMs.toFixed(0) + " ms" }
+            S { visible: !root.tight; t: root.engine.voices + " voices" }
+            S { t: root.engine.xruns + " drops"; c: root.engine.xruns > 0 ? "#e5484d" : Theme.dim }
+            S { visible: !root.tight; t: "GR " + root.engine.reduction.toFixed(1) + " dB" }
         }
-        S { dot: true; dotColor: root.engine.playing ? "#7bd389" : "#c8c8c8"; t: root.engine.playing ? "RUNNING" : "READY" }
-        S { t: (root.engine.sampleRate / 1000).toFixed(1) + " kHz" }
-        S { t: root.engine.latencyMs.toFixed(0) + " ms" }
-        S { t: "" }
-        S { t: "VOICES " + root.engine.voices }
-        S { t: "DROP " + root.engine.xruns; c: root.engine.xruns > 0 ? "#ff5d5d" : Theme.dim }
-        S { t: "GR " + root.engine.reduction.toFixed(1) + " dB" }
-        S { t: "" }
+        Rectangle { // show or hide the sound display
+            objectName: "scope-toggle"
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30; height: 26; radius: 5
+            color: root.scopeShown ? Theme.selected : tg.containsMouse ? Theme.hover : Theme.surface
+            Icon { anchors.centerIn: parent; name: "wave"; size: 16; color: Theme.text }
+            Tip { text: (root.scopeShown ? "Hide" : "Show") + " the sound display (W)"; shown: tg.containsMouse }
+            MouseArea { id: tg; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.scopeToggled() }
+        }
     }
 }
