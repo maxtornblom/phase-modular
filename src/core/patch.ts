@@ -125,9 +125,11 @@ function parseRacks(raw: unknown): Rack[] {
   return raw.filter((r): r is Rack => isObj(r) && typeof r.id === 'string' && r.id !== '' && r.id !== 'main' && r.id !== 'master').map((r) => ({ id: r.id, name: typeof r.name === 'string' && r.name.trim() ? r.name.slice(0, 40) : 'Rack' }));
 }
 
+const isDevelopment = (d: unknown): d is NonNullable<Variant['from']> => isObj(d) && ['lift', 'strip', 'answer', 'fill'].includes(String(d.how)) && typeof d.seed === 'number' && Number.isFinite(d.seed);
+
 function parseVariants(raw: unknown): { variants: Variant[] } | Record<string, never> {
   if (!Array.isArray(raw)) return {};
-  const variants = raw.filter((v): v is Variant => isObj(v) && typeof v.id === 'string' && v.id !== '' && isObj(v.params)).map((v) => ({ id: v.id, name: typeof v.name === 'string' ? v.name : 'Var', params: { ...v.params }, ...(isObj(v.pattern) ? { pattern: v.pattern } : {}) }));
+  const variants = raw.filter((v): v is Variant => isObj(v) && typeof v.id === 'string' && v.id !== '' && isObj(v.params)).map((v) => ({ id: v.id, name: typeof v.name === 'string' ? v.name : 'Var', params: { ...v.params }, ...(isObj(v.pattern) ? { pattern: v.pattern } : {}), ...(isDevelopment(v.from) ? { from: { how: v.from.how, seed: v.from.seed } } : {}) }));
   return variants.length ? { variants } : {};
 }
 

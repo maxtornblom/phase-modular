@@ -99,7 +99,7 @@ const snapshotJson = (soloId?: string) => {
 };
 
 /** The engine's view of the rack a Random press with this seed would give (see actions.auditionKey). */
-const auditionJson = (seed: number) => JSON.stringify(patchView(actions.auditionPatch(seed)));
+const auditionJson = (seed: number, genre?: string) => JSON.stringify(patchView(actions.auditionPatch(seed, genre)));
 
 /** What the Export dialog needs: bars of the song, the parts (stems), and a name for the files. */
 const exportInfo = () => {
@@ -123,18 +123,27 @@ initSettings({ ephemeral: false });
 initStyles();
 
 /** Welcome screen: recent racks (the saved presets) and one demo per genre, each with a tiny box drawing of the rack. */
-type Card = { name: string; sub: string; thumb: { w: number; h: number; boxes: { x: number; y: number; w: number; h: number; color: string }[] }; patch: Patch };
+type Thumb = { w: number; h: number; boxes: { x: number; y: number; w: number; h: number; dark: boolean; hero: boolean; knobs: number }[]; cables: [number, number, number, number, string][] };
+type Card = { name: string; sub: string; thumb: Thumb; patch: Patch };
 let welcomeCards: Record<string, Card[]> = { recent: [], demos: [] };
+const CABLES = ['#e2447f', '#ff8f2e', '#ddb92f', '#62c04a', '#35c9ab', '#3a9fe0', '#a076f0'];
+const thumbOf = (patch: Patch): Thumb => {
+  const ms = patch.modules.filter((m) => m.rack !== 'master' && (m.rack ?? 'main') === 'main');
+  const x0 = Math.min(...ms.map((m) => m.x), Infinity);
+  const y0 = Math.min(...ms.map((m) => m.y), Infinity);
+  const boxes = ms.map((m) => ({ x: m.x - x0, y: m.y - y0, w: SPECS[m.type].width, h: estimateHeight(m.type), dark: m.type === 'acid' || m.type === 'acidseq', hero: ['clock', 'lfo', 'reverb', 'vco', 'lowpass', 'fold'].includes(m.type), knobs: SPECS[m.type].params.filter((d) => d.kind === 'knob').length }));
+  const at = new Map(ms.map((m, i) => [m.id, boxes[i]]));
+  const cables = patch.cables.flatMap((c, i): Thumb['cables'] => {
+    const [a, b] = [at.get(c.from.module), at.get(c.to.module)];
+    return a && b ? [[a.x + a.w * 0.7, a.y + a.h * 0.85, b.x + b.w * 0.3, b.y + b.h * 0.85, CABLES[i % CABLES.length]]] : [];
+  });
+  return { w: Math.max(1, ...boxes.map((b) => b.x + b.w)), h: Math.max(1, ...boxes.map((b) => b.y + b.h)), boxes, cables };
+};
 const card = (name: string, patch: Patch): Card => {
-  const ms = patch.modules;
-  const box = (m: Patch['modules'][number]) => ({ x: m.x, y: m.y, w: SPECS[m.type].width, h: estimateHeight(m.type), color: SPECS[m.type].color });
-  const boxes = ms.map(box);
-  const x0 = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0;
-  const y0 = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0;
-  const w = boxes.length ? Math.max(...boxes.map((b) => b.x + b.w)) - x0 : 1;
-  const h = boxes.length ? Math.max(...boxes.map((b) => b.y + b.h)) - y0 : 1;
   const label = GENRES.find((g) => g.id === patch.genre)?.label ?? patch.genre;
-  return { name, sub: patch.bpm + ' BPM · ' + ms.length + ' modules · ' + label, thumb: { w, h, boxes: boxes.map((b) => ({ ...b, x: b.x - x0, y: b.y - y0 })) }, patch };
+  const about = [patch.bpm + ' BPM', patch.modules.length + ' modules'];
+  if (label !== name) about.push(label);
+  return { name, sub: about.join(' · '), thumb: thumbOf(patch), patch };
 };
 const welcomeList = () => {
   const recent: Card[] = [];

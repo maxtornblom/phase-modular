@@ -15,6 +15,10 @@ export interface AppSettings {
   /** 0.25..4 */
   knobSensitivity: number;
   cableStyle: 'curved' | 'straight' | 'tidy';
+  /** 'each': every cable its own colour; 'signal': by what it carries (audio, notes, clock ...) */
+  cableColors: 'each' | 'signal';
+  /** a click on every beat, in the speakers only */
+  metronome: boolean;
   showMeters: boolean;
   /** the sound display (scope and spectrum) in the bottom bar */
   showScope: boolean;
@@ -32,6 +36,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   randomizeRespectsHarmonyLock: true,
   knobSensitivity: 1,
   cableStyle: 'curved',
+  cableColors: 'each',
+  metronome: false,
   showMeters: true,
   showScope: true,
   uiScale: 1,
@@ -63,6 +69,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
     randomizeRespectsHarmonyLock: bool(r.randomizeRespectsHarmonyLock, d.randomizeRespectsHarmonyLock),
     knobSensitivity: num(r.knobSensitivity, 0.25, 4, d.knobSensitivity),
     cableStyle: oneOf<AppSettings['cableStyle']>(r.cableStyle, ['curved', 'straight', 'tidy'], d.cableStyle),
+    cableColors: oneOf<AppSettings['cableColors']>(r.cableColors, ['each', 'signal'], d.cableColors),
+    metronome: bool(r.metronome, d.metronome),
     showMeters: bool(r.showMeters, d.showMeters),
     showScope: bool(r.showScope, d.showScope),
     uiScale: oneOf<AppSettings['uiScale']>(r.uiScale, [0.8, 0.9, 1, 1.1, 1.25, 1.5], d.uiScale),

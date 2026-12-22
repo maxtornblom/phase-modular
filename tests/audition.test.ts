@@ -26,7 +26,28 @@ describe('auditions for the next Random', () => {
     const key = actions.auditionKey();
     actions.setNextRoll(key, 7);
     actions.randomizeAll();
-    expect(actions.auditionKey()).not.toBe(key);
+    const first = shape();
+    actions.randomizeAll();
+    expect(shape()).not.toEqual(first);
+  });
+
+  it('every style is prepared: the one under the mouse, the current one, then the others, each until it is used', () => {
+    expect(actions.nextAudition('dub')).toMatchObject({ genre: 'dub', urgent: true });
+    const seen: string[] = [];
+    for (let n = actions.nextAudition(); n; n = actions.nextAudition()) {
+      seen.push(n.genre);
+      actions.setNextRoll(n.key, 99);
+      actions.auditionDone(n.key);
+    }
+    expect(seen[0]).toBe('minimal');
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toContain('dub');
+    expect(seen).not.toContain('any');
+    // the take prepared for another style is the one its tab plays, and then that style wants a new one
+    const heard = actions.auditionPatch(99, 'dub');
+    actions.randomizeAll('dub');
+    expect(shape()).toEqual(heard.modules.map((m) => [m.type, m.params, m.pattern]));
+    expect(actions.nextAudition()).toMatchObject({ genre: 'dub', turn: 1 });
   });
 
   it('a seed does not hold for another style or another set of locked parts', () => {

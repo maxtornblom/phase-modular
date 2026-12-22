@@ -8,12 +8,14 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 
 ## Features
 
-- **Random listens first** — while a rack plays, PHASE renders a few candidates for the next RANDOM in the background, measures them (level, punch, width, balance, busyness) and plays you the best one
+- **Random listens first** — PHASE renders a few candidates for the next RANDOM in the background, for the current style and then for every other one, measures them (level, punch, width, balance, busyness) and plays you the best one
+- **Sections that develop** — the arrangement does not just drop parts out: later sections answer the tune and lift the drums, strips and breaks thin them, and fills lead from one section to the next. Every version follows the part itself, so a knob you turn or a step you edit is heard in all of them
 - **Tidy racks** — every module is the same height and stands in rows like a hardware rack: clock and sequencers on top, each voice next to its effects, output last. Press T (or the Tidy button) to sort a rack you patched yourself
 - **Knob automation** — right click any knob and choose Automate: a lane opens in the Arrange view where you draw the curve (click to add points, drag to move, double click to delete, hold points for steps). The knob follows it while the song plays and in exports, and dragging the knob by hand overrides it until you let go
-- **One-click generation** — RANDOMIZE builds a complete patch biased toward the selected genre, and makes it move: an arrangement of sections (groove, full, break, drop, strip, sized per genre) that drops parts out and brings them back, slow 4-8 bar filter sweeps, livelier pattern variation, and in many styles an extra layer from the modular modules (a Euclid polyrhythm on Perc 4, a Chord Arp pluck through a low pass gate and stereo delay, or a sweeping noise texture). An arrangement you made yourself is kept; turn the song off to loop the rack
+- **One-click generation** — RANDOMIZE builds a complete patch biased toward the selected genre, and makes it move: an arrangement of sections (groove, full, break, drop, strip, sized per genre) that drops parts out and brings them back, slow 4-8 bar filter sweeps, livelier pattern variation, and in many styles an extra layer from the modular modules (a Euclid polyrhythm on Perc Quad, a Chord Arp pluck through a low pass gate and stereo delay, or a sweeping noise texture). An arrangement you made yourself is kept; turn the song off to loop the rack
 - **Modular rack** — drums, bass, lead, pad, sequencer, LFO, and effects modules connected by virtual cables
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
+- **Cables** — each in its own colour (or coloured by signal), hanging or tidied into lanes between the rows
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
 - **Genres** — 24 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
 - **Export** — mix, per-part stems, per-rack stems or MIDI; 16 or 24 bit WAV, rendered faster than real time in the background
@@ -43,6 +45,7 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 | K | Random knobs | F | Fit the rack or the selection |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo | V / H | Select / hand tool |
 | Ctrl+S / O / E | Save / open / export | W | Sound display on / off |
+| L | Tidy or hanging cables | M | Metronome (speakers only) |
 
 ## Genres
 
@@ -67,7 +70,7 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 | EBM | 125–145 | Marching kick patterns, driving 8th-note bass, distortion |
 | Big Beat | 110–130 | Breakbeats, distortion and flanger, blues scale |
 | Krautrock | 108–128 | Kraftwerk-style machine beats, octave-jumping sequenced bass, bar-locked melodic cells, no swing or per-bar variation |
-| Dub | 68–82 | Sparse one-drop drums, deep sine sub bass, stabs drowned in long regenerating delay and reverb |
+| Dub | 68–82 | One-drop and steppers drums, round bass lines with holes in them, bright stabs in long regenerating delay and reverb |
 | Berlin Techno | 128–140 | Dark, hypnotic and rolling, long chord changes, distortion, phrygian |
 | Chaos | 90–180 | Glitchy and unstable: broken breaks, random note dropping, fast wild LFOs, bitcrusher, locrian and blues |
 | Any (no rules) | 60–200 | Free-form: a random pile of sources and effects wired at random, knobs anywhere in their range, every scale |
@@ -83,20 +86,22 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 - **Sequencer** — step sequencer for melodic or rhythmic patterns; RHYTHM Euclid spreads a number of pulses evenly over the steps
 - **LFO** — modulates filter cutoff, pitch, or volume on any target module; SIN / TRI / SAW / SQR outputs, RESET and RATE inputs
 - **VCO, ADSR, VCA** — patch a synth voice by hand: a sequencer's NOTE plays the VCO (OUT plays the WAVE choice, SIN / TRI / SAW / SQR give every wave at once; pulse width, glide, FM and PWM inputs), its GATE opens the ADSR, and the ADSR's ENV sets the VCA level or sweeps a filter's CUT
-- **Resonator, Fracture** — Resonator is a 16-mode body that rings like a string, a metal bar or a bell (STRUCT), struck by TRIG, retuned by V/OCT or fed any audio on IN; Fracture fires bursts of up to 22 tiny stereo hits per trigger in eight surfaces (clicks to glass), with INF for an endless cloud
-- **Raw VCF, LPG, Multifold, Carve** — Raw VCF is a dirty 2-pole filter that clips in its loop and whistles at full resonance; LPG is a vactrol low pass gate pinged by TRIG; Multifold has an angular and a soft folder plus a rectify-and-multiply output; Carve fires attack / hold / decay from a trigger or the sound itself to open a filter and a VCA, with an ENV output
-- **Dual Filter, Morph Filter, Morph XY, Sieve, XMod** — two linked filters in series or parallel with a built-in modulator; four morphing resonant peaks (vowels, phaser, comb, metal ...); a stereo 7-stage XY morph through eight sets of four frames; a stereo row of 2-10 notches, peaks or phaser stages with its own sweep; and nine ways to combine two sounds (ring, fold, XOR, compare, three vocoders) with a built-in oscillator
-- **Step Seq, Seq 16, Slider Seq, Metro Seq, Quantizer, Coin** — hand-made lines: Step Seq has a note per step with accents, ratchets, chance, swing, nudge and push (Seq 16 is the plain version); Slider Seq plays eight sliders forward, at random or there and back; Metro Seq gives each of eight stages a pulse count and gate mode; Quantizer snaps a CV or notes to a scale; Coin sends each trigger to A or B
-- **Twin Drum** — two channels, each a bass drum, snare, hat, FM drum, envelope or LFO with four knobs
-- **Multi Seq** — four 16-step tracks (A-D) on one panel, each with its own division, length and mode: its own notes, an arpeggio over a chord, or following another track; accents, slides, ties, ratchets, swing and an EVOLVE knob that mutates the loop and brings it home again
-- **Rand Mem, Harmony** — Rand Mem makes three random gates (coin toss, clusters, drums, Markov ...) and three random notes with a MEMORY that locks a loop; Harmony plays a chord progression on BASS / ROOT / 3RD / 5TH / 7TH with voice leading and moves melodies on IN 1-4 onto the chord
-- **Perc 4** — four FM percussion voices with pitch bend and noise, one set of knobs, 8 character sets (VARI); TRIG 1-4 in, OUT 1-4 and a soft-limited MIX out
-- **Acid Seq, Chord Arp, Chance Seq** — Acid Seq is a 16-step 303-style line (note, octave up / down, accent, slide, rest, edited on its note grid and flag rows) whose CV plays the Acid Synth with its slides and accents; Chord Arp arpeggiates the patch's own chord progression from a 6-row grid (R, 3, 5 and an octave up) and sends the chord notes (C1-C4, ROOT, C GATE) for pads and bass; Chance Seq is musical random with three rhythm (T1-T3) and three note (X1-X3) outputs and a LOOP control from always new to locked
+- **Resonator, Shards** — Resonator is a 16-mode body that rings like a string, a metal bar or a bell (STRUCT), struck by TRIG, retuned by V/OCT or fed any audio on IN; Shards fires bursts of up to 22 tiny stereo hits per trigger in eight surfaces (clicks to glass), with INF for an endless cloud
+- **Dirty Filter, LPG, Twin Fold, Strike Filter** — Dirty Filter is a dirty 2-pole filter that clips in its loop and whistles at full resonance; LPG is a vactrol low pass gate pinged by TRIG; Twin Fold has an angular and a soft folder plus a rectify-and-multiply output; Strike Filter fires attack / hold / decay from a trigger or the sound itself to open a filter and a VCA, with an ENV output
+- **Dual Filter, Peak Filter, XY Filter, Notch Bank, Cross Mod** — two linked filters in series or parallel with a built-in modulator; four morphing resonant peaks (vowels, phaser, comb, metal ...); a stereo 7-stage XY morph through eight sets of four frames; a stereo row of 2-10 notches, peaks or phaser stages with its own sweep; and nine ways to combine two sounds (ring, fold, XOR, compare, three vocoders) with a built-in oscillator
+- **Step Seq, Seq 16, Fader Seq, Stage Seq, Quantizer, Either Or** — hand-made lines: Step Seq has a note per step with accents, ratchets, chance, swing, nudge and push (Seq 16 is the plain version); Fader Seq plays eight sliders forward, at random or there and back; Stage Seq gives each of eight stages a pulse count and gate mode; Quantizer snaps a CV or notes to a scale; Either Or sends each trigger to A or B
+- **Duo Drum** — two channels, each a bass drum, snare, hat, FM drum, envelope or LFO with four knobs
+- **Quad Seq** — four 16-step tracks (A-D) on one panel, each with its own division, length and mode: its own notes, an arpeggio over a chord, or following another track; accents, slides, ties, ratchets, swing and an EVOLVE knob that mutates the loop and brings it home again
+- **Memory Dice, Harmony** — Memory Dice makes three random gates (coin toss, clusters, drums, Markov ...) and three random notes with a MEMORY that locks a loop; Harmony plays a chord progression on BASS / ROOT / 3RD / 5TH / 7TH with voice leading and moves melodies on IN 1-4 onto the chord
+- **Perc Quad** — four FM percussion voices with pitch bend and noise, one set of knobs, 8 character sets (VARI); TRIG 1-4 in, OUT 1-4 and a soft-limited MIX out
+- **Acid Seq, Chord Arp, Maybe Seq** — Acid Seq is a 16-step 303-style line (note, octave up / down, accent, slide, rest, edited on its note grid and flag rows) whose CV plays the Acid Synth with its slides and accents; Chord Arp arpeggiates the patch's own chord progression from a 6-row grid (R, 3, 5 and an octave up) and sends the chord notes (C1-C4, ROOT, C GATE) for pads and bass; Maybe Seq is musical random with three rhythm (T1-T3) and three note (X1-X3) outputs and a LOOP control from always new to locked
 - **Euclid, Random** — clocked generators: Euclid spreads PULSES hits over STEPS (TRIG and INV gate outputs), Random loops a 16-step memory of notes and gates that CHANGE slowly rewrites (CV and GATE outputs, notes in the patch key with QUANT)
 - **Noise, Oscillator, Drone** — free-running sources (not clocked): white/pink/brown noise (WHITE / PINK / RED outputs, and a sample-and-hold S&H on TRIG), a plain oscillator with a pitch input, and a drone that holds a note of the patch key. Patch an LFO into CUT or PITCH for sweeps, risers and sirens
 - **Effects** — delay, reverb, chorus, flanger, compressor, distortion, bitcrusher, lowpass and highpass filters, plus wavefolder, three-band EQ, duck (a beat-synced sidechain-style pump, or one that follows a TRIG or a sidechain SC input), tremolo, ring mod (X / Y) and a transient shaper
 
-Most knobs can be moved by a cable (CV inputs), stereo effects have separate left and right outputs, and many modules have extra ones, such as the filter's band-pass and high-pass or the drum sequencer's accent and velocity. New knobs default to the old sound, so earlier racks play exactly as before.
+Most knobs can be moved by a cable (CV inputs), stereo effects have separate left and right outputs, and many modules have extra ones, such as the filter's band-pass and high-pass or the drum sequencer's accent and velocity. Racks saved with an earlier version still open and sound the same, even where a module has a new name.
+
+PHASE is an independent project, inspired by hardware modular synths.
 
 ## Getting started
 

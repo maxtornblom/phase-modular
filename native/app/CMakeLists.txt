@@ -29,9 +29,10 @@ qt_add_qml_module(phase
     URI Phase
     VERSION 1.0
     QML_FILES Prefs.qml Theme.qml Help.qml Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
-        DragNumber.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml StyleManager.qml NoteItem.qml TopBar.qml ActionBar.qml Tip.qml Icon.qml
+        DragNumber.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml StyleManager.qml NoteItem.qml TopBar.qml ActionBar.qml Tip.qml RackThumb.qml Icon.qml
         Logo.qml BottomBar.qml PanelFrame.qml
         Choice.qml Knob.qml DrumGrid.qml StepStrip.qml FilterCurve.qml AcidGrid.qml AcidFace.qml SliderBank.qml PanelGraph.qml PanelPlate.qml Fader1.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml RackText.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
+    RESOURCES routes.mjs
     SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp EngineAudition.cpp Visualizer.h Visualizer.cpp MasterAnalyser.h MasterAnalyser.cpp)
 qt_add_resources(phase icons PREFIX "/" BASE "packaging" FILES packaging/phase.svg)
 qt_add_resources(phase fonts PREFIX "/" FILES fonts/Inter-Regular.ttf fonts/Inter-Medium.ttf fonts/Inter-SemiBold.ttf fonts/Inter-Bold.ttf)

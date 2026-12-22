@@ -88,6 +88,16 @@ Rectangle {
         }
     }
 
+    // the fast numbers, a few times a second: the most voices since the last look, so short hits still count
+    property int voicesShown: 0
+    property int voicesPeak: 0
+    property real reductionShown: 0
+    Connections { target: root.engine; function onChanged() { root.voicesPeak = Math.max(root.voicesPeak, root.engine.voices) } }
+    Timer {
+        interval: 300; running: root.visible; repeat: true; triggeredOnStart: true
+        onTriggered: { root.voicesShown = Math.max(root.voicesPeak, root.engine.voices); root.voicesPeak = root.engine.voices; root.reductionShown = root.engine.reduction }
+    }
+
     Row {
         id: status
         anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
@@ -96,19 +106,22 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             columns: root.scopeShown ? 3 : 6; columnSpacing: 14; rowSpacing: 6
             component S: Row {
+                id: cell
                 property string t: ""
+                property string widest: t     // the longest text it may show: its place keeps that width, so nothing moves when a number changes
                 property color c: Theme.dim
                 property color dotColor: "transparent"
                 spacing: 6
                 Rectangle { visible: parent.dotColor.a > 0; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 1.5; color: parent.dotColor }
-                Text { text: parent.t; color: parent.c; font.pixelSize: 11; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
+                TextMetrics { id: tm; text: cell.widest; font: label.font }
+                Text { id: label; width: Math.ceil(tm.advanceWidth) + 2; text: cell.t; color: cell.c; font.pixelSize: 11; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
             }
-            S { dotColor: root.engine.playing ? "#3fc25a" : Theme.border; t: root.engine.playing ? "Playing" : "Ready" }
+            S { dotColor: root.engine.playing ? "#3fc25a" : Theme.border; widest: "Playing"; t: root.engine.playing ? "Playing" : "Ready" }
             S { visible: !root.tight; t: (root.engine.sampleRate / 1000).toFixed(1) + " kHz" }
             S { visible: !root.tight; t: root.engine.latencyMs.toFixed(0) + " ms" }
-            S { visible: !root.tight; t: root.engine.voices + " voices" }
-            S { t: root.engine.xruns + " drops"; c: root.engine.xruns > 0 ? "#e5484d" : Theme.dim }
-            S { visible: !root.tight; t: "GR " + root.engine.reduction.toFixed(1) + " dB" }
+            S { visible: !root.tight; widest: "000 voices"; t: root.voicesShown + (root.voicesShown === 1 ? " voice" : " voices") }
+            S { widest: "000 drops"; t: root.engine.xruns + " drops"; c: root.engine.xruns > 0 ? "#e5484d" : Theme.dim }
+            S { visible: !root.tight; widest: "GR -00.0 dB"; t: "GR " + root.reductionShown.toFixed(1) + " dB" }
         }
         Rectangle { // show or hide the sound display
             objectName: "scope-toggle"

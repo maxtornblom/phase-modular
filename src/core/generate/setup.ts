@@ -1,12 +1,13 @@
 // Builds a complete, wired, musically coherent setup for a genre while preserving locked modules.
-import { addLayers, addTransitions, addMotion, arrangeSong } from './evolve';
+import { addLayers, addTransitions, addMotion, addSong } from './evolve';
 import { getGenre, type Genre } from '../genres';
 import { SPECS } from '../moduleSpecs';
 import { tidy } from '../layout';
 import { cableKey, createModule, estimateHeight, newId, unstack } from '../patch';
 import { Rng } from '../rng';
-import type { Cable, ModuleState, ModuleType, Patch } from '../types';
+import type { Cable, ModuleState, ModuleType, NotePattern, Patch } from '../types';
 import { generateProgression } from './melodic';
+import { bestOf, musicality } from './phrases';
 import { generateAcidLine, randomizeModule, regeneratePattern } from './params';
 
 const COL = { ctl: 40, srcA: 250, srcB: 620, fx1: 960, fx2: 1190, out: 1420 };
@@ -223,14 +224,30 @@ function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: Modul
   const motionRng = rng.fork(0x30710e5a);
   const songRng = rng.fork(0x5049aa11);
   const layerRng = rng.fork(0x1a7e45c3);
+  const tuneRng = rng.fork(0x7c4e5a11);
   const rack = buildRack(patch, genreId, rng, forceParts, keepHarmony);
   if (forceParts.length) return placeInStereo(rack, mixRng);
   const g = getGenre(genreId);
-  const built = placeInStereo(splitAcid(splitKit(rack, g, kitRng), acidRng), mixRng);
+  const built = placeInStereo(splitAcid(splitKit(g.free ? rack : fitLead(rack, tuneRng), g, kitRng), acidRng), mixRng);
   if (g.free) return built;
   // movement over time: slow cutoff sweeps and a looping arrangement (forked Rngs: the rack is the one built above)
   const moving = addLayers(addMotion(built, g, motionRng), g, layerRng);
-  return addTransitions({ ...moving, song: arrangeSong(moving, g, songRng) }, songRng.fork(0x7215e));
+  return addTransitions(addSong(moving, g, songRng), songRng.fork(0x7215e));
+}
+
+/** Gives a new lead the line, of several, that leaves room for the bass: they may meet on the beat, but the lead should mostly speak
+ *  where the bass rests. */
+function fitLead(p: Patch, rng: Rng): Patch {
+  const bass = p.modules.find((m) => m.type === 'bass' && m.rack !== 'master');
+  const lead = p.modules.find((m) => m.type === 'lead' && !m.locked && m.rack !== 'master');
+  if (!lead || bass?.pattern?.kind !== 'notes' || p.cables.some((c) => c.to.module === lead.id && c.to.port === 'note')) return p;
+  const low = bass.pattern;
+  const clash = (line: NotePattern) => {
+    const on = line.steps.slice(0, line.length).map((s, i) => ({ s, i })).filter((x) => x.s.w > 0.3);
+    return on.filter((x) => x.i % 4 !== 0 && (low.steps[x.i % low.length]?.w ?? 0) > 0.3).length / Math.max(1, on.length);
+  };
+  const pattern = bestOf(5, () => regeneratePattern(lead, rng) as NotePattern, (x) => (lead.params.mode === 'melody' || lead.params.mode === 'riff' ? musicality(x) : 0) - 0.5 * clash(x));
+  return { ...p, modules: p.modules.map((m) => (m === lead ? { ...m, pattern } : m)) };
 }
 
 /** Sometimes plays a generated acid bass the modular way: an Acid Seq (a fresh 303 line with accents and slides)
@@ -375,7 +392,7 @@ function placeInStereo(p: Patch, rng: Rng): Patch {
       const s = (side[m.type] = side[m.type] === undefined ? (rng.chance(0.5) ? 1 : -1) : -side[m.type]!);
       return { ...m, params: { ...m.params, pan: Math.round(s * rng.range(range[0], range[1]) * 100) / 100 } };
     }
-    if (stereo !== undefined && rng.chance(stereo)) return { ...m, params: { ...m.params, stereo: 'stereo' } };
+    if (stereo !== undefined && rng.chance((p.genre === 'dub' ? 1.2 : 1) * stereo)) return { ...m, params: { ...m.params, stereo: 'stereo' } };
     return m;
   });
   return { ...p, modules };

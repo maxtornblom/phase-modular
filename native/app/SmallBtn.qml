@@ -4,16 +4,19 @@ import QtQuick
 Rectangle {
     id: root
     property alias text: label.text
+    property string icon: ""          // an icon instead of the text; `text` is then the tooltip
     property bool checked: false
     property bool accentText: false   // checked shows orange text (LOOP / ARRANGE) instead of a filled button
     signal clicked
 
-    width: Math.max(36, label.implicitWidth + 22)
-    height: 24
+    width: icon !== "" ? 32 : Math.max(36, label.implicitWidth + 20)
+    height: 26
     radius: 4
     opacity: enabled ? 1 : 0.4
     color: checked && !accentText ? Theme.selected : mouse.containsMouse && enabled ? Theme.hover : Theme.surface
 
-    Text { id: label; anchors.centerIn: parent; color: root.checked && root.accentText ? Theme.accent : Theme.text; font.pixelSize: 11; font.weight: root.checked ? Font.DemiBold : Font.Medium }
+    Icon { visible: root.icon !== ""; anchors.centerIn: parent; name: root.icon; size: 16; color: Theme.text }
+    Tip { text: root.icon !== "" ? root.text : ""; shown: mouse.containsMouse }
+    Text { id: label; visible: root.icon === ""; anchors.centerIn: parent; color: root.checked && root.accentText ? Theme.accent : Theme.text; font.pixelSize: 11; font.weight: root.checked ? Font.DemiBold : Font.Medium }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: root.enabled; onClicked: root.clicked() }
 }

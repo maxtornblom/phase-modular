@@ -2,6 +2,8 @@
 // device thread. Question this answers: does JUCE audio run next to Qt's event loop?
 #pragma once
 
+#include "Metronome.h"
+
 #include <phase/Engine.h>
 
 #include <juce_audio_devices/juce_audio_devices.h>
@@ -28,6 +30,7 @@ public:
     juce::AudioDeviceManager& manager() { return devices_; }
     /** The newest n mono samples of what the device plays (oldest first), for the level display. Any thread. */
     void copyRecent(float* dst, int n) const noexcept;
+    Metronome metronome; // (set from the message thread)
 
 private:
     void audioDeviceAboutToStart(juce::AudioIODevice*) override;

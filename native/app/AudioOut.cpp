@@ -54,6 +54,7 @@ void AudioOut::audioDeviceIOCallbackWithContext(const float* const*, int, float*
     auto w = ringWrite_.load(std::memory_order_relaxed);
     for (int i = 0; i < n; ++i) ring_[(w++) & (kRing - 1)].store(0.5f * (left_[(size_t) i] + right_[(size_t) i]), std::memory_order_relaxed);
     ringWrite_.store(w, std::memory_order_release);
+    metronome.process(engine_.transport(), left_.data(), right_.data(), n, sampleRate_.load(std::memory_order_relaxed)); // after the display's copy: a click is not part of the sound
     // channel 0 = L, 1 = R, any further channels silent; a mono device gets the fold 0.5 * (L + R)
     for (int ch = 0; ch < numOut; ++ch)
     {

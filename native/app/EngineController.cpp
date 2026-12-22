@@ -184,6 +184,8 @@ bool EngineController::show(const LoadedPatch& p)
         return false;
     }
     engine_.setSnapshot(p.snapshot);
+    bpm_ = p.snapshot.bpm;
+    if (audio_) audio_->metronome.bpm = bpm_;
     // Rebuild the QML models only when the modules or cables changed; a knob turn only fires paramChanged.
     // (module positions are not part of the structure: a move updates the QML items in place through positionChanged)
     QVariantMap positions;
@@ -271,6 +273,7 @@ bool EngineController::openAudio()
     audio_ = std::make_unique<AudioOut>(engine_);
     audioError_ = QString::fromStdString(audio_->open());
     if (!audioError_.isEmpty()) audio_.reset();
+    if (audio_) { audio_->metronome.bpm = bpm_; audio_->metronome.on = settings_.value("metronome").toBool(); }
     emit changed();
     return audio_ != nullptr;
 }
@@ -367,6 +370,7 @@ void EngineController::refreshSettings()
 {
     settings_ = js_.evaluate("phase.settings.get()").toVariant().toMap();
     engine_.setOutputLevel((float) settings_.value("outputLevel", 1.0).toDouble());
+    if (audio_) audio_->metronome.on = settings_.value("metronome").toBool();
     emit settingsChanged();
 }
 

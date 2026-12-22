@@ -62,7 +62,7 @@ export function splitAt(clips: Clip[], bar: number): Clip[] {
   return normalizeClips([...clips.filter((x) => x !== c), { ...c, len: bar - c.start, fadeOut: undefined }, { ...c, start: bar, len: clipEnd(c) - bar, glide: undefined, fadeIn: undefined }]);
 }
 
-/** Lanes of an old-style song: consecutive sections in which a track is not muted become one clip. */
+/** Lanes of an old-style song: consecutive sections in which a track is not muted, and plays the same variant, become one clip. */
 export function songToLanes(song: Song, trackIds: string[]): Lanes {
   const lanes: Lanes = {};
   for (const id of trackIds) lanes[id] = [];
@@ -72,8 +72,9 @@ export function songToLanes(song: Song, trackIds: string[]): Lanes {
       if (part.muted.includes(id)) continue;
       const lane = lanes[id];
       const last = lane[lane.length - 1];
-      if (last && clipEnd(last) === at) last.len += part.bars;
-      else lane.push({ start: at, len: part.bars });
+      const variant = part.variants?.[id];
+      if (last && clipEnd(last) === at && last.variant === variant) last.len += part.bars;
+      else lane.push({ start: at, len: part.bars, ...(variant ? { variant } : {}) });
     }
     at += part.bars;
   }

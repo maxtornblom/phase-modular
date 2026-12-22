@@ -3,47 +3,46 @@ import type { Genre } from '../genres';
 import { Rng } from '../rng';
 import { DRUM_LANES, type DrumPattern, type ModuleState, type NotePattern, type ParamValue } from '../types';
 import { generateDrums } from './drums';
+import { bestOf, musicality, writeAcid } from './phrases';
 import { generateBass, generateLead, generateSequence } from './melodic';
 
 type P = Record<string, ParamValue>;
 const r2 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** Regenerate only the pattern of a module from its current params. */
-/** A random acid line: 16 steps over minor-ish semitones, some rests, octave jumps, accents and slides. */
-export function generateAcidLine(rng: Rng): NotePattern {
-  const notes = [0, 0, 0, 3, 5, 7, 7, 10, 12];
-  const steps = Array.from({ length: 16 }, (_, i) => ({
-    w: i === 0 || rng.chance(0.75) ? 1 : 0,
-    deg: rng.pick(notes),
-    oct: rng.chance(0.15) ? 1 : rng.chance(0.1) ? -1 : 0,
-    len: 1,
-    acc: rng.chance(0.25),
-    slide: rng.chance(0.2),
-  }));
-  return { kind: 'notes', length: 16, steps };
-}
+/** Note pools of acid lines, in semitones, root first: minor, phrygian, blues, bare fifths and octaves. */
+const ACID_POOLS = [[0, 12, 3, 7, 10], [0, 1, 12, 7], [0, 3, 5, 6, 10], [0, 12, 7], [0, 10, 12, 3], [0, 3, 7, 12, 5]];
+/** A random acid line: a short cell that repeats and turns, octave jumps, accents and slides. */
+export const generateAcidLine = (rng: Rng): NotePattern => writeAcid(rng, rng.pick(ACID_POOLS));
 
 /** A random STEPSEQ / SEQ16 line: notes of a minor scale, a few rests; STEPSEQ also accents and ratchets (the slide flag). */
 export function generateStepLine(rng: Rng, extras: boolean): NotePattern {
-  const notes = [0, 2, 3, 5, 7, 8, 10, 12];
-  const steps = Array.from({ length: 16 }, (_, i) => ({
-    w: i === 0 || rng.chance(0.7) ? 1 : 0,
-    deg: rng.pick(notes),
-    oct: rng.chance(0.1) ? 1 : 0,
-    len: 1,
-    acc: extras && rng.chance(0.2),
-    slide: extras && rng.chance(0.1),
-  }));
-  return { kind: 'notes', length: 16, steps };
+  const minor = [0, 2, 3, 5, 7, 8, 10];
+  return bestOf(6, () => {
+    const cell = rng.pick([4, 6, 8, 8]);
+    const figure = Array.from({ length: cell }, (_, i) => ({ on: i === 0 || rng.chance(0.65), n: 0 }));
+    let n = rng.pick([0, 0, 2, 4]);
+    for (const f of figure) {
+      f.n = n;
+      n = Math.max(0, Math.min(7, n + rng.pick([-2, -1, -1, 0, 1, 1, 2, 4])));
+    }
+    const steps = Array.from({ length: 16 }, (_, i) => {
+      const f = figure[i % cell];
+      const at = i >= 12 && rng.chance(0.4) ? rng.int(0, 5) : f.n;
+      return { w: f.on ? 1 : 0, deg: at === 7 ? 12 : minor[at], oct: 0, len: 1, acc: extras && (i % 4 === 0 ? rng.chance(0.4) : rng.chance(0.1)), slide: extras && rng.chance(0.08) };
+    });
+    return { kind: 'notes', length: 16, steps } as NotePattern;
+  }, (p) => musicality({ ...p, steps: p.steps.map((x) => ({ ...x, deg: x.deg === 12 ? 7 : minor.indexOf(x.deg) })) }));
 }
 
 /** A random arpeggio grid for CHORD ARP (rows R 3 5 ^R ^3 ^5 in the drum lanes): one chord note per step, a few rests. */
 export function generateArpGrid(rng: Rng): DrumPattern {
   const lanes = Object.fromEntries(DRUM_LANES.map((l) => [l, { w: Array(16).fill(0), v: Array(16).fill(0.8) }])) as DrumPattern['lanes'];
-  const shape = rng.pick(['up', 'updown', 'random'] as const);
+  const shape = rng.pick(['up', 'down', 'updown', 'random', 'cell', 'cell'] as const);
+  const cell = Array.from({ length: rng.pick([3, 4, 5, 6, 8]) }, () => rng.int(0, 5));
+  const rests = rng.pick([[], [3, 11], [2, 5, 10, 13], [6, 7, 14, 15], [1, 4, 7, 9, 12, 15], [5, 13], [3, 7, 11, 15]]);
   for (let i = 0; i < 16; i++) {
-    if (i > 0 && rng.chance(0.15)) continue; // a rest
-    const row = shape === 'up' ? i % 6 : shape === 'updown' ? [0, 1, 2, 3, 4, 5, 4, 3, 2, 1][i % 10] : rng.int(0, 5);
+    if (rests.includes(i)) continue;
+    const row = shape === 'up' ? i % 6 : shape === 'down' ? 5 - (i % 6) : shape === 'cell' ? cell[i % cell.length] : shape === 'updown' ? [0, 1, 2, 3, 4, 5, 4, 3, 2, 1][i % 10] : rng.int(0, 5);
     lanes[DRUM_LANES[row]].w[i] = 1;
     lanes[DRUM_LANES[row]].v[i] = i % 4 === 0 ? 1 : 0.75;
   }
@@ -63,6 +62,7 @@ export function generateMultiSeq(rng: Rng, edit: number, old?: NotePattern): Not
   return { kind: 'notes', length: 64, steps };
 }
 
+/** Regenerate only the pattern of a module from its current params. */
 export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['pattern'] {
   const p = m.params;
   switch (m.type) {
@@ -244,6 +244,12 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     // long, regenerating echoes and a wet space; the bass stays tight under them
     if (m.type === 'delay') Object.assign(p, { time: rng.pick(['0.75', '1', '1.5', '2']), feedback: R(0.5, 0.76), mix: R(0.4, 0.7), pingpong: rng.chance(0.4) });
     if (m.type === 'reverb') Object.assign(p, { size: R(3, 7), mix: R(0.3, 0.55) });
+    // the chords are the light in a dub mix: bright, up front; the bass is round but has a body above the sub
+    if (m.type === 'bass') Object.assign(p, { level: R(0.56, 0.66), sub: R(0.3, 0.5), cutoff: R(320, 800), drive: R(0.12, 0.3), wave: rng.pick(['triangle', 'triangle', 'saw']) });
+    if (m.type === 'lead') Object.assign(p, { level: R(0.5, 0.62), cutoff: R(2200, 5500), attack: 0.002, wave: rng.pick(['saw', 'square']) });
+    if (m.type === 'pad') Object.assign(p, { level: R(0.36, 0.48), cutoff: R(1600, 3800) });
+    if (m.type === 'drums') Object.assign(p, { hatLevel: R(0.5, 0.65), ohhLevel: R(0.42, 0.55), percLevel: R(0.42, 0.55), hatTone: R(0.55, 0.85), density: R(0.6, 0.8) });
+    if (m.type === 'bass' || m.type === 'lead') p.density = R(0.65, 0.85);
   }
   if ((g.family ?? g.id) === 'chaos') {
     // random note dropping everywhere, wild fast modulation

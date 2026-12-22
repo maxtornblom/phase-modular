@@ -9,7 +9,7 @@ import { Rng } from '../rng';
 import { createSongPart, songRole, songTracks } from '../song';
 import { generateArpGrid } from './params';
 import type { Genre } from '../genres';
-import type { AutoLane, AutoPoint, Cable, ModuleState, ModuleType, Patch, Song } from '../types';
+import type { AutoLane, AutoPoint, Cable, Development, ModuleState, ModuleType, Patch, Song, SongPart, Variant } from '../types';
 
 /** How likely each melodic part gets its own slow cutoff LFO, per genre family (default 0.55). */
 const MOTION: Record<string, number> = {
@@ -45,6 +45,71 @@ export function addMotion(p: Patch, g: Genre, rng: Rng): Patch {
 }
 
 type Section = { name: string; bars: number; plays: ModuleType[] };
+
+/** Styles made of figures that repeat exactly: fills are rare there. */
+const STEADY = ['krautrock', 'motorik', 'ambient', 'minimalwave'];
+const DEVELOPS: ModuleType[] = ['drums', 'drumseq', 'bass', 'acidseq', 'lead', 'chordarp'];
+
+/**
+ * Lets the sections of a generated song play their parts differently: the second half of a long section and the later drops
+ * answer and lift what the first one played, a strip or a break thins it out, and the last bar before the band comes back is a fill.
+ */
+function developSections(p: Patch, song: Song, g: Genre, rng: Rng): Patch {
+  const fam = g.family ?? g.id;
+  const tracks = songTracks(p).filter((m) => DEVELOPS.includes(m.type) && m.rack !== 'master' && !m.locked && m.pattern);
+  const made = new Map<string, Variant[]>();
+  const use = (part: SongPart, m: ModuleState, how: Development['how']) => {
+    if (part.muted.includes(m.id)) return;
+    const list = made.get(m.id) ?? [];
+    let v = list.find((x) => x.from!.how === how);
+    if (!v) {
+      v = { id: newId('var'), name: { lift: 'Lift', strip: 'Strip', answer: 'Answer', fill: 'Fill' }[how], params: {}, from: { how, seed: rng.seed() } };
+      made.set(m.id, [...list, v]);
+    }
+    part.variants = { ...part.variants, [m.id]: v.id };
+  };
+  const role = (m: ModuleState) => songRole(m.type);
+  const drums = tracks.filter((m) => role(m) === 'drums');
+  const tune = tracks.filter((m) => role(m) === 'lead');
+  const bass = tracks.filter((m) => role(m) === 'bass');
+  const parts: SongPart[] = [];
+  let big = 0;
+  song.parts.forEach((part, i) => {
+    const loud = /Groove|Riddim|Full|Drop|Bloom/.test(part.name);
+    const halves = part.bars >= 16 ? [part.bars / 2, part.bars / 2] : [part.bars];
+    halves.forEach((bars, h) => {
+      const next = h + 1 < halves.length ? part : song.parts[(i + 1) % song.parts.length];
+      const s: SongPart = h === 0 ? { ...part, bars } : { ...createSongPart(`${part.name} +`, bars, part.muted) };
+      const pass = big + h; // how often the band has played: first as written, then answered, then lifted too
+      if (loud && pass > 0) {
+        if (pass > 1 && fam !== 'ambient') for (const m of drums) use(s, m, 'lift');
+        for (const m of tune) if (pass % 2 === 1 || pass > 2) use(s, m, 'answer');
+        for (const m of bass) use(s, m, pass % 2 === 1 ? 'answer' : 'lift');
+      } else if (/Strip/.test(part.name)) for (const m of [...drums, ...bass]) use(s, m, 'strip');
+      else if (/Break|Air|Dub/.test(part.name)) {
+        for (const m of tune) use(s, m, 'answer');
+        for (const m of drums) use(s, m, 'strip');
+      }
+      parts.push(s);
+      // the last bar: a fill, when the drums play on into the next section
+      const hitters = drums.filter((m) => !next.muted.includes(m.id) && !s.muted.includes(m.id));
+      if (s.bars >= 4 && hitters.length && rng.chance(STEADY.includes(fam) ? 0.2 : 0.8)) {
+        s.bars -= 1;
+        const fill: SongPart = { ...createSongPart('Fill', 1, s.muted), ...(s.variants ? { variants: { ...s.variants } } : {}) };
+        for (const m of hitters) use(fill, m, 'fill');
+        parts.push(fill);
+      }
+    });
+    if (loud) big += halves.length;
+  });
+  return { ...p, song: { ...song, parts }, modules: p.modules.map((m) => (made.has(m.id) ? { ...m, variants: [...(m.variants ?? []), ...made.get(m.id)!] } : m)) };
+}
+
+/** A generated rack with its song: the sections, each part developed from one to the next. */
+export function addSong(p: Patch, g: Genre, rng: Rng): Patch {
+  const song = arrangeSong(p, g, rng);
+  return song.enabled ? developSections(p, song, g, rng.fork(0xde7e109)) : { ...p, song };
+}
 
 /** Section plans per family; every one opens with the groove (drums + bass) and loops. */
 function plan(g: Genre, rng: Rng): Section[] {
@@ -166,7 +231,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
 
   if (!has('pad')) {
     const movement = STABS.includes(fam) ? 'stab' : PULSES.includes(fam) ? 'pulse' : 'swell';
-    const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(rng.range(900, 2600)), level: R(0.22, 0.32) });
+    const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(dub ? rng.range(1800, 3800) : rng.range(900, 2600)), level: dub ? R(0.34, 0.44) : R(0.22, 0.32) });
     const rv = add('reverb', 960, { size: R(2, 4.5), mix: R(0.3, 0.45), stereo: 'stereo' });
     wire(clock, 'out', pad, 'clk');
     if (movement === 'stab') {
@@ -245,7 +310,7 @@ export function addTransitions(p: Patch, rng: Rng): Patch {
   const lanes: AutoLane[] = [];
   const modules = [...p.modules];
   const cables = [...p.cables];
-  const drops = parts.map((part, i) => (/Drop|Full|Bloom/.test(part.name) && i > 0 ? starts[i] : -1)).filter((b) => b >= 4);
+  const drops = parts.map((part, i) => (/(Drop|Full|Bloom)[ 0-9]*$/.test(part.name) && i > 0 ? starts[i] : -1)).filter((b) => b >= 4);
   if (drops.length) {
     const y = Math.max(...modules.filter((m) => m.rack !== 'master').map((m) => m.y + estimateHeight(m.type))) + 60;
     const riser: ModuleState = { ...createModule('noise', 250, y), params: { ...createModule('noise', 0, 0).params, colour: 'white', level: 0, tone: 2000 } };
@@ -267,7 +332,7 @@ export function addTransitions(p: Patch, rng: Rng): Patch {
   if (pad && br > 0 && typeof pad.params.cutoff === 'number') {
     const base = pad.params.cutoff;
     const from = starts[br];
-    const to = from + parts[br].bars;
+    const to = from + parts[br].bars + (parts[br + 1]?.name === 'Fill' ? 1 : 0);
     lanes.push({
       id: newId('auto'), module: pad.id, param: 'cutoff',
       points: [{ bar: 0, v: base, hold: true }, { bar: from, v: Math.round(base * 0.3) }, { bar: to - tick, v: Math.round(Math.min(8000, base * 2)) }, { bar: to, v: base }],

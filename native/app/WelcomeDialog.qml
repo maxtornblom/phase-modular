@@ -26,7 +26,7 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 860); height: Math.min(parent.height - 60, 640); radius: 12
+        width: Math.min(parent.width - 60, 980); height: Math.min(parent.height - 60, 700); radius: 10
         color: Theme.bg; border.width: 1; border.color: Theme.hover
         MouseArea { anchors.fill: parent }
 
@@ -36,9 +36,9 @@ Item {
             Rectangle { x: parent.width - 12; width: 12; height: parent.height; color: parent.color }
             Column {
                 x: 20; y: 24; width: parent.width - 40; spacing: 10
-                Text { text: "WHAT'S NEW"; color: "#ff5a1f"; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1 }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.text2; font.pixelSize: 13; text: "A native interface: it draws on the GPU and stays smooth while it plays. Mixer with variations, Arrange lanes with variation clips and glides, export to WAV, stems and MIDI." }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 12; text: "Tip: pick a style, press Random, then use the part buttons to change one part at a time." }
+                Text { text: "What's new"; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.text2; font.pixelSize: 13; text: "Random tracks with real sections: parts answer each other, drops lift, and fills lead from one to the next. A good take is ready for every style before you press it." }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 12; text: "Tidy cables run in lanes between the rows (L), each cable has its own colour, and there is a metronome (M).\n\nTip: pick a style, press Random, then use the part buttons to change one part at a time." }
             }
         }
 
@@ -59,7 +59,7 @@ Item {
                     Rectangle {
                         required property var modelData
                         required property int index
-                        width: (actions.width - 20) / 3; height: 60; radius: 10
+                        width: (actions.width - 20) / 3; height: 60; radius: 7
                         color: modelData.primary ? "#ff5a1f" : am.containsMouse ? Theme.hover : Theme.surface
                         Column {
                             x: 14; anchors.verticalCenter: parent.verticalCenter
@@ -96,7 +96,7 @@ Item {
                 contentHeight: grid.height; clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                Text { visible: root.cards[root.tab].length === 0; width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 12; text: "Nothing saved yet. Store a rack from the side bar (My presets) and it shows up here." }
+                Text { visible: root.cards[root.tab].length === 0; width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 12; text: "Nothing saved yet. Store a project from the left column (Projects) and it shows up here." }
                 Flow {
                     id: grid
                     width: parent.width - 12; spacing: 10
@@ -105,26 +105,11 @@ Item {
                         Rectangle {
                             required property var modelData
                             required property int index
-                            width: (grid.width - 20) / 3; height: 130; radius: 10
+                            width: (grid.width - 20) / 3; height: 142; radius: 7
                             color: cm.containsMouse ? Theme.selected : Theme.surface
-                            Item { // the rack drawn as boxes
-                                id: thumb
-                                x: 10; y: 10; width: parent.width - 20; height: 66
-                                readonly property real k: Math.min(width / Math.max(1, modelData.thumb.w), height / Math.max(1, modelData.thumb.h))
-                                Repeater {
-                                    model: modelData.thumb.boxes
-                                    Rectangle {
-                                        required property var modelData
-                                        x: (thumb.width - thumb.parent.modelData.thumb.w * thumb.k) / 2 + modelData.x * thumb.k
-                                        y: (thumb.height - thumb.parent.modelData.thumb.h * thumb.k) / 2 + modelData.y * thumb.k
-                                        width: Math.max(2, modelData.w * thumb.k); height: Math.max(2, modelData.h * thumb.k)
-                                        radius: 2; color: Theme.hover; border.width: 1; border.color: Qt.darker(modelData.color, 1.5)
-                                        Rectangle { width: parent.width; height: 2; color: modelData.color }
-                                    }
-                                }
-                            }
-                            Text { x: 12; y: 84; width: parent.width - 24; text: modelData.name; color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                            Text { x: 12; y: 104; width: parent.width - 24; text: modelData.sub; color: Theme.dim; font.pixelSize: 10; elide: Text.ElideRight }
+                            RackThumb { x: 1; y: 1; width: parent.width - 2; height: 92; rack: modelData.thumb }
+                            Text { x: 12; y: 98; width: parent.width - 24; text: modelData.name; color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                            Text { x: 12; y: 117; width: parent.width - 24; text: modelData.sub; color: Theme.dim; font.pixelSize: 10; elide: Text.ElideRight }
                             MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.go(() => engine.act("welcome.load", [root.tab, index])) }
                         }
                     }

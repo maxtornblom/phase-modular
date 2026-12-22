@@ -110,6 +110,10 @@ Item {
                     Choice { menu: root.menu; current: root.s.cableStyle || "curved"; options: [{ value: "curved", label: "Curved" }, { value: "straight", label: "Straight" }, { value: "tidy", label: "Tidy lanes" }]; onPicked: (v) => root.engine.setSetting("cableStyle", v) }
                 }
                 Row2 {
+                    label: "Cable colours"; hint: "By signal: orange audio, blue notes, green clock, red gates, purple modulation"
+                    Choice { menu: root.menu; current: root.s.cableColors || "each"; options: [{ value: "each", label: "Each its own" }, { value: "signal", label: "By signal" }]; onPicked: (v) => root.engine.setSetting("cableColors", v) }
+                }
+                Row2 {
                     label: "Show activity meters"
                     Switch2 { on: root.s.showMeters !== false; onToggled: (v) => root.engine.setSetting("showMeters", v) }
                 }

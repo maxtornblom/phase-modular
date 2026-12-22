@@ -29,6 +29,12 @@ Rectangle {
                 hovered: hT.hovered
                 width: row.width + 20
                 HoverHandler { id: hT; cursorShape: Qt.PointingHandCursor }
+                // the rack's notes and hits kick the meter up, it falls back by itself
+                readonly property var mine: { const ids = {}; for (const m of root.engine.layout) if ((m.rack || "main") === modelData.id) ids[m.id] = true; return ids }
+                property real kick: 0
+                Connections { target: root.engine; enabled: Prefs.showMeters; function onActivity(id, v) { if (tab.mine[id] && !tab.modelData.off) tab.kick = Math.max(tab.kick, Math.min(1, 0.3 + Math.abs(v) * 0.4)) } }
+                FrameAnimation { running: tab.kick > 0; onTriggered: tab.kick = tab.kick < 0.02 ? 0 : tab.kick * 0.9 }
+                Rectangle { x: 12; y: 24; width: 52; height: 2; radius: 1; color: Theme.line; Rectangle { width: parent.width * tab.kick; height: 2; radius: 1; color: "#3fc25a" } }
 
                 Row {
                     id: row

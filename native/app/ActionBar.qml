@@ -53,7 +53,7 @@ Item {
                         Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 1.5; color: tab.modelData.color }
                         Text { id: tl; anchors.verticalCenter: parent.verticalCenter; text: tab.modelData.label; color: tab.on || tm.containsMouse ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: tab.on ? Font.DemiBold : Font.Medium }
                     }
-                    MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.run("phase.actions.randomizeAll('" + tab.modelData.id + "')") }
+                    MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; onContainsMouseChanged: root.engine.expectStyle(containsMouse ? tab.modelData.id : ""); cursorShape: Qt.PointingHandCursor; onClicked: root.engine.run("phase.actions.randomizeAll('" + tab.modelData.id + "')") }
                 }
             }
         }

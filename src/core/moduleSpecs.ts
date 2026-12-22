@@ -98,6 +98,8 @@ export const DRUM_STYLES = optsL(
   ['ebm', 'EBM'],
   ['bigbeat', 'BigBt'],
   ['electronic', 'Elec'],
+  ['onedrop', '1Drop'],
+  ['steppers', 'Step'],
 );
 
 export const BASS_STYLES = optsL(
@@ -114,6 +116,7 @@ export const BASS_STYLES = optsL(
   ['reese', 'Reese'],
   ['stepbass', 'Step'],
   ['robot', 'Robot'],
+  ['dub', 'Dub'],
 );
 
 export const SPECS: Record<ModuleType, ModuleSpec> = {
@@ -935,7 +938,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   chanceseq: {
     type: 'chanceseq',
-    label: 'Chance Seq',
+    label: 'Maybe Seq',
     short: 'CHS',
     category: 'source',
     color: '#ffd166',
@@ -955,7 +958,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   perc4: {
     type: 'perc4',
-    label: 'Perc 4',
+    label: 'Perc Quad',
     short: 'PC4',
     category: 'source',
     color: '#ff9f7a',
@@ -1000,7 +1003,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   fracture: {
     type: 'fracture',
-    label: 'Fracture',
+    label: 'Shards',
     short: 'FRC',
     category: 'source',
     color: '#ff9a8b',
@@ -1022,7 +1025,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   rawvcf: {
     type: 'rawvcf',
-    label: 'Raw VCF',
+    label: 'Dirty Filter',
     short: 'RVF',
     category: 'effect',
     color: '#8ecae6',
@@ -1056,7 +1059,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   multifold: {
     type: 'multifold',
-    label: 'Multifold',
+    label: 'Twin Fold',
     short: 'MFD',
     category: 'effect',
     color: '#ffb4a2',
@@ -1073,7 +1076,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   carve: {
     type: 'carve',
-    label: 'Carve',
+    label: 'Strike Filter',
     short: 'CRV',
     category: 'effect',
     color: '#8ecae6',
@@ -1126,7 +1129,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   morphfilter: {
     type: 'morphfilter',
-    label: 'Morph Filter',
+    label: 'Peak Filter',
     short: 'MPF',
     category: 'effect',
     color: '#8ecae6',
@@ -1144,7 +1147,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   morphxy: {
     type: 'morphxy',
-    label: 'Morph XY',
+    label: 'XY Filter',
     short: 'MXY',
     category: 'effect',
     color: '#8ecae6',
@@ -1166,7 +1169,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   sieve: {
     type: 'sieve',
-    label: 'Sieve',
+    label: 'Notch Bank',
     short: 'SIV',
     category: 'effect',
     color: '#8ecae6',
@@ -1190,7 +1193,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   xmod: {
     type: 'xmod',
-    label: 'XMod',
+    label: 'Cross Mod',
     short: 'XMD',
     category: 'effect',
     color: '#ffb4a2',
@@ -1241,7 +1244,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   sliderseq: {
     type: 'sliderseq',
-    label: 'Slider Seq',
+    label: 'Fader Seq',
     short: 'SLS',
     category: 'source',
     color: '#ffd166',
@@ -1273,7 +1276,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   metroseq: {
     type: 'metroseq',
-    label: 'Metro Seq',
+    label: 'Stage Seq',
     short: 'MSQ',
     category: 'source',
     color: '#ffd166',
@@ -1343,7 +1346,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   coin: {
     type: 'coin',
-    label: 'Coin',
+    label: 'Either Or',
     short: 'CON',
     category: 'utility',
     color: '#ffd166',
@@ -1354,7 +1357,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   twindrum: {
     type: 'twindrum',
-    label: 'Twin Drum',
+    label: 'Duo Drum',
     short: 'TWD',
     category: 'source',
     color: '#ff6b6b',
@@ -1376,7 +1379,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   randmem: {
     type: 'randmem',
-    label: 'Rand Mem',
+    label: 'Memory Dice',
     short: 'RNM',
     category: 'source',
     color: '#ffd166',
@@ -1435,7 +1438,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   multiseq: {
     type: 'multiseq',
-    label: 'Multiseq',
+    label: 'Quad Seq',
     short: 'MSQ',
     category: 'source',
     color: '#ffd166',

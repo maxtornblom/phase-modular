@@ -144,10 +144,18 @@ export interface DrumPattern {
 
 export type Pattern = NotePattern | DrumPattern;
 
-/** A stored alternative state of one module (full params and pattern), played by Arrange clips. */
+/** How a section's version of a part is made from the part itself (generate/develop.ts). */
+export interface Development {
+  how: 'lift' | 'strip' | 'answer' | 'fill';
+  seed: number;
+}
+
+/** A stored alternative state of one module, played by Arrange clips: full params and pattern, or (`from`) the module's
+ *  own knobs with its pattern developed; `params` then holds only what differs. */
 export interface Variant {
   id: string;
   name: string;
+  from?: Development;
   params: Record<string, ParamValue>;
   pattern?: Pattern;
 }

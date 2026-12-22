@@ -3,7 +3,7 @@ import { generateProgression } from '../core/generate/melodic';
 import { randomParams, randomizeModule as randomizeOne, regeneratePattern } from '../core/generate/params';
 import { addVoice, rhythmsOf, soloVoice, voiceOf, type VoicePart } from '../core/generate/voices';
 import { addPartSetup, buildSetup, factoryPreset } from '../core/generate/setup';
-import { getGenre } from '../core/genres';
+import { GENRES, getGenre } from '../core/genres';
 import { SPECS, portDef } from '../core/moduleSpecs';
 import { clearBelow, freeSpot, overlapping, snap, tidy } from '../core/layout';
 import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
@@ -521,10 +521,16 @@ function rolled(whole: Patch, genre: string | undefined, seed?: number): Patch {
   return { ...next, song: remapSongIds(whole.song, whole.modules, next.modules) };
 }
 
-// Auditions: while a rack plays, the app renders a few seeds for the next Random press and keeps the best sounding one
+// Auditions: the app renders a few seeds for the next Random press of each style and keeps the best sounding one
 // (setNextRoll). A seed only holds while everything the generator starts from is the same: that is what the key says.
-let rolls = 0;
-let nextRoll: { key: string; seed: number } | null = null;
+interface NextRoll {
+  key: string;
+  seed?: number;
+  /** all its candidates were heard */
+  done: boolean;
+}
+const nextRolls = new Map<string, NextRoll>();
+const turns = new Map<string, number>(); // presses per style: a take is used once
 
 /** What the next Random of this style depends on ('' = nothing to audition: the free-form styles have no rules to judge by). */
 export function auditionKey(genre?: string): string {
@@ -535,27 +541,52 @@ export function auditionKey(genre?: string): string {
   const kept = p.modules.filter((m) => rackOf(m) === rack && m.locked);
   const ids = new Set(kept.map((m) => m.id));
   const cables = p.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module));
-  return JSON.stringify([rolls, g, p.genre, p.bpm, rack, kept, cables, respectsHarmonyLock(p) ? [p.key, p.scale, p.harmony] : 0, p.master]);
+  return JSON.stringify([g, g === p.genre ? p.bpm : 0, rack, kept, cables, respectsHarmonyLock(p) ? [p.key, p.scale, p.harmony] : 0, p.master]);
+}
+
+/** The style to audition next: the one about to be pressed, the current one, then the others. null = all are ready. */
+export function nextAudition(expected?: string): { genre: string; key: string; urgent: boolean; turn: number } | null {
+  const now = store.get().patch.genre;
+  const order = [expected, now, ...GENRES.map((g) => g.id)].filter((g, i, all): g is string => !!g && all.indexOf(g) === i && GENRES.some((x) => x.id === g));
+  for (const genre of order) {
+    const key = auditionKey(genre);
+    const have = nextRolls.get(genre);
+    if (key && !(have?.key === key && have.done)) return { genre, key, urgent: genre === expected || genre === now, turn: turns.get(genre) ?? 0 };
+  }
+  return null;
 }
 
 /** The rack that seed would give, on its own and with every part playing. */
-export function auditionPatch(seed: number): Patch {
-  const p = rolled(store.get().patch, undefined, seed);
+export function auditionPatch(seed: number, genre?: string): Patch {
+  const p = rolled(store.get().patch, genre, seed);
   const rack = currentRack();
   const modules = p.modules.filter((m) => rackOf(m) === rack);
   const ids = new Set(modules.map((m) => m.id));
   return { ...p, modules, cables: p.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module)), mixer: undefined, song: { enabled: false, parts: [] } };
 }
 
+const genreOfKey = (key: string): string => String((JSON.parse(key) as unknown[])[0]);
+
+/** The best seed so far for the style this key belongs to. */
 export function setNextRoll(key: string, seed: number) {
-  nextRoll = { key, seed };
+  if (key) nextRolls.set(genreOfKey(key), { key, seed, done: false });
+}
+
+/** Every candidate for this key was heard. */
+export function auditionDone(key: string) {
+  if (!key) return;
+  const genre = genreOfKey(key);
+  const have = nextRolls.get(genre);
+  nextRolls.set(genre, { ...(have?.key === key ? have : {}), key, done: true });
 }
 
 export function randomizeAll(genre?: string) {
   const first = store.get().patch.modules.length <= 1;
-  const seed = nextRoll && nextRoll.key === auditionKey(genre) ? nextRoll.seed : undefined;
-  nextRoll = null;
-  rolls++;
+  const id = genre ?? store.get().patch.genre;
+  const ready = nextRolls.get(id);
+  const seed = ready && ready.key === auditionKey(genre) ? ready.seed : undefined;
+  nextRolls.delete(id);
+  turns.set(id, (turns.get(id) ?? 0) + 1);
   store.updatePatch((whole) => rolled(whole, genre, seed));
   if (first || genre) requestFit();
 }

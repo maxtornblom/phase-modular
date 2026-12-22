@@ -23,6 +23,7 @@
 
 #include <deque>
 #include <QHash>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -155,6 +156,7 @@ public:
     void setExportSeed(uint64_t s) { exportSeed_ = s; }
     /** While a rack plays, render a few candidates for the next Random press in the background and keep the best one. */
     Q_INVOKABLE void setAuditions(bool on);
+    Q_INVOKABLE void expectStyle(const QString& genre);   // the mouse is over this style's tab: have a good take ready
     /** Headless: the same choice for the next Random press, made right now. Returns the best penalty (-1 = none). */
     double auditionNow(int candidates, uint32_t firstSeed);
     Q_INVOKABLE void setAutosaveAllowed(bool on) { autosaveAllowed_ = on; if (!on) autosaveTimer_.stop(); }
@@ -258,6 +260,11 @@ private:
     struct Audition;
     void scheduleAudition();
     void startAudition();
+    void makeCandidate();
+    std::function<void()> auditionWorker(Audition* job);
+    void heard(Audition* job, uint32_t seed, double penalty);
+    double bpm_ = 120;
+    QString expected_;               // the style under the mouse
     QTimer auditionTimer_;
     bool auditions_ = false;
     std::shared_ptr<Audition> audition_;

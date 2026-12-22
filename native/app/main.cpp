@@ -518,6 +518,28 @@ int main(int argc, char* argv[])
             check(!rack->isVisible(), "the mixer view replaces the racks");
             click("view-racks");
             check(rack->isVisible(), "and the racks come back");
+            {
+                auto* scope = findItem(w->contentItem(), "scope");
+                const double wide = scope ? scope->width() : 0;
+                int moved = 0, changes = 0, last = -1;
+                ctrl->play();
+                for (int i = 0; i < 120 && scope; ++i)
+                {
+                    QTest::qWait(25);
+                    if (std::abs(scope->width() - wide) > 0.01) ++moved;
+                    if (ctrl->voices() != last) ++changes, last = ctrl->voices();
+                }
+                ctrl->stop();
+                check(scope && moved == 0 && changes > 3, QString("the bar keeps still while the voice count runs (%1 changes)").arg(changes));
+            }
+            QTest::keyClick(w, Qt::Key_L); QTest::qWait(200);
+            {
+                const QVariantMap routes = rack->property("routes").value<QJSValue>().toVariant().toMap();
+                check(ctrl->eval("phase.settings.get().cableStyle").toString() == "tidy" && routes.size() == rack->property("cables").toList().size() && routes.size() > 10, QString("L tidies the cables: %1 routes").arg(routes.size()));
+            }
+            QTest::keyClick(w, Qt::Key_M); QTest::qWait(100);
+            check(ctrl->eval("phase.settings.get().metronome").toBool(), "M switches the metronome on");
+            QTest::keyClick(w, Qt::Key_M); QTest::qWait(100);
             ctrl->run("phase.actions.newPatch()");
             QTest::qWait(150);
             for (const char* v : { "kick", "hat", "atmos" })

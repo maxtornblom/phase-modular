@@ -144,28 +144,28 @@ Rectangle {
         id: bar0
         x: 0; y: 0; width: parent.width; height: 44; color: Theme.panel
         Row {
-            x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            SmallBtn { text: "LOOP"; accentText: true; checked: !root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [false]) }
-            SmallBtn { text: "ARRANGE"; accentText: true; checked: root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [true]) }
+            x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: bar0.width < 1000 ? 4 : 7
+            SmallBtn { text: "Loop"; accentText: true; checked: !root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [false]) }
+            SmallBtn { text: "Song"; accentText: true; checked: root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [true]) }
             Item { width: 8; height: 1 }
-            SmallBtn { text: "Select"; checked: root.tool === "select"; onClicked: root.tool = "select" }
-            SmallBtn { text: "Draw"; checked: root.tool === "draw"; onClicked: root.tool = "draw" }
-            SmallBtn { text: "Cut"; checked: root.tool === "cut"; onClicked: root.tool = "cut" }
-            SmallBtn { text: "Hand"; checked: root.tool === "hand"; onClicked: root.tool = "hand" }
+            SmallBtn { icon: "cursor"; text: "Select and move (V)"; checked: root.tool === "select"; onClicked: root.tool = "select" }
+            SmallBtn { icon: "pencil"; text: "Draw clips (B)"; checked: root.tool === "draw"; onClicked: root.tool = "draw" }
+            SmallBtn { icon: "scissors"; text: "Cut clips (C)"; checked: root.tool === "cut"; onClicked: root.tool = "cut" }
+            SmallBtn { icon: "hand"; text: "Drag the view (H)"; checked: root.tool === "hand"; onClicked: root.tool = "hand" }
             Item { width: 8; height: 1 }
             SmallBtn { text: root.amount.charAt(0).toUpperCase() + root.amount.slice(1); onClicked: root.amount = root.amount === "subtle" ? "medium" : root.amount === "medium" ? "wild" : "subtle" }
-            SmallBtn { text: "+ VARIATION"; enabled: root.canVary(); onClicked: root.engine.act("song.addVariationToClips", [root.selRefs(), root.amount]) }
-            SmallBtn { text: "ORIGINAL"; enabled: root.canVary(); onClicked: root.engine.act("song.setClipsVariant", [root.selRefs(), null]) }
+            SmallBtn { text: "Variation"; enabled: root.canVary(); onClicked: root.engine.act("song.addVariationToClips", [root.selRefs(), root.amount]) }
+            SmallBtn { text: "Original"; enabled: root.canVary(); onClicked: root.engine.act("song.setClipsVariant", [root.selRefs(), null]) }
             SmallBtn {
                 text: "Glide"; enabled: root.canVary()
                 onClicked: { const g = mapToItem(null, 0, height), refs = root.selRefs(); root.menuRequested([0, 1, 2, 4, 8].map(b => ({ label: b ? "Glide " + b + (b === 1 ? " bar" : " bars") : "Cut (no glide)", run: () => root.engine.act("song.setClipsGlide", [refs, b]) })), g.x, g.y) }
             }
             Item { width: 8; height: 1 }
-            SmallBtn { text: "AUTO-ARRANGE"; onClicked: root.engine.act("song.autoArrangeSong", []) }
+            SmallBtn { text: "Auto-arrange"; onClicked: root.engine.act("song.autoArrangeSong", []) }
             SmallBtn { text: "Clear"; onClicked: root.engine.act("song.clearSong", []) }
             Item { width: 8; height: 1 }
-            SmallBtn { text: "−"; onClicked: root.px = Math.max(5, root.px / 1.25) }
-            SmallBtn { text: "+"; onClicked: root.px = Math.min(60, root.px * 1.25) }
+            SmallBtn { icon: "minus"; text: "Zoom out"; onClicked: root.px = Math.max(5, root.px / 1.25) }
+            SmallBtn { icon: "plus"; text: "Zoom in"; onClicked: root.px = Math.min(60, root.px * 1.25) }
             Text { anchors.verticalCenter: parent.verticalCenter; color: Theme.faint; font.pixelSize: 11; leftPadding: 6; text: root.arr.total > 0 ? root.arr.total + " bars · " + Math.floor(root.seconds() / 60) + ":" + ("0" + root.seconds() % 60).slice(-2) : "" }
         }
     }
@@ -328,7 +328,7 @@ Rectangle {
                             border.width: selected ? 2 : 1
                             border.color: selected ? "#ffffff" : Qt.rgba(Qt.color(lane.modelData.color).r, Qt.color(lane.modelData.color).g, Qt.color(lane.modelData.color).b, 0.9)
                             clip: true
-                            Text { visible: modelData.variant !== undefined && modelData.variant !== null; x: 6; anchors.verticalCenter: parent.verticalCenter; text: root.variantName(lane.modelData.id, modelData.variant); color: "#ffffff"; font.pixelSize: 10; font.weight: Font.DemiBold }
+                            Text { visible: modelData.variant !== undefined && modelData.variant !== null; x: 6; anchors.verticalCenter: parent.verticalCenter; text: root.variantName(lane.modelData.id, modelData.variant); color: Theme.light ? "#3a2a22" : "#ffffff"; elide: Text.ElideRight; width: parent.width - 8; font.pixelSize: 10; font.weight: Font.DemiBold }
                             Rectangle { // fades: the clip darkens towards the silent end
                                 visible: (modelData.fadeIn || 0) > 0; x: 0; width: Math.min(modelData.fadeIn || 0, modelData.len) * root.px; height: parent.height
                                 gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#cc000000" } GradientStop { position: 1; color: "transparent" } }

@@ -2,6 +2,7 @@
 // blend of two). Song parts name the scene they start in and, for glides, a ramp of blended scenes (one per
 // beat) so the engine only has to swap prepared graphs on step boundaries.
 import type { ModuleState, ParamValue, Patch, SongPart, Variant } from '../core/types';
+import { develop } from '../core/generate/develop';
 import type { EngineModuleState } from './protocol';
 
 export interface EngineScene {
@@ -15,6 +16,9 @@ export interface EnginePartScenes {
 /** Modules that variants and scenes apply to (the song-gated tracks). */
 export const VARIANT_TYPES = ['drums', 'bass', 'lead', 'pad'] as const;
 export const isVariantModule = (m: ModuleState): boolean => (VARIANT_TYPES as readonly string[]).includes(m.type);
+
+/** Modules a scene can swap: the tracks with a level, and the sequencers whose sections play other patterns. */
+const SCENE_TYPES: readonly string[] = [...VARIANT_TYPES, 'drumseq', 'acidseq', 'chordarp'];
 
 const MAX_SCENES = 400;
 /** One glide step per beat (4 sixteenths). */
@@ -40,7 +44,11 @@ function resolve(from: string | null, to: string | null, t: number): State {
 }
 
 const baseOf = (m: ModuleState): Variant => ({ id: '', name: '', params: m.params, pattern: m.pattern });
-const variantOf = (m: ModuleState, id: string | null): Variant => (id ? (m.variants ?? []).find((v) => v.id === id) ?? baseOf(m) : baseOf(m));
+function variantOf(m: ModuleState, id: string | null): Variant {
+  const v = id ? (m.variants ?? []).find((x) => x.id === id) : undefined;
+  if (!v) return baseOf(m);
+  return v.from ? { ...v, params: { ...m.params, ...v.params }, pattern: develop(m.pattern, m.type, v.from) } : v;
+}
 
 /** Numbers blend linearly; everything else (choices, switches, patterns) switches at the midpoint. */
 export function blendVariants(a: Variant, b: Variant, t: number): { params: Record<string, ParamValue>; pattern?: Variant['pattern'] } {
@@ -68,7 +76,7 @@ export interface BuiltScenes {
 export function buildScenes(p: Patch): BuiltScenes {
   const out: BuiltScenes = { scenes: [], parts: new Map() };
   if (!p.song.enabled || !p.song.parts.some((x) => x.variants || x.glides || x.fades)) return out;
-  const mods = new Map(p.modules.filter(isVariantModule).map((m) => [m.id, m]));
+  const mods = new Map(p.modules.filter((m) => SCENE_TYPES.includes(m.type)).map((m) => [m.id, m]));
   const index = new Map<string, number>();
 
   const sceneFor = (states: Map<string, State>): number => {
@@ -93,6 +101,7 @@ export function buildScenes(p: Patch): BuiltScenes {
         states.set(id, resolve(g.from, to, (g.offset * STEP + i + 1) / (g.total * STEP)));
       }
       for (const [id, fd] of Object.entries(part.fades ?? {})) {
+        if (!mods.has(id) || !isVariantModule(mods.get(id)!)) continue; // (a sequencer has no level to fade)
         const gain = fadeGain(fd.dir, fd.curve, (fd.offset * STEP + (blendIndex ?? 0) + 1) / (fd.total * STEP));
         const was: State = states.get(id) ?? { kind: 'base' };
         states.set(id, gain >= 0.999 ? was : { ...was, gain: Math.round(gain * 1000) / 1000 });

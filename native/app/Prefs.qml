@@ -6,6 +6,7 @@ QtObject {
     property real knobSensitivity: 1
     property bool straightCables: false
     property bool tidyCables: false    // hanging cables, each in its own lane so parallel ones do not lie on top of each other
+    property bool ownCableColors: true // each cable its own colour, or (false) one per kind of signal
     property bool showMeters: true
     property bool showScope: true      // the sound display in the bottom bar
     property real cableAlpha: 0.9

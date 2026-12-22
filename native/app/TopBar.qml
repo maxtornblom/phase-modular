@@ -94,11 +94,12 @@ Rectangle {
         Item { width: 4; height: 1 }
         IconBtn { icon: "play"; iconSize: 16; tip: "Play (Space)"; fill: root.engine.playing ? Theme.accent : "transparent"; ink: root.engine.playing ? "white" : Theme.text; onClicked: root.engine.playing ? root.engine.stop() : root.engine.play() }
         IconBtn { icon: "stop"; iconSize: 15; tip: "Stop"; ink: root.engine.playing ? Theme.text : Theme.faint; onClicked: if (root.engine.playing) root.engine.stop() }
+        IconBtn { icon: "metronome"; tip: "Metronome (M): a click on every beat, not in recordings"; on: root.engine.settings.metronome === true; onClicked: root.engine.setSetting("metronome", root.engine.settings.metronome !== true) }
         IconBtn { icon: "record"; iconSize: 21; tip: "Record to a file"; onClicked: root.exportRequested() }
         Item { width: 4; height: 1 }
         Rectangle { // position: bar.beat.step, a lamp per beat of the bar and one per bar of the 4-bar phrase
             anchors.verticalCenter: parent.verticalCenter
-            width: 170; height: 28; radius: 5; color: Theme.surface
+            width: root.tight ? 154 : 170; height: 28; radius: 5; color: Theme.surface
             Text { x: 12; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: 12; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }); color: Theme.text
                 text: (Math.floor(root.step / 16) + 1) + ". " + (root.beat + 1) + ". " + (root.step % 4 + 1) }
             Row {
@@ -121,7 +122,7 @@ Rectangle {
             id: chords
             readonly property var h: root.engine.harmony
             anchors.verticalCenter: parent.verticalCenter
-            width: 156; height: 28; radius: 5; color: cm.containsMouse ? Theme.hover : Theme.surface
+            width: root.tight ? 116 : 156; height: 28; radius: 5; color: cm.containsMouse ? Theme.hover : Theme.surface
             Text { x: 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40; elide: Text.ElideRight; color: chords.h.locked ? Theme.dim : Theme.text; font.pixelSize: 12; font.weight: Font.Medium
                 text: (chords.h.labels && chords.h.labels.length ? chords.h.labels.join(" · ") : "no chords") + "  /" + (chords.h.barsPerChord || 2) + " bar" }
             Tip { text: "Chords: click for new ones"; shown: cm.containsMouse }

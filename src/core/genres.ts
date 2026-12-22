@@ -207,7 +207,7 @@ export const BUILTIN_GENRES: Genre[] = [
   },
   {
     id: 'dub', label: 'Dub', bpm: [68, 82], swing: [0.1, 0.3], groove: [0.2, 0.4],
-    scales: ['minor', 'dorian', 'minorPent'], drumStyles: ['sparse', 'broken', 'minimal'], bassStyles: ['sub', 'minimal'],
+    scales: ['minor', 'dorian', 'minorPent'], drumStyles: ['onedrop', 'onedrop', 'steppers', 'steppers', 'sparse'], bassStyles: ['dub', 'dub', 'dub', 'sub'],
     leadModes: ['stab', 'riff'], progressions: [[0], [0, 3], [0, 5, 3, 4]], barsPerChord: [2, 4],
     parts: { drums: 1, lead: 0.5, pad: 0.6, sequencer: 0.15, lfo: 0.6 }, fx: { delay: 1, reverb: 0.9, lowpass: 0.4, compressor: 0.4, chorus: 0.2, duck: 0.2 },
     density: [0.2, 0.4], bassWaves: ['sine', 'triangle'], bassCutoff: [120, 450], bassRes: [0, 2], bassDrive: [0, 0.1],

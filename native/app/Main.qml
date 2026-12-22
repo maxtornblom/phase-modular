@@ -59,6 +59,7 @@ Window {
     Binding { target: Prefs; property: "knobSensitivity"; value: engine.settings.knobSensitivity || 1 }
     Binding { target: Prefs; property: "straightCables"; value: engine.settings.cableStyle === "straight" }
     Binding { target: Prefs; property: "tidyCables"; value: engine.settings.cableStyle === "tidy" }
+    Binding { target: Prefs; property: "ownCableColors"; value: engine.settings.cableColors !== "signal" }
     Binding { target: Prefs; property: "showScope"; value: engine.settings.showScope !== false }
     Binding { target: Prefs; property: "showMeters"; value: engine.settings.showMeters !== false }
     ExportDialog { id: exportDialog; engine: engine }
@@ -88,6 +89,8 @@ Window {
     // while a dialog is open the main window behind it ignores the mouse, wheel included (scrolling a dialog must not zoom the rack)
     readonly property bool dialogOpen: exportDialog.visible || settingsDialog.visible || welcomeDialog.visible || styleManager.visible
 
+    Shortcut { sequence: "M"; enabled: engine.hasLogic; onActivated: engine.setSetting("metronome", engine.settings.metronome !== true) }
+    Shortcut { sequence: "L"; enabled: engine.hasLogic; onActivated: engine.setSetting("cableStyle", Prefs.tidyCables ? "curved" : "tidy") }
     function toggleScope() { engine.setSetting("showScope", !Prefs.showScope) }
     Shortcut { sequence: "W"; enabled: engine.hasLogic; onActivated: window.toggleScope() }
 

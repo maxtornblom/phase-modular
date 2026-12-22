@@ -128,6 +128,7 @@ if(PHASE_CORE_TESTS)
     tests/test_sequencers2.cpp
     tests/test_sequencers3.cpp
     tests/test_mixer_acid.cpp
+    tests/test_metronome.cpp
     tests/test_stereo.cpp
     tests/test_stereo_fx.cpp)
   target_link_libraries(phase_core_tests PRIVATE phase_core phase_doctest)

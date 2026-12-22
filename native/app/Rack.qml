@@ -1,4 +1,5 @@
 import QtQuick
+import "routes.mjs" as Routes
 import QtQuick.Controls
 
 // The rack canvas: modules and cables in world coordinates under a pan/zoom view.
@@ -168,35 +169,40 @@ Item {
         return null
     }
 
-    // Distance from a world point to a cable's curve (the same cubic CableLine draws), sampled.
-    function cableDistance(c, wx, wy) {
+    // Tidy cables: where each one runs ({cable id: {points, path, mid}}), worked out again when a module or cable moves.
+    readonly property var routes: {
+        if (!Prefs.tidyCables) return ({})
+        const ends = []
+        for (const c of cables) {
+            const a = jack(c.from.module, c.from.port), b = jack(c.to.module, c.to.port)
+            if (a && b) ends.push({ id: c.id, a: { m: c.from.module, x: a.x, y: a.y }, b: { m: c.to.module, x: b.x, y: b.y } })
+        }
+        return Routes.routeCables(layout.map(m => { const q = pos[m.id] || m; return { id: m.id, x: q.x, y: q.y, w: m.w, h: m.h } }), ends)
+    }
+    // The points a cable is drawn through: its route, or the curve CableLine hangs between the jacks, sampled.
+    function cablePoints(c) {
+        if (routes[c.id]) return routes[c.id].points
         const a = jack(c.from.module, c.from.port), b = jack(c.to.module, c.to.port)
-        if (!a || !b) return 1e9
-        const dist = Math.hypot(b.x - a.x, b.y - a.y)
-        const sag = Math.min(170, dist * 0.3) + 30
+        if (!a || !b) return null
+        if (Prefs.straightCables) return [[a.x, a.y], [b.x, b.y]]
+        const sag = Math.min(170, Math.hypot(b.x - a.x, b.y - a.y) * 0.3) + 30
         const dx = (b.x - a.x) * 0.25
         const x1 = a.x + dx, y1 = a.y + sag, x2 = b.x - dx, y2 = b.y + sag
-        let best = 1e9
+        const pts = []
         for (let i = 0; i <= 24; ++i) {
             const t = i / 24, u = 1 - t
-            const px = u*u*u*a.x + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*b.x
-            const py = u*u*u*a.y + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*b.y
-            best = Math.min(best, Math.hypot(px - wx, py - wy))
+            pts.push([u*u*u*a.x + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*b.x, u*u*u*a.y + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*b.y])
         }
-        return best
+        return pts
     }
+    function cableDistance(c, wx, wy) { const p = cablePoints(c); return p ? Routes.distanceTo(p, wx, wy) : 1e9 }
     // Middle of a cable in view coordinates (tests and menus).
     function cableMidView(c) {
-        const a = jack(c.from.module, c.from.port), b = jack(c.to.module, c.to.port)
-        const dist = Math.hypot(b.x - a.x, b.y - a.y)
-        const sag = Math.min(170, dist * 0.3) + 30
-        const dx = (b.x - a.x) * 0.25
-        const x1 = a.x + dx, y1 = a.y + sag, x2 = b.x - dx, y2 = b.y + sag
-        const t = 0.5, u = 0.5
-        const px = u*u*u*a.x + 3*u*u*t*x1 + 3*u*t*t*x2 + t*t*t*b.x
-        const py = u*u*u*a.y + 3*u*u*t*y1 + 3*u*t*t*y2 + t*t*t*b.y
-        return Qt.point(px * zoom + panX, py * zoom + panY)
+        const p = cablePoints(c)
+        const at = routes[c.id] ? routes[c.id].mid : p.length > 2 ? p[12] : [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]
+        return Qt.point(at[0] * zoom + panX, at[1] * zoom + panY)
     }
+    function cableColor(id, type) { return Prefs.ownCableColors ? Routes.cableColor(id) : signalColors[type] }
     // Is a view point on or right next to a jack? (The jack wins there: it lifts the cable.)
     function nearJack(sx, sy) {
         const wx = (sx - panX) / zoom, wy = (sy - panY) / zoom
@@ -364,7 +370,7 @@ Item {
             x1: a ? (fromOut ? a.x : root.pending.mx) : 0; y1: a ? (fromOut ? a.y : root.pending.my) : 0
             x2: a ? (fromOut ? root.pending.mx : a.x) : 0; y2: a ? (fromOut ? root.pending.my : a.y) : 0
             lineColor: a ? root.signalColors[a.type] : "white"
-            dashed: true
+            dashed: true; plugs: false
             z: 5
         }
 
@@ -372,15 +378,14 @@ Item {
             model: root.cables
             CableLine {
                 required property var modelData
-                required property int index
-                lane: index
+                path: root.routes[modelData.id] ? root.routes[modelData.id].path : ""
                 kind: a ? a.type : ""
                 readonly property var a: root.jack(modelData.from.module, modelData.from.port)
                 readonly property var b: root.jack(modelData.to.module, modelData.to.port)
                 visible: a !== null && b !== null
                 x1: a ? a.x : 0; y1: a ? a.y : 0
                 x2: b ? b.x : 0; y2: b ? b.y : 0
-                lineColor: a ? root.signalColors[a.type] : "white"
+                lineColor: a ? root.cableColor(modelData.id, a.type) : "white"
                 highlight: root.hoverCableId === modelData.id
             }
         }
@@ -517,6 +522,7 @@ Item {
             TbBtn { text: "+"; onClicked: root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom * 1.2) }
             TbBtn { icon: "fit"; onClicked: { root.userMoved = false; root.fit() } }
             TbBtn { icon: "tidy"; onClicked: root.tidy(); ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Tidy: lay the modules out in rows (T)" }
+            TbBtn { icon: Prefs.tidyCables ? "lanes" : "hang"; onClicked: root.engine.setSetting("cableStyle", Prefs.tidyCables ? "curved" : "tidy"); ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: Prefs.tidyCables ? "Let the cables hang (L)" : "Tidy cables: each in its own lane between the rows (L)" }
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
             TbBtn { icon: "file"; onClicked: root.addNote() }
             Item { // cable opacity
