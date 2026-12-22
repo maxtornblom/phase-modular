@@ -102,7 +102,17 @@ export type ModuleType =
   | 'twindrum'
   | 'randmem'
   | 'harmony'
-  | 'multiseq';
+  | 'multiseq'
+  | 'swarm'
+  | 'waveshelf'
+  | 'choir'
+  | 'weather'
+  | 'hertz'
+  | 'ceiling'
+  | 'fourheads'
+  | 'graincloud'
+  | 'risefall'
+  | 'roamer';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {

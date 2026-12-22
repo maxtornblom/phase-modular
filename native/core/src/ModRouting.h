@@ -65,5 +65,7 @@ void modRenderSources(CompiledGraph& g, int count, const TimeGrid& grid, int64_t
  * Summed modulation of `m`'s `port` in the target param's unit (cents), or nullptr when nothing is patched.
  * `scratch` must hold kChunk floats.
  */
+/** Renders a plug module into its buffers; an effect's input is already in them. */
+void plugRender(CompiledGraph& g, CompiledModule& m, int count, const TimeGrid& grid, int64_t f0, const float* side = nullptr) noexcept;
 const float* modSum(const CompiledGraph& g, const CompiledModule& m, ModPort port, float* scratch, int count) noexcept;
 } // namespace phase

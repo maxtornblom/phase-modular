@@ -74,6 +74,8 @@ const lrOuts: PortDef[] = [{ id: 'l', label: 'L', type: 'audio', dir: 'out', aux
 
 const waves = optsL(['saw', 'Saw'], ['square', 'Sqr'], ['triangle', 'Tri'], ['sine', 'Sine']);
 const level = knob('level', 'LEVEL', 0, 1, 0.8);
+const modIn = (id: string, label: string): PortDef => ({ id, label, type: 'mod', dir: 'in', aux: true });
+const modOut = (id: string, label: string): PortDef => ({ id, label, type: 'mod', dir: 'out' });
 const mix = (def: number) => knob('mix', 'MIX', 0, 1, def);
 /** Stereo position (-1 left .. 1 right). omitDefault: older patches / presets / generated racks stay byte-identical. */
 const pan: ParamDef = { ...knob('pan', 'PAN', -1, 1, 0), omitDefault: true };
@@ -1521,10 +1523,96 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ],
     description: 'Stereo width: 0 is mono, 1 leaves the sound as it is, 2 is extra wide. The bass below BASS stays centred. HAAS delays the right side to widen a mono sound.',
   },
+  // plug modules (native/core/src/modules/Plug.h): the ports keep the order of Semantics.cpp
+  swarm: {
+    type: 'swarm', label: 'Swarm', short: 'SWM', category: 'source', color: '#e0a458', width: 250,
+    ports: [noteIn, modIn('detcv', 'DETUNE'), audioOut, ...lrOuts],
+    params: [
+      knob('coarse', 'COARSE', -24, 24, 0, { int: true }), knob('fine', 'FINE', -1, 1, 0), knob('crowd', 'BLEND', 0, 1, 0.8), knob('sub', 'SUB', 0, 1, 0),
+      knob('detune', 'DETUNE', 0, 1, 0.4), knob('blendw', 'WAVE', 0, 1, 0), knob('spread', 'SPREAD', 0, 1, 0.7), knob('age', 'AGE', 0, 1, 0), knob('level', 'LEVEL', 0, 1, 0.6),
+    ],
+    description: 'Seven oscillators around one note, from a thick single voice to a wall of sound. WAVE goes from saw to pulse. Stereo.',
+  },
+  waveshelf: {
+    type: 'waveshelf', label: 'Wave Shelf', short: 'WSH', category: 'source', color: '#e0a458', width: 250,
+    ports: [noteIn, modIn('fmcv', 'FM'), modIn('wavecv', 'WAVE'), modIn('shelfcv', 'SHELF'), audioOut, { id: 'subout', label: 'SUB', type: 'audio', dir: 'out' }],
+    params: [
+      knob('shelf', 'SHELF', 0, 15, 0, { int: true }), knob('wavepos', 'WAVE', 0, 1, 0.3), knob('coarse', 'COARSE', -24, 24, 0, { int: true }), knob('fine', 'FINE', -1, 1, 0),
+      knob('crush', 'CRUSH', 0, 1, 0), knob('sub', 'SUB', 0, 1, 0), knob('age', 'AGE', 0, 1, 0), knob('level', 'LEVEL', 0, 1, 0.6),
+      knob('waveamt', 'WAVE CV', -1, 1, 1), knob('shelfamt', 'SHELF CV', -1, 1, 1), knob('fm', 'FM', 0, 1, 0),
+    ],
+    description: 'Sixteen shelves with eight waves each. WAVE glides through the shelf, so an LFO or an envelope there makes the tone move.',
+  },
+  choir: {
+    type: 'choir', label: 'Slow Choir', short: 'CHO', category: 'source', color: '#b388ff', width: 250,
+    ports: [noteIn, { ...noteIn, id: 'note2', label: '2' }, { ...noteIn, id: 'note3', label: '3' }, { ...noteIn, id: 'note4', label: '4' }, modIn('brightcv', 'BRIGHT'), audioOut, ...lrOuts],
+    params: [
+      knob('tune', 'TUNE', -12, 12, 0, { int: true }), knob('octshift', 'OCT', -2, 1, 0, { int: true }), knob('blendw', 'WAVE', 0, 1, 0.5), knob('pwmove', 'PWM', 0, 1, 0.4),
+      knob('detune', 'DETUNE', 0, 1, 0.35), knob('drift', 'DRIFT', 0, 1, 0.3), knob('spread', 'SPREAD', 0, 1, 0.7), knob('sub', 'SUB', 0, 1, 0),
+      knob('bright', 'BRIGHT', 0, 1, 0.6), sel('chord', 'CHORD', optsL(['off', 'Inputs'], ['minor', 'Minor'], ['min7', 'Min 7'], ['min9', 'Min 9'], ['sus2', 'Sus 2'], ['sus4', 'Sus 4'], ['fifths', 'Fifths'], ['cluster', 'Cluster'], ['maj7', 'Maj 7']), 'off'),
+      knob('age', 'AGE', 0, 1, 0), knob('level', 'LEVEL', 0, 1, 0.7),
+    ],
+    description: 'Four notes of three oscillators each that never quite stand still: strings, brass and pads. CHORD builds a chord on the first input. Stereo.',
+  },
+  weather: {
+    type: 'weather', label: 'Weather', short: 'WTH', category: 'source', color: '#9aa7b8', width: 250,
+    ports: [gateIn, modIn('denscv', 'DENSITY'), modIn('tonecv', 'TONE'), audioOut, ...lrOuts],
+    params: [
+      sel('weather', 'MODE', optsL(['crackle', 'Crackle'], ['dust', 'Dust'], ['drops', 'Drops'], ['hiss', 'Hiss'], ['static', 'Static']), 'crackle'),
+      knob('density', 'DENSITY', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.5), knob('tone', 'TONE', 0, 1, 0.6), knob('body', 'BODY', 0, 1, 0.3), knob('drift', 'DRIFT', 0, 1, 0.2), knob('spread', 'SPREAD', 0, 1, 0.8),
+    ],
+    description: 'The small noises that make a room: vinyl crackle, dust, water drops, tape hiss and radio static, each landing somewhere else. Stereo.',
+  },
+  risefall: {
+    type: 'risefall', label: 'Rise Fall', short: 'R/F', category: 'utility', color: '#b388ff', width: 150,
+    ports: [gateIn, modIn('slew', 'IN'), modOut('out', 'OUT')],
+    params: [
+      knob('rise', 'RISE', 0.001, 10, 0.05, { curve: 'exp', unit: 's' }), knob('fall', 'FALL', 0.001, 10, 0.4, { curve: 'exp', unit: 's' }),
+      sel('slope', 'SHAPE', optsL(['log', 'Log'], ['lin', 'Lin'], ['exp', 'Exp']), 'lin'), tog('cycle', 'CYCLE', false), knob('depth', 'DEPTH', 0, 1, 1),
+    ],
+    description: 'One slope up and one down. A trigger makes it an envelope, CYCLE an LFO, and a signal on IN glides at the two speeds.',
+  },
+  roamer: {
+    type: 'roamer', label: 'Roamer', short: 'ROM', category: 'utility', color: '#b388ff', width: 150,
+    ports: [modIn('roamcv', 'RATE'), modOut('out', 'A'), modOut('b', 'B'), modOut('c', 'C'), modOut('chaos', 'CHAOS'), modOut('wowout', 'WOW')],
+    params: [knob('roam', 'RATE', 0, 1, 0.45), tog('slow', 'SLOW', false), knob('depth', 'DEPTH', 0, 1, 0.5), knob('steps', 'SHAPE', 0, 1, 0)],
+    description: 'Random movement that never comes back the same: three curves at three speeds, a chaotic one, and a tape-like wobble for pitch.',
+  },
+  hertz: {
+    type: 'hertz', label: 'Hertz Shift', short: 'HZS', category: 'effect', color: '#ffb4a2', width: 330,
+    ports: [audioIn, modIn('octcv', 'OCT'), modIn('shiftcv', 'MOD'), { ...audioOut, label: 'MIX' }, ...([['upout', 'UP'], ['downout', 'DOWN'], ['sinout', 'SIN'], ['cosout', 'COS']] as const).map(([id, label]): PortDef => ({ id, label, type: 'audio', dir: 'out' }))],
+    params: [knob('ingain', 'IN GAIN', 0, 2, 1), knob('shift', 'SHIFT', -1, 1, 0.35), knob('feedback', 'FDBK', 0, 1, 0), knob('dry', 'DRY', 0, 1, 0), knob('up', 'UP', 0, 1, 1), knob('down', 'DOWN', 0, 1, 0), tog('lin', 'LIN', false)],
+    description: 'Moves every part of a sound by the same number of hertz, up and down at once. Small shifts beat and swirl, large ones turn anything into a bell.',
+  },
+  ceiling: {
+    type: 'ceiling', label: 'Ceiling', short: 'CEI', category: 'effect', color: '#9aa0a6', width: 150,
+    ports: [audioIn, audioOut, ...lrOuts],
+    params: [knob('drivedb', 'DRIVE', 0, 24, 6, { unit: 'dB' }), knob('knee', 'KNEE', 0, 1, 0.4), knob('ceil', 'CEIL', -18, 0, -1, { unit: 'dB' }), mix(1), tog('analog', 'ANALOG', false)],
+    description: 'A clipper: louder and denser, never over CEIL. KNEE goes from a hard edge to round saturation. Stereo.',
+  },
+  fourheads: {
+    type: 'fourheads', label: 'Four Heads', short: '4HD', category: 'effect', color: '#7fb2ff', width: 330,
+    ports: [audioIn, { ...gateIn, id: 'throw', label: 'THROW' }, modIn('speedcv', 'SPEED'), modIn('fbcv', 'FDBK'), audioOut, ...lrOuts, { id: 'wet', label: 'WET', type: 'audio', dir: 'out' }],
+    params: [
+      knob('echo', 'ECHO VOL', 0, 1, 0.6), knob('rec', 'REC LVL', 0, 1, 0.6), knob('speed', 'SPEED', 0, 1, 0.75), tog('long', 'LONG', false), tog('sync', 'SYNC', true),
+      tog('head1', 'HEAD 1', true), tog('head2', 'HEAD 2', false), tog('head3', 'HEAD 3', true), tog('head4', 'HEAD 4', false),
+      knob('feedback', 'FDBK', 0, 1.2, 0.4), tog('swell', 'SWELL', false), knob('tone', 'TONE', 0, 1, 0.5), knob('wow', 'WOW', 0, 1, 0.3),
+    ],
+    description: 'An echo with four playing heads on one turning drum: switch heads on and off for rhythms, turn FDBK past 1 and it feeds itself. THROW lets single hits in. Stereo.',
+  },
+  graincloud: {
+    type: 'graincloud', label: 'Grain Cloud', short: 'GRC', category: 'effect', color: '#7fb2ff', width: 250,
+    ports: [audioIn, gateIn, { ...gateIn, id: 'frz', label: 'FREEZE' }, { ...noteIn, id: 'voct' }, modIn('poscv', 'POS'), audioOut, ...lrOuts],
+    params: [
+      knob('size', 'SIZE', 0.01, 0.5, 0.12, { curve: 'exp', unit: 's' }), knob('grate', 'DENSITY', 1, 80, 18, { curve: 'exp', unit: '/s' }), knob('texture', 'TEXTURE', 0, 1, 0.2), knob('spread', 'SPREAD', 0, 1, 0.6),
+      mix(0.6), knob('position', 'POSITION', 0, 1, 0.1), knob('gpitch', 'PITCH', -24, 24, 0, { int: true }), tog('freeze', 'FREEZE', false),
+    ],
+    description: 'Plays the last seconds back in small pieces: a shimmer, a stutter or a cloud. FREEZE holds the moment. Stereo.',
+  },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq'];
-export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'risefall', 'roamer'];
+export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'hertz', 'ceiling', 'fourheads', 'graincloud'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};

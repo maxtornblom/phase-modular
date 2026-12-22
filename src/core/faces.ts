@@ -71,6 +71,10 @@ const D: Partial<Record<ModuleType, Def>> = {
   pad: { n: 5, widget: ['chords', 30], rows: ['movement voicing wave octave detune', 'attack release cutoff res chorus', 'space level'], jacks: ['clk note cut | out@4'] },
   resonator: { n: 4, rows: ['decay freq structure bright', 'level'], jacks: ['trig note', 'in | out@3'] },
   fracture: { title: 'shards', n: 4, d: '{surface}', rows: ['freq fspread decay fpunch', 'inf surface _ tail', 'reverb level _ density'], jacks: ['trig acc ~decay:fdeccv ~density:denscv', '| out@1 l@2 r@3'] },
+  swarm: { n: 5, d: '7 VOICES  ·  DETUNE {detune}', rows: ['coarse fine crowd sub level', 'detune blendw spread age'], jacks: ['~detune:detcv note', '| out@2 l@3 r@4'] },
+  waveshelf: { title: 'wave shelf', n: 4, d: 'SHELF {shelf}  ·  WAVE {wavepos}', rows: ['coarse fine shelf wavepos', 'crush sub age level', 'waveamt shelfamt fm'], jacks: ['~waveamt:wavecv ~shelfamt:shelfcv ~fm:fmcv', 'note | out@2 subout@3'] },
+  choir: { title: 'slow choir', n: 4, d: 'CHORD {chord}', rows: ['tune octshift blendw pwmove', 'detune drift spread sub', 'bright chord age level'], jacks: ['note note2 note3 note4', 'brightcv | out@1 l@2 r@3'] },
+  weather: { n: 4, d: '{weather}', rows: ['weather *density@1.5 level@3', 'tone body drift spread'], jacks: ['~tone:tonecv denscv trig', '| out@1 l@2 r@3'] },
   // drums
   drums: {
     title: 'drum machine', n: 13, widget: ['drumgrid', 178, 590],
@@ -93,6 +97,8 @@ const D: Partial<Record<ModuleType, Def>> = {
   // envelopes, modulation, level
   lfo: { n: 2, p: 80, rows: ['*rate@0.5', 'shape depth'], jacks: ['rst ratein', '| out@0 sin@0.5 tri@1', '| saw@0.5 sqr@1'] },
   adsr: { n: 4, p: 48, rows: ['|attack |decay |sustain |release', 'long@2 depth@3'], jacks: ['~attack:acv ~decay:dcv gate@3', '| out@3'] },
+  risefall: { title: 'rise fall', n: 2, p: 80, rows: ['rise fall', 'slope cycle', 'depth'], jacks: ['trig slew', '| out@1'] },
+  roamer: { n: 2, p: 80, rows: ['roam slow', 'depth steps'], jacks: ['roamcv', '| chaos wowout', '| out@0 b@0.5 c@1'] },
   vca: { n: 1, rows: ['level', 'exp'], jacks: ['in', 'amp', 'amp2', '| out'] },
   mixer: { n: 7, p: 50, rows: ['|level1 |level2 |level3 |level4 |level5 |level6 |master'], jacks: ['in1 in2 in3 in4 in5 in6 | out@6'] },
   // filters, shapers
@@ -122,6 +128,10 @@ const D: Partial<Record<ModuleType, Def>> = {
   compressor: { n: 5, widget: ['reduction', 30], rows: ['threshold ratio knee makeup cmix', 'attack release'], jacks: ['in', '| gr@1 out@2 l@3 r@4'] },
   duck: { n: 4, d: '{every}  ·  -{depth} %', rows: ['depth release shape every', 'thresh'], jacks: ['in sc trig', '| env out l r'] },
   transient: { n: 2, p: 80, rows: ['+attack +sustain', 'speed outdb'], jacks: ['in', '| out l@0.5 r@1'] },
+  hertz: { title: 'hertz shift', n: 5, d: 'SHIFT {shift}', rows: ['ingain *shift@2 feedback@4', 'dry up down lin@4'], jacks: ['in octcv shiftcv', '| out upout downout sinout cosout'] },
+  ceiling: { n: 2, p: 80, rows: ['*drivedb@0.5', 'knee ceil', 'mix analog'], jacks: ['in', '| out l@0.5 r@1'] },
+  fourheads: { title: 'four heads', n: 5, d: 'SPEED {speed}  ·  FDBK {feedback}', rows: ['echo speed feedback tone wow', 'head1 head2 head3 head4 rec', 'sync long swell'], jacks: ['in throw speedcv fbcv', '| wet@1 out@2 l@3 r@4'] },
+  graincloud: { title: 'grain cloud', n: 4, d: '{size}  ·  PITCH {gpitch}', rows: ['size grate texture spread', 'gpitch freeze mix position'], jacks: ['in trig voct ~position:poscv', 'frz | out@1 l@2 r@3'] },
   // ends of a rack
   output: { title: 'out', n: 1, widget: ['levels', 130], jacks: ['in'] },
   masterin: { title: 'in', n: 1, widget: ['levels', 130], jacks: ['| out'] },

@@ -31,6 +31,7 @@ enum class ModuleType : uint8_t
     randmem, // random gates + voltages with memory (modules/Sequencers3.h)
     harmony, // chord progression + melody harmoniser (modules/Sequencers3.h)
     multiseq, // four-track note sequencer (modules/Sequencers3.h)
+    swarm, waveshelf, choir, weather, hertz, ceiling, fourheads, graincloud, risefall, roamer, // plug modules (modules/Plug.h)
     unknown
 };
 

@@ -5,7 +5,8 @@ import { cableIsValid } from '../src/core/semantics';
 import { addModule, connect, duplicateModule, loadPatch, removeModule, toggleDrumStep, toggleLock, randomizeModule, setParam } from '../src/state/actions';
 import { patchView } from '../src/logic/view';
 import { store } from '../src/state/store';
-import { PARAM_HELP, PORT_HELP } from '../src/core/help';
+import { PARAM_HELP, PORT_HELP, paramHelp } from '../src/core/help';
+import { MODULAR_NATIVE_ONLY } from '../src/engine/registry';
 import type { ModuleType } from '../src/core/types';
 
 const NEW_TYPES: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'acid'];
@@ -55,6 +56,17 @@ describe('modular specs', () => {
     }
     for (const p of SPECS.clock.ports) expect(PORT_HELP[p.id], p.id).toBeTruthy();
     expect(PARAM_HELP.resetEvery).toBeTruthy();
+  });
+});
+
+describe('every module', () => {
+  it('has a help text for every knob and jack it shows', () => {
+    const missing: string[] = [];
+    for (const spec of Object.values(SPECS)) {
+      if (spec.type !== 'multiseq') for (const p of spec.params) if (!paramHelp(p.id, spec.type)) missing.push(`${spec.type}.${p.id}`);
+      if (MODULAR_NATIVE_ONLY.includes(spec.type)) for (const p of spec.ports) if (!PORT_HELP[p.id]) missing.push(`${spec.type} jack ${p.id}`);
+    }
+    expect(missing).toEqual([]);
   });
 });
 

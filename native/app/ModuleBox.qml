@@ -435,7 +435,7 @@ Rectangle {
                     face: cell.dial ? "" : cell.at.k
                     labelAbove: dial > 40
                     ring: !cell.dial ? "transparent" : cell.modelData.id === "cutoff" ? "#6fd05a" : cell.modelData.id === "accent" ? "#e23b30" : "transparent"
-                    help: Help.param(root.pid(cell.modelData.id))
+                    help: Help.param(root.pid(cell.modelData.id), root.info.type)
                     onMoved: (v) => {
                         if (cell.modelData.id === "_bpm") root.engine.act("setGlobal", [{ bpm: v }])
                         else if (cell.modelData.id === "_swing") root.engine.act("setGlobal", [{ swing: v }])
@@ -461,7 +461,7 @@ Rectangle {
                     label: root.cellLabel(cell.modelData)
                     texts: opts.map(o => o.label.toUpperCase())
                     value: indexIn(cur); minimum: 0; maximum: opts.length - 1; def: indexIn(cell.modelData.def); isInt: true
-                    help: Help.param(cell.modelData.id)
+                    help: Help.param(cell.modelData.id, root.info.type)
                     onMoved: (v) => { if (opts[v].value !== cur) root.engine.setParam(root.info.id, root.pid(cell.modelData.id), opts[v].value) }
                     onMenuRequested: (sx, sy) => root.rack.menuRequested(opts.map((o, i) => ({ label: o.label, checked: i === value, run: () => root.engine.setParam(root.info.id, root.pid(cell.modelData.id), o.value) })), sx, sy)
                     onPressedDown: root.rack.selectedId = root.info.id
@@ -497,7 +497,7 @@ Rectangle {
                     readonly property real v: root.cellValue(p.id, p.def)
                     readonly property var lane: root.laneOf(p.id)
                     x: (cell.width - width) / 2
-                    label: p.label.replace("LVL ", "").replace("MASTER", "M"); help: Help.param(p.id); automated: lane !== null
+                    label: p.label.replace("LVL ", "").replace("MASTER", "M"); help: Help.param(p.id, root.info.type); automated: lane !== null
                     text: Math.abs(p.max) <= 1 && p.unit === "" ? String(Math.round(v * 100)) : p.unit === "s" && v < 1 ? Math.round(v * 1000) + "ms" : v.toFixed(2) + p.unit
                     n: p.curve === "exp" ? Math.log(v / p.min) / Math.log(p.max / p.min) : (v - p.min) / (p.max - p.min)
                     onTurned: (t) => root.engine.setParam(root.info.id, p.id, Math.round((p.curve === "exp" ? p.min * Math.pow(p.max / p.min, t) : p.min + t * (p.max - p.min)) * 10000) / 10000)
@@ -522,7 +522,7 @@ Rectangle {
                     RackText { y: 52; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.cellLabel(cell.modelData); color: Theme.text; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.4 }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true
-                        ToolTip.visible: containsMouse; ToolTip.delay: 700; ToolTip.text: Help.param(cell.modelData.id)
+                        ToolTip.visible: containsMouse; ToolTip.delay: 700; ToolTip.text: Help.param(cell.modelData.id, root.info.type)
                         onClicked: { root.rack.selectedId = root.info.id; root.engine.setParam(root.info.id, root.pid(cell.modelData.id), !parent.on) }
                     }
                 }

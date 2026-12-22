@@ -195,8 +195,10 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::randmem: return NodeKind::randmem;
         case ModuleType::harmony: return NodeKind::harmony;
         case ModuleType::multiseq: return NodeKind::multiseq;
-        default: return NodeKind::silent;
+        default: break;
     }
+    if (const PlugDef* d = plugDef(t)) return d->modSource ? NodeKind::plugmod : NodeKind::plug;
+    return NodeKind::silent;
 }
 
 /** Index of an out port among a module's ports (Semantics.cpp PortDef order), or -1. */
@@ -301,6 +303,18 @@ int extraAudioOut(ModuleType t, const std::string& port) noexcept
         for (int k = 0; k < kDrumLanes; ++k)
             if (port.compare(0, 2, kLanes[k]) == 0) return k;
     }
+    if (plugDef(t)) // every output after OUT, L and R, in port order
+    {
+        const PortList l = modulePorts(t);
+        for (int i = 0, k = 0; i < l.count; ++i)
+        {
+            const std::string_view id = l.ports[i].id;
+            if (l.ports[i].dir != PortDir::out || id == "out" || id == "l" || id == "r") continue;
+            if (id == port) return k;
+            ++k;
+        }
+        return -1;
+    }
     if (t == ModuleType::vco || t == ModuleType::lfo)
     {
         if (port == "sin") return 0;
@@ -387,6 +401,7 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<RandMemState> randmem;
         std::shared_ptr<HarmonyModState> hmod;
         std::shared_ptr<MultiSeqState> multiseq;
+        std::shared_ptr<PlugState> plug;
         // Reverb convolvers per IR channel (kReverbMono: the mono downmix; kReverbL / kReverbR: the stereo mode's IR0 / IR1).
         std::vector<std::shared_ptr<dsp::ConvolverState>> reverbConvs[3]; // every convolver the audio thread may still hold
         std::string reverbKey[3];                                         // IR key of reverbConvs[c].back()
@@ -1225,6 +1240,32 @@ struct Engine::Impl final : ModuleHost
             cm.multifoldParams = std::make_unique<MultiFoldParams>(MultiFoldParams { num(ms, "folda", 2), num(ms, "foldb", 2), num(ms, "symm", 0), num(ms, "cvamt", 1), flag(ms, "analog") });
             cm.multifold = lv.multifold;
         }
+        else if (cm.kind == NodeKind::plug || cm.kind == NodeKind::plugmod)
+        {
+            const PlugDef& d = *plugDef(ms.type);
+            auto pp = std::make_unique<PlugParams>();
+            for (int i = 0; i < d.count; ++i)
+            {
+                const PlugParamDef& k = d.params[i];
+                double v = k.def;
+                if (k.options) // a select: the index of its value
+                {
+                    const std::string is = str(ms, k.id, "");
+                    std::string_view rest = k.options;
+                    for (int n = 0; !rest.empty(); ++n)
+                    {
+                        const size_t cut = rest.find('|');
+                        if (rest.substr(0, cut) == is) v = n;
+                        rest = cut == std::string_view::npos ? std::string_view {} : rest.substr(cut + 1);
+                    }
+                }
+                else if (const ParamValue* q = findParam(ms, k.id); q && std::holds_alternative<bool>(*q)) v = std::get<bool>(*q) ? 1 : 0;
+                else v = num(ms, k.id, k.def);
+                pp->v[(size_t) i] = (float) v;
+            }
+            cm.plugParams = std::move(pp);
+            cm.plug = lv.plug;
+        }
         else if (cm.kind == NodeKind::carve)
         {
             auto cp = std::make_unique<CarveParams>();
@@ -1784,6 +1825,7 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::randmem) lv.randmem = std::make_shared<RandMemState>(cm.handle);
                 if (cm.kind == NodeKind::harmony) lv.hmod = std::make_shared<HarmonyModState>(cm.handle);
                 if (cm.kind == NodeKind::multiseq) lv.multiseq = std::make_shared<MultiSeqState>(cm.handle);
+                if (cm.kind == NodeKind::plug || cm.kind == NodeKind::plugmod) lv.plug = makePlug(ms.type, cm.handle);
             }
             compileModule(ms, lv, cm);
             g->modules.push_back(std::move(cm));
@@ -1808,7 +1850,7 @@ struct Engine::Impl final : ModuleHost
             t.tapOwner = ia->second;
             t.tapPort = (uint8_t) k;
             CompiledModule& owner = g->modules[(size_t) ia->second];
-            if (owner.kind == NodeKind::lfo || owner.rand || owner.drumseq || owner.step || owner.randmem || owner.multiseq) g->modTaps.push_back((int) g->modules.size()); // filled with the mod sources
+            if (owner.kind == NodeKind::lfo || owner.rand || owner.drumseq || owner.step || owner.randmem || owner.multiseq || owner.kind == NodeKind::plugmod) g->modTaps.push_back((int) g->modules.size()); // filled with the mod sources
             else t.audioInputs = { ia->second }; // (orders the tap after its owner)
             if (owner.filterParams) owner.filterParams->bands = true; // VCF BP / HP: the band-pass and high-pass run beside
             taps[key] = (int) g->modules.size();
@@ -1862,6 +1904,14 @@ struct Engine::Impl final : ModuleHost
                     dst = (uint8_t) (kNoteDstTrig1 + (chord ? 1 : 0));
                     (chord ? b.multiseqParams->chordPatched : b.multiseqParams->transPatched) = true;
                 }
+                if (b.plug) // the note and gate inputs of a plug module, numbered in port order
+                {
+                    const PortList l = modulePorts(b.type);
+                    dst = 0;
+                    for (int i = 0; i < l.count && c.to.port != l.ports[i].id; ++i)
+                        if (l.ports[i].dir == PortDir::in && (l.ports[i].type == SignalType::note || l.ports[i].type == SignalType::gate)) ++dst;
+                    b.plugParams->patched |= 1u << dst;
+                }
                 a.noteRoutes.push_back(NoteRoute { ib->second, noteSrcPort(a.type, c.from.port), dst });
                 if (b.kind == NodeKind::bass && c.to.port == "note") b.bassParams->noteConnected = true;
                 if (b.kind == NodeKind::lead && c.to.port == "note") b.leadParams->noteConnected = true;
@@ -1876,7 +1926,7 @@ struct Engine::Impl final : ModuleHost
                 const int src = tk == taps.end() ? ia->second : tk->second; // an extra output plays from its tap
                 if ((b.type == ModuleType::ringmod && c.to.port == "y") || (b.type == ModuleType::duck && c.to.port == "sc") || (b.type == ModuleType::noise && c.to.port == "in")
                     || (b.type == ModuleType::multifold && c.to.port == "in2") || ((b.type == ModuleType::morphxy || b.type == ModuleType::sieve) && c.to.port == "inr")
-                    || (b.type == ModuleType::xmod && c.to.port == "mod"))
+                    || (b.type == ModuleType::xmod && c.to.port == "mod") || (b.plug && c.to.port != "in"))
                 { // a second audio input (ringmod Y, duck SC): summed on its own
                     if (std::find(b.sideInputs.begin(), b.sideInputs.end(), src) == b.sideInputs.end()) b.sideInputs.push_back(src);
                     if (b.type == ModuleType::duck && b.extraParams) b.extraParams->duckEvents = true;
@@ -1920,7 +1970,7 @@ struct Engine::Impl final : ModuleHost
         for (size_t q = 0; q < queue.size(); ++q)
         {
             const int i = queue[q];
-            if (g->modules[(size_t) i].kind != NodeKind::clock && g->modules[(size_t) i].kind != NodeKind::lfo && g->modules[(size_t) i].kind != NodeKind::adsr)
+            if (g->modules[(size_t) i].kind != NodeKind::clock && g->modules[(size_t) i].kind != NodeKind::lfo && g->modules[(size_t) i].kind != NodeKind::adsr && g->modules[(size_t) i].kind != NodeKind::plugmod)
                 g->audioOrder.push_back(i);
             for (int o : outs[(size_t) i])
                 if (--indeg[(size_t) o] == 0) queue.push_back(o);
@@ -1931,6 +1981,7 @@ struct Engine::Impl final : ModuleHost
             if (g->modules[i].track) g->tracks.push_back((int) i);
             if (g->modules[i].lfo) g->lfos.push_back((int) i);
             if (g->modules[i].adsr) g->envs.push_back((int) i);
+            if (g->modules[i].kind == NodeKind::plugmod) g->plugMods.push_back((int) i);
             if (g->modules[i].randmem)
             {
                 g->randmems.push_back((int) i);
@@ -1970,6 +2021,10 @@ struct Engine::Impl final : ModuleHost
                 case NodeKind::silent: m.stereoOut = false; break;
                 case NodeKind::width: m.stereoOut = true; break;
                 case NodeKind::tap: m.stereoOut = false; break;
+                case NodeKind::plug:
+                    m.stereoOut = plugDef(m.type)->stereo;
+                    m.foldIn = anyStereo && !m.stereoOut;
+                    break;
                 case NodeKind::fracture: m.stereoOut = true; break; // (mono: the owner's pan applies to its OUT only)
                 case NodeKind::morphxy:
                 case NodeKind::sieve: // always stereo out; a stereo input is folded into IN L
@@ -2279,6 +2334,7 @@ struct Engine::Impl final : ModuleHost
         if (m.perc4) m.perc4->seed(mixSeed(engineSeed, m.handle));
         if (m.fracture) m.fracture->seed(mixSeed(engineSeed, m.handle));
         if (m.dual) m.dual->seed(mixSeed(engineSeed, m.handle));
+        if (m.plug) m.plug->seed(mixSeed(engineSeed, m.handle));
     }
 
     void doPlay(double now, bool resume = false) noexcept
@@ -2359,6 +2415,7 @@ struct Engine::Impl final : ModuleHost
                 if (m.twin) m.twin->stop();
                 if (m.randmem) m.randmem->stop();
                 if (m.multiseq) m.multiseq->stop();
+                if (m.plug) m.plug->stop();
             }
         lastBar = -1;
         pendingCount = 0;
@@ -2653,6 +2710,19 @@ struct Engine::Impl final : ModuleHost
                         else m.xmod->process(*m.xmodParams, m.buf, hasSide ? side : nullptr, n, grid, frame, a, b, c, modSum(G, m, ModPort::cvD, cvD, n));
                         break;
                     }
+                    case NodeKind::plug:
+                    {
+                        if (m.stereoOut) sumInputsStereo(G, m, n);
+                        else sumInputs(G, m, n);
+                        if (!m.sideInputs.empty())
+                        {
+                            std::memset(side, 0, sizeof(float) * (size_t) n);
+                            for (int s : m.sideInputs)
+                                for (int i = 0; i < n; ++i) side[i] += G.modules[(size_t) s].buf[i];
+                        }
+                        plugRender(G, m, n, grid, frame, m.sideInputs.empty() ? nullptr : side);
+                        break;
+                    }
                     case NodeKind::carve:
                         sumInputs(G, m, n);
                         m.carve->process(*m.carveParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n), modSum(G, m, ModPort::cvB, pitch, n),
@@ -2666,7 +2736,7 @@ struct Engine::Impl final : ModuleHost
                     case NodeKind::tap:
                     {
                         const CompiledModule& o = G.modules[(size_t) m.tapOwner];
-                        if (o.lfo || o.rand || o.drumseq || o.step || o.randmem || o.multiseq) break; // a mod tap: filled by modRenderSources
+                        if (o.lfo || o.rand || o.drumseq || o.step || o.randmem || o.multiseq || o.kind == NodeKind::plugmod) break; // a mod tap: filled by modRenderSources
                         if (m.tapPort == kTapL || m.tapPort == kTapR)
                             std::memcpy(m.buf, m.tapPort == kTapR && o.stereoOut ? o.bufR : o.buf, sizeof(float) * (size_t) n);
                         else if (o.filter) std::memcpy(m.buf, o.filter->band(m.tapPort), sizeof(float) * (size_t) n);
@@ -2675,6 +2745,7 @@ struct Engine::Impl final : ModuleHost
                         else if (o.multifold) std::memcpy(m.buf, o.multifold->out(m.tapPort), sizeof(float) * (size_t) n);
                         else if (o.carve) std::memcpy(m.buf, o.carve->env(), sizeof(float) * (size_t) n);
                         else if (o.dual) std::memcpy(m.buf, o.dual->lfo(), sizeof(float) * (size_t) n);
+                        else if (o.plug) std::memcpy(m.buf, o.plug->tap(m.tapPort), sizeof(float) * (size_t) n);
                         else if (o.xmod) std::memcpy(m.buf, o.xmod->aux(), sizeof(float) * (size_t) n);
                         else if (o.twin) std::memcpy(m.buf, m.tapPort == 0 ? o.twin->outB() : o.twin->mod(m.tapPort - 1), sizeof(float) * (size_t) n);
                         else if (o.compressor) // GR: gain reduction as a mod signal, 0..1 = 0..24 dB

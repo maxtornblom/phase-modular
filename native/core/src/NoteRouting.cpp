@@ -49,6 +49,7 @@ void NoteRouter::emit(CompiledGraph& g, uint32_t fromHandle, uint8_t srcPort, co
             host.activity(d.handle, ev.time, -1);
         }
         else if (d.vco) d.vco->onNote(ev);
+        else if (d.plug) d.plug->onEvent(r.dstPort, ev), host.activity(d.handle, ev.time, -1);
         else if (d.adsr) d.adsr->onGate(ev);
         else if (d.extra) d.extra->trigger(ev.time);                     // duck TRIG
         else if (d.tone) d.tone->trigger(ev.time);                       // noise TRIG (S&H)

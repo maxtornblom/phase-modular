@@ -2,6 +2,7 @@
 
 #include "Graph.h"
 #include "phase/Rng.h"
+#include "phase/Semantics.h"
 
 #include <algorithm>
 #include <cstring>
@@ -43,8 +44,30 @@ constexpr KnobCv kKnobCv[] = {
 };
 } // namespace
 
+namespace
+{
+/** Plug modules: their mod inputs are cvA, cvB ... in port order. Which one is this port (-1 = none)? */
+int plugCv(ModuleType t, std::string_view portId) noexcept
+{
+    if (!plugDef(t)) return -1;
+    const PortList l = modulePorts(t);
+    for (int i = 0, k = 0; i < l.count; ++i)
+        if (l.ports[i].type == SignalType::mod && l.ports[i].dir == PortDir::in)
+        {
+            if (portId == l.ports[i].id) return k;
+            ++k;
+        }
+    return -1;
+}
+} // namespace
+
 bool modPortOf(ModuleType target, std::string_view portId, ModPort& out) noexcept
 {
+    if (const int k = plugCv(target, portId); k >= 0 && k < kPlugCv)
+    {
+        out = (ModPort) ((int) ModPort::cvA + k);
+        return true;
+    }
     for (const KnobCv& k : kKnobCv)
         if (k.type == target)
             for (int i = 0; i < 5; ++i)
@@ -96,6 +119,7 @@ double modScale(ModuleType target, ModPort port) noexcept
         case ModPort::cvD:
         case ModPort::cvE:
         {
+            if (plugDef(target)) return 1;
             for (const KnobCv& k : kKnobCv)
                 if (k.type == target && k.id[(int) port - (int) ModPort::cvA]) return 1;
             return 0;
@@ -160,6 +184,11 @@ void modRenderSources(CompiledGraph& g, int count, const TimeGrid& grid, int64_t
         for (int k = 0; k < RandMemState::kCv; ++k) m.randmem->latchCv(k, modSum(g, m, (ModPort) ((int) ModPort::cvA + k), a, count), count);
         m.randmem->render(count, grid, f0);
     }
+    for (int i : g.plugMods)
+    {
+        CompiledModule& m = g.modules[(size_t) i];
+        plugRender(g, m, count, grid, f0);
+    }
     for (int i : g.modTaps) // LFO SIN / TRI / SAW / SQR, RANDOM SMTH, DRUMSEQ BD VEL .. PC VEL, RANDMEM XM / RY
     {
         CompiledModule& t = g.modules[(size_t) i];
@@ -169,8 +198,19 @@ void modRenderSources(CompiledGraph& g, int count, const TimeGrid& grid, int64_t
         else if (o.drumseq) o.drumseq->renderVel(t.tapPort, t.buf, count, grid, f0);
         else if (o.step) o.step->renderVel(t.buf, count, grid, f0);
         else if (o.multiseq) o.multiseq->renderVel(t.tapPort, t.buf, count, grid, f0);
+        else if (o.plug) std::memcpy(t.buf, o.plug->tap(t.tapPort), sizeof(float) * (size_t) count);
         else if (o.randmem) std::memcpy(t.buf, o.randmem->tap(t.tapPort), sizeof(float) * (size_t) count);
     }
+}
+
+void plugRender(CompiledGraph& g, CompiledModule& m, int count, const TimeGrid& grid, int64_t f0, const float* side) noexcept
+{
+    float cv[kPlugCv][kChunk];
+    PlugIo io;
+    io.l = m.buf, io.r = m.stereoOut ? m.bufR : nullptr, io.side = side;
+    io.n = count, io.grid = &grid, io.f0 = f0, io.bpm = g.bpm;
+    for (int k = 0; k < kPlugCv; ++k) io.cv[(size_t) k] = modSum(g, m, (ModPort) ((int) ModPort::cvA + k), cv[k], count);
+    m.plug->process(*m.plugParams, io);
 }
 
 const float* modSum(const CompiledGraph& g, const CompiledModule& m, ModPort port, float* scratch, int count) noexcept

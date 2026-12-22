@@ -35,6 +35,7 @@
 #include "modules/Chorus.h"
 #include "modules/Flanger.h"
 #include "modules/Width.h"
+#include "modules/Plug.h"
 #include "modules/Sequencer.h"
 #include "NoteRouting.h"
 #include "phase/PatchSnapshot.h"
@@ -88,6 +89,8 @@ enum class NodeKind : uint8_t
     tap,       // a module's extra audio output (VCO SIN / TRI / SAW / SQR): filled from its owner, read like any module
     mixer,     // in1..in6 -> out (modules/Mixer.h)
     width,     // stereo width: mid / side (modules/Width.h), always stereo out
+    plug,    // a plug module (modules/Plug.h): sources and effects
+    plugmod, // ... and the ones that make modulation (rendered with the LFOs)
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
     silent,  // unsupported source / other: produces silence
 };
@@ -210,6 +213,8 @@ struct CompiledModule
     std::shared_ptr<HarmonyModState> hmod;
     std::unique_ptr<MultiSeqParams> multiseqParams; // NodeKind::multiseq
     std::shared_ptr<MultiSeqState> multiseq;
+    std::unique_ptr<PlugParams> plugParams;       // NodeKind::plug / plugmod
+    std::shared_ptr<PlugState> plug;
     std::vector<int> sideInputs;                  // a second audio input (ringmod Y, duck SC), summed apart from audioInputs
     int tapOwner = -1;                            // NodeKind::tap: module index of the owner and which of its extra outputs
     uint8_t tapPort = 0;
@@ -252,7 +257,7 @@ struct CompiledModule
     X(perc4Params) X(resoParams) X(fractureParams) X(rawvcfParams) X(lpgParams) X(multifoldParams) X(carveParams)      \
     X(dualParams) X(morphParams) X(xyParams) X(sieveParams) X(xmodParams) X(stepParams) X(sliderParams)                \
     X(metroParams) X(quantParams) X(coinParams) X(twinParams) X(randmemParams) X(hmodParams) X(multiseqParams)      \
-    X(mixerParams)
+    X(mixerParams) X(plugParams)
 
 /** Exchange the knob-derived parts of two modules (params bundles, clock params, pan position): pointer and value
  *  swaps only, real-time safe. Applying an automation frame swaps it in; swapping again restores the base. */
@@ -309,6 +314,7 @@ struct CompiledGraph
     std::vector<int> tracks;             // song-gated modules (drums, bass): CompiledModule::track is set
     std::vector<int> lfos;               // mod sources (CompiledModule::lfo is set)
     std::vector<int> envs;               // ... and the ADSRs (CompiledModule::adsr is set)
+    std::vector<int> plugMods;           // ... and the plug modules that make modulation
     std::vector<int> modTaps;            // tap nodes of LFO wave outs (filled in modRenderSources)
     std::vector<int> randmems;           // RANDMEM modules (CV latched, taps rendered in modRenderSources)
     std::vector<int> selfClocked;        // RANDMEMs without a T CLK cable (ticked off the master 16th grid at their RATE) and HARMONYs without CLK (every 16th)

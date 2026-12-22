@@ -102,6 +102,18 @@ constexpr PortDef pMultiSeq[] = { clkIn, rstIn, { "trans", S::note, D::in }, { "
                                   { "mccv", S::note, D::out }, { "mcgate", S::gate, D::out }, { "mdcv", S::note, D::out }, { "mdgate", S::gate, D::out },
                                   { "maacc", S::gate, D::out }, { "mbacc", S::gate, D::out }, { "mcacc", S::gate, D::out }, { "mdacc", S::gate, D::out },
                                   { "mavel", S::mod, D::out }, { "mbvel", S::mod, D::out }, { "mcvel", S::mod, D::out }, { "mdvel", S::mod, D::out } };
+// plug modules (modules/Plug.h numbers their inputs and extra outputs in this order)
+constexpr PortDef trigIn { "trig", S::gate, D::in };
+constexpr PortDef pSwarm[] = { noteIn, { "detcv", S::mod, D::in }, audioOut, lOut, rOut };
+constexpr PortDef pWaveShelf[] = { noteIn, { "fmcv", S::mod, D::in }, { "wavecv", S::mod, D::in }, { "shelfcv", S::mod, D::in }, audioOut, { "subout", S::audio, D::out } };
+constexpr PortDef pChoir[] = { noteIn, { "note2", S::note, D::in }, { "note3", S::note, D::in }, { "note4", S::note, D::in }, { "brightcv", S::mod, D::in }, audioOut, lOut, rOut };
+constexpr PortDef pWeather[] = { trigIn, { "denscv", S::mod, D::in }, { "tonecv", S::mod, D::in }, audioOut, lOut, rOut };
+constexpr PortDef pHertz[] = { audioIn, { "octcv", S::mod, D::in }, { "shiftcv", S::mod, D::in }, audioOut, { "upout", S::audio, D::out }, { "downout", S::audio, D::out },
+                               { "sinout", S::audio, D::out }, { "cosout", S::audio, D::out } };
+constexpr PortDef pFourHeads[] = { audioIn, { "throw", S::gate, D::in }, { "speedcv", S::mod, D::in }, { "fbcv", S::mod, D::in }, audioOut, lOut, rOut, { "wet", S::audio, D::out } };
+constexpr PortDef pGrainCloud[] = { audioIn, trigIn, { "frz", S::gate, D::in }, { "voct", S::note, D::in }, { "poscv", S::mod, D::in }, audioOut, lOut, rOut };
+constexpr PortDef pRiseFall[] = { trigIn, { "slew", S::mod, D::in }, { "out", S::mod, D::out } };
+constexpr PortDef pRoamer[] = { { "roamcv", S::mod, D::in }, { "out", S::mod, D::out }, { "b", S::mod, D::out }, { "c", S::mod, D::out }, { "chaos", S::mod, D::out }, { "wowout", S::mod, D::out } };
 constexpr PortDef pAdsr[] = { { "gate", S::gate, D::in }, { "out", S::mod, D::out }, { "acv", S::mod, D::in }, { "dcv", S::mod, D::in } };
 
 template <size_t N>
@@ -113,7 +125,8 @@ constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "
                                    "drumseq", "kick", "snare", "clap", "hat", "perc", "mixer", "acid", "width",
                                    "hardkick", "deepkick", "asnare", "aclap", "metal", "fmdrum", "vco", "vca", "adsr", "euclid", "random", "acidseq", "chordarp", "chanceseq", "perc4", "resonator", "fracture",
                                    "rawvcf", "lpg", "multifold", "carve", "dualfilter", "morphfilter", "morphxy", "sieve", "xmod",
-                                   "stepseq", "seq16", "sliderseq", "metroseq", "quantizer", "coin", "twindrum", "randmem", "harmony", "multiseq" };
+                                   "stepseq", "seq16", "sliderseq", "metroseq", "quantizer", "coin", "twindrum", "randmem", "harmony", "multiseq",
+                                   "swarm", "waveshelf", "choir", "weather", "hertz", "ceiling", "fourheads", "graincloud", "risefall", "roamer" };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == (size_t) ModuleType::unknown, "kNames must list every ModuleType");
 } // namespace
 
@@ -192,6 +205,16 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::randmem: return L(pRandMem);
         case ModuleType::harmony: return L(pHarmony);
         case ModuleType::multiseq: return L(pMultiSeq);
+        case ModuleType::swarm: return L(pSwarm);
+        case ModuleType::waveshelf: return L(pWaveShelf);
+        case ModuleType::choir: return L(pChoir);
+        case ModuleType::weather: return L(pWeather);
+        case ModuleType::hertz: return L(pHertz);
+        case ModuleType::ceiling: return L(pFxLR);
+        case ModuleType::fourheads: return L(pFourHeads);
+        case ModuleType::graincloud: return L(pGrainCloud);
+        case ModuleType::risefall: return L(pRiseFall);
+        case ModuleType::roamer: return L(pRoamer);
         case ModuleType::unknown: break;
     }
     return { nullptr, 0 };
