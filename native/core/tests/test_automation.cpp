@@ -200,15 +200,20 @@ TEST_CASE("Automation: song disabled or transport stopped -> base value")
     const Render rs = renderLive(s, 3.0);
     CHECK(maxDiff(rb.left, rs.left) == 0);
 
-    // song on, level automated to 0 (base 0.5): silent while playing, base level once stopped
+    // song on, level automated to 0 (base 0.5): silent while playing and once stopped (the oscillator rests); with the
+    // song off, the next play has the base level again
     PatchSnapshot on = oscSong(4);
     on.song.automation = { lane("osc", "level", { { 0, 0 } }) };
-    const Render r = renderLive(on, 3.0, 1, 256, [](Engine& e, int64_t pos) {
+    PatchSnapshot off = on;
+    off.song.enabled = false;
+    const Render r = renderLive(on, 3.0, 1, 256, [&](Engine& e, int64_t pos) {
         if (pos == 256 * 200) e.stop(); // ~1.07 s
+        if (pos == 256 * 280) e.setSnapshot(off), e.play(); // ~1.5 s
     });
     const double full = unitRms();
     CHECK(rms(r.left, 4800, 48000) < 1e-6);
-    CHECK(rms(r.left, 60000, 144000) == doctest::Approx(full * 0.5).epsilon(0.01));
+    CHECK(rms(r.left, 60000, 71000) < 1e-6);
+    CHECK(rms(r.left, 96000, 144000) == doctest::Approx(full * 0.5).epsilon(0.01));
 }
 
 TEST_CASE("Automation: a scene switch and automation together (scene graphs share unswapped modules' frames)")

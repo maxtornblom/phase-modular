@@ -105,8 +105,10 @@ void LeadState::filterEnv(const LeadParams& p, double t, bool accent) noexcept
 {
     t = std::max(t, nowT); // AudioParam events in the past take effect immediately
     const double cut = p.cutoff;
-    ffreq.cancelAndHoldAtTime(t);
+    const LeadVoice* next = ahead(t);
+    if (!next) ffreq.cancelAndHoldAtTime(t);
     ffreq.setValueAtTime(std::min(18000.0, cut * (1 + p.envAmt * (accent ? 9 : 6))), t);
+    if (next && next->start <= t + 0.003) return;
     ffreq.setTargetAtTime(cut, t + 0.003, std::max(0.01, p.decay / 2.5));
 }
 
@@ -114,13 +116,17 @@ void LeadState::voice(const LeadParams& p, double time, double midi, double vel,
 {
     nowT = now;
     const double t = std::max(time, now);
-    if (mono && monoV && monoV->active && monoV->serial == monoSerial && monoEnd > t)
+    auto cut = [this](LeadVoice& m, double at) {
+        m.vca.cancelAndHoldAtTime(at);
+        m.vca.setTargetAtTime(0, at, 0.006);
+        if (m.stopAt > nowT) m.stopAt = at + 0.06; // a later stop() replaces the earlier one unless ended
+    };
+    const LeadVoice* next = mono ? ahead(t) : nullptr;
+    if (next)
     {
-        LeadVoice& m = *monoV;
-        m.vca.cancelAndHoldAtTime(t);
-        m.vca.setTargetAtTime(0, t, 0.006);
-        if (m.stopAt > nowT) m.stopAt = t + 0.06; // a later stop() replaces the earlier one unless ended
+        if (prevV && prevV->active && prevV->serial == prevSerial && prevEnd > t) cut(*prevV, t);
     }
+    else if (mono && monoV && monoV->active && monoV->serial == monoSerial && monoEnd > t) cut(*monoV, t);
     const double freq = midiToHz(midi);
     const double det = p.detune;
     LeadVoice& v = pool.allocate();
@@ -146,8 +152,14 @@ void LeadState::voice(const LeadParams& p, double time, double midi, double vel,
     const double off = t + std::max(dur, a);
     v.vca.setTargetAtTime(0, off, std::max(0.005, r / 3));
     v.stopAt = off + r * 1.6 + 0.05;
-    if (mono)
+    if (next)
     {
+        prevV = &v, prevSerial = v.serial, prevEnd = t + dur;
+        if (prevEnd > next->start) cut(v, next->start);
+    }
+    else if (mono)
+    {
+        prevV = monoV, prevSerial = monoSerial, prevEnd = monoEnd;
         monoV = &v;
         monoSerial = v.serial;
         monoEnd = t + dur;
@@ -210,7 +222,7 @@ void LeadState::stopVoices(double now) noexcept
         v.vca.setTargetAtTime(0, now, 0.02);
         if (v.stopAt > now) v.stopAt = now + 0.15;
     });
-    monoV = nullptr;
+    monoV = prevV = nullptr;
     arpIdx = 0;
 }
 } // namespace phase

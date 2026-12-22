@@ -24,7 +24,7 @@ constexpr Character kSets[8] = {
 };
 } // namespace
 
-void Perc4State::trigger(int k, const NoteEvent& ev) noexcept
+void Perc4State::trigger(int k, const NoteEvent& ev, bool live) noexcept
 {
     if (k < 0 || k > 3) return;
     Voice n; // replaces the playing hit at its start time (render)
@@ -36,8 +36,12 @@ void Perc4State::trigger(int k, const NoteEvent& ev) noexcept
     noiseState ^= noiseState >> 17;
     noiseState ^= noiseState << 5;
     n.nz = noiseState ? noiseState : 1;
-    pendingHit[k] = n;
-    hasPending[k] = true;
+    n.live = live;
+    Voice* q = pending[k];
+    int& nq = nPending[k];
+    if (!live) nq = (int) (std::remove_if(q, q + nq, [](const Voice& x) { return !x.live; }) - q);
+    if (nq == kPending) std::move(q + 1, q + kPending, q), --nq;
+    queueInsert(q, nq, n, &Voice::start);
 }
 
 void Perc4State::render(const Perc4Params& pp, float* out, int count, const TimeGrid& grid, int64_t f0, const float* fmCv, const float* decCv) noexcept
@@ -57,10 +61,11 @@ void Perc4State::render(const Perc4Params& pp, float* out, int count, const Time
         for (int i = 0; i < count; ++i)
         {
             const double now = grid.at(f0 + i);
-            if (hasPending[k] && now >= pendingHit[k].start) // the queued hit starts here
+            while (nPending[k] > 0 && now >= pending[k][0].start) // the queued hit starts here
             {
-                v[k] = pendingHit[k];
-                hasPending[k] = false;
+                v[k] = pending[k][0];
+                std::move(pending[k] + 1, pending[k] + nPending[k], pending[k]);
+                --nPending[k];
             }
             Voice& x = v[k];
             if (!x.active) continue;
@@ -100,7 +105,7 @@ void Perc4State::stop(double now) noexcept
 {
     for (int k = 0; k < 4; ++k)
     {
-        hasPending[k] = false;
+        nPending[k] = 0;
         if (now < 0) v[k].active = false;
         else if (v[k].active) v[k].fadeAt = std::min(v[k].fadeAt, now);
     }

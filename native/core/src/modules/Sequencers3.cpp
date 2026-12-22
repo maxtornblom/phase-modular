@@ -546,7 +546,7 @@ void MultiSeqState::flush(double before, unsigned mask, ModuleHost& host) noexce
             host.emitNotePort(handle, (uint8_t) (2 * t + 1), ev); // GATE
             if (q.acc) host.emitNotePort(handle, (uint8_t) (8 + t), ev);
             if (s.nVel == kVel) std::move(s.vel + 1, s.vel + kVel, s.vel), --s.nVel; // (uncabled: the oldest goes)
-            s.vel[s.nVel++] = { q.time, q.vel };
+            queueInsert(s.vel, s.nVel, { q.time, q.vel }, &Vel::time);
         }
     }
 }

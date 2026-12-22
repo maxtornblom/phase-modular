@@ -210,7 +210,8 @@ int portIndex(ModuleType t, std::string_view id)
     return -1;
 }
 
-/** NoteRoute::srcPort of a note / gate out port: sequencer nout 0, cv 1, gate 2; drumseq bd..pc 0..5; else 0. */
+/** NoteRoute::srcPort of a note / gate out port: sequencer nout 0, cv 1, gate 2; drumseq bd..pc 0..5; a plug module: its note / gate outputs in
+ *  port order; else 0. */
 uint8_t noteSrcPort(ModuleType t, std::string_view port)
 {
     if (t == ModuleType::sequencer) return port == "cv" ? 1 : port == "gate" ? 2 : 0;
@@ -225,6 +226,14 @@ uint8_t noteSrcPort(ModuleType t, std::string_view port)
     if (t == ModuleType::harmony) return (uint8_t) std::max(0, portIndex(t, port) - 6); // hbass 0, hchg 1, hout1..4 2..5, hroot..h7th 6..9 (after the 6 inputs)
     if (t == ModuleType::coin) return port == "b" ? 1 : 0;
     if (t == ModuleType::multiseq) return (uint8_t) std::max(0, portIndex(t, port) - 4); // m?cv / m?gate 0..7, m?acc 8..11 (after the 4 inputs)
+    if (plugDef(t))
+    {
+        const PortList l = modulePorts(t);
+        uint8_t k = 0;
+        for (int i = 0; i < l.count && port != l.ports[i].id; ++i)
+            if (l.ports[i].dir == PortDir::out && (l.ports[i].type == SignalType::note || l.ports[i].type == SignalType::gate)) ++k;
+        return k;
+    }
     return 0;
 }
 
@@ -303,13 +312,14 @@ int extraAudioOut(ModuleType t, const std::string& port) noexcept
         for (int k = 0; k < kDrumLanes; ++k)
             if (port.compare(0, 2, kLanes[k]) == 0) return k;
     }
-    if (plugDef(t)) // every output after OUT, L and R, in port order
+    if (plugDef(t)) // every audio or mod output after OUT, L and R, in port order
     {
         const PortList l = modulePorts(t);
         for (int i = 0, k = 0; i < l.count; ++i)
         {
             const std::string_view id = l.ports[i].id;
             if (l.ports[i].dir != PortDir::out || id == "out" || id == "l" || id == "r") continue;
+            if (l.ports[i].type == SignalType::note || l.ports[i].type == SignalType::gate) continue;
             if (id == port) return k;
             ++k;
         }
@@ -332,6 +342,36 @@ bool isPanSource(NodeKind k) noexcept
 }
 
 constexpr const char* kMixerPan[kMixerInputs] = { "pan1", "pan2", "pan3", "pan4", "pan5", "pan6" };
+
+/** Sources that sound without a note or a gate. They rest while the transport is stopped (tails still ring out). */
+bool isFreeRunning(ModuleType t) noexcept
+{
+    switch (t)
+    {
+        case ModuleType::noise:
+        case ModuleType::osc:
+        case ModuleType::drone:
+        case ModuleType::vco:
+        case ModuleType::swarm:
+        case ModuleType::waveshelf:
+        case ModuleType::choir:
+        case ModuleType::weather:
+        case ModuleType::gargle:
+        case ModuleType::foldpair: return true;
+        default: return false;
+    }
+}
+constexpr double kRestIn = 0.01, kRestOut = 0.04; // seconds the free-running sources take to come in at play and go at stop
+
+/** A gate a plug module made while rendering, on its way to the cables (see collectGates). */
+struct HeldGate
+{
+    int64_t frame;
+    uint32_t handle; // (not an index: it outlives graph swaps and scenes)
+    uint8_t port;
+    double midi, vel, dur;
+};
+constexpr int kMaxHeldGates = 1024;
 
 struct PendingNote
 {
@@ -536,6 +576,10 @@ struct Engine::Impl final : ModuleHost
     NoteRouter router;
     PendingNote pendingNotes[kMaxPendingNotes];
     int pendingCount = 0;
+    HeldGate heldGates[kMaxHeldGates]; // in time order
+    int heldCount = 0;
+    float freeGain = 0; // level of the free-running sources: 1 while playing
+    float freeRamp[kChunk];
     double meterSumSqL = 0, meterSumSqR = 0;
     float meterPeakL = 0, meterPeakR = 0;
     int meterCount = 0;
@@ -2379,8 +2423,11 @@ struct Engine::Impl final : ModuleHost
                 if (m.randmem) m.randmem->onStart();
                 if (m.hmod) m.hmod->onStart();
                 if (m.multiseq) m.multiseq->onStart();
+                if (m.plug) m.plug->start(now + kPlayLead);
             }
+        heldCount = 0;
         modStart(*current, now + kPlayLead); // LfoModule.onStart: phase 0 on the downbeat
+        if (frame == 0) freeGain = 1; // (played before anything was rendered, as an export is: no fade in)
         transport.start(now + kPlayLead);
         transport.globalStep = from;
     }
@@ -2419,6 +2466,7 @@ struct Engine::Impl final : ModuleHost
             }
         lastBar = -1;
         pendingCount = 0;
+        heldCount = 0;
     }
 
     void drainControls() noexcept
@@ -2468,6 +2516,7 @@ struct Engine::Impl final : ModuleHost
         // past) render identically for any block size.
         const double chunkStart = chunkNow;
         chunkNow = std::max(chunkStart, transport.nextTime - kScheduleLead);
+        deliverGates(chunkNow - 1e-9); // (a gate at this very instant comes after the step: at a chunk's end it is not here yet)
         stepAt(g, time, dur);
         chunkNow = chunkStart;
     }
@@ -2594,6 +2643,40 @@ struct Engine::Impl final : ModuleHost
         pendingCount = k;
     }
 
+    /** Takes the gates the plug modules made in this chunk. They were made while rendering, too late for modules that
+     *  have rendered already, so each is held for kChunk samples: whatever the block size, it is here before its time. */
+    void collectGates(CompiledGraph& G) noexcept
+    {
+        for (CompiledModule& m : G.modules)
+        {
+            if (!m.plug) continue;
+            for (int i = 0; transport.playing && i < m.plug->gateCount(); ++i)
+            {
+                const PlugState::GateOut& o = m.plug->gates()[i];
+                if (heldCount < kMaxHeldGates) queueInsert(heldGates, heldCount, { o.frame + kChunk, m.handle, (uint8_t) o.port, o.midi, o.vel, o.dur }, &HeldGate::frame);
+                else droppedNotes.fetch_add(1, std::memory_order_relaxed);
+            }
+            m.plug->clearGates(); // (a module that a new graph leaves out does not render again)
+        }
+    }
+
+    /** Sends the held gates due by `until`, each at its own "now". */
+    void deliverGates(double until) noexcept
+    {
+        const double was = chunkNow;
+        int k = 0;
+        for (; k < heldCount && timeOf(heldGates[k].frame) <= until; ++k)
+        {
+            const HeldGate& h = heldGates[k];
+            chunkNow = timeOf(h.frame);
+            router.emit(*current, h.handle, h.port, NoteEvent { chunkNow, h.midi, h.vel, h.dur, false, false }, *this);
+        }
+        chunkNow = was;
+        if (k == 0) return;
+        std::move(heldGates + k, heldGates + heldCount, heldGates);
+        heldCount -= k;
+    }
+
     void renderChunk(float* const* out, int numCh, int offset, int n, int64_t callStart, NoteBlock& notes) noexcept
     {
         const double dt = 1.0 / sr;
@@ -2606,6 +2689,7 @@ struct Engine::Impl final : ModuleHost
             transport.schedule(
                 horizon, [G] { return G->bpm; }, [G] { return G->swing; },
                 [this](int64_t g, double time, double dur) { step(g, time, dur); });
+            deliverGates(timeOf(frame + n) - 0.5 * dt); // the rest of this chunk, before anything renders
         }
         flushNotes(frame + n, callStart, notes);
 
@@ -2616,6 +2700,12 @@ struct Engine::Impl final : ModuleHost
             CompiledGraph& G = *current;
             modRenderSources(G, n, grid, frame);
             float cut[kChunk], pitch[kChunk], side[kChunk];
+            const bool resting = !transport.playing || freeGain < 1;
+            if (resting)
+            {
+                const float step = (float) (transport.playing ? 1 / (kRestIn * sr) : -1 / (kRestOut * sr));
+                for (int i = 0; i < n; ++i) freeRamp[i] = freeGain = std::clamp(freeGain + step, 0.0f, 1.0f);
+            }
             for (int idx : G.audioOrder)
             {
                 CompiledModule& m = G.modules[(size_t) idx];
@@ -2909,9 +2999,19 @@ struct Engine::Impl final : ModuleHost
                         break;
                     default: std::memset(m.buf, 0, sizeof(float) * (size_t) n); break;
                 }
+                if (resting) // (L / R taps copy a buffer that has had its turn)
+                {
+                    const bool tap = m.kind == NodeKind::tap;
+                    if (isFreeRunning(tap ? G.modules[(size_t) m.tapOwner].type : m.type) && !(tap && (m.tapPort == kTapL || m.tapPort == kTapR)))
+                    {
+                        for (int i = 0; i < n; ++i) m.buf[i] *= freeRamp[i];
+                        if (m.stereoOut) for (int i = 0; i < n; ++i) m.bufR[i] *= freeRamp[i];
+                    }
+                }
                 // a panned source: split its mono render into L / R (the DSP classes stay mono)
                 if (m.pan && m.stereoOut) m.pan->apply(m.panPos, m.buf, m.bufR, n, grid);
             }
+            collectGates(G);
         }
 
         // 6 dB of headroom before the master chain: generated racks sum well above 0 dBFS, and without it the limiter

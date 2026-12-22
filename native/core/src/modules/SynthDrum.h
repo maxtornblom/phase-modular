@@ -37,10 +37,11 @@ public:
 
     // --- audio thread ---
     void seed(uint32_t s) noexcept { rng = s ? s : 0x9e3779b9u; }
-    /** A hit at engine time t (velocity 0..1). A closed metal hit chokes a ringing open one of the same module. */
-    void trigger(const SynthDrumParams& p, double t, double vel) noexcept;
+    /** A hit at engine time t (velocity 0..1). A closed metal hit chokes a ringing open one of the same module.
+     *  `live` (see isLive): hits and chokes scheduled for later stay as they are, and this hit gives way to them. */
+    void trigger(const SynthDrumParams& p, double t, double vel, bool live = false) noexcept;
     /** CHOKE: every hit fades out from `t`. */
-    void choke(double t) noexcept;
+    void choke(double t, bool live = false) noexcept;
     /** ACC: hits within 20 ms of `t` play stronger (also one triggered just before, when it has not started yet). */
     void accent(double t) noexcept;
     DrumInputs in; // V/OCT, VEL, ACC
@@ -73,6 +74,7 @@ public:
 private:
     static constexpr int kVoices = 8;
     double renderedTo = 0; // engine time the last render reached
+    double chokeAt = -1e300; // the latest CHOKE
     static double noise(uint32_t& state) noexcept;
     double voiceSample(const SynthDrumParams& p, Voice& v, double t, double sr) noexcept;
 

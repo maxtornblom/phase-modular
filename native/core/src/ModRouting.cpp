@@ -207,9 +207,10 @@ void plugRender(CompiledGraph& g, CompiledModule& m, int count, const TimeGrid& 
 {
     float cv[kPlugCv][kChunk];
     PlugIo io;
-    io.l = m.buf, io.r = m.stereoOut ? m.bufR : nullptr, io.side = side;
+    io.l = m.buf, io.r = m.stereoOut ? m.bufR : nullptr, io.side = side, io.wired = !m.audioInputs.empty();
     io.n = count, io.grid = &grid, io.f0 = f0, io.bpm = g.bpm;
     for (int k = 0; k < kPlugCv; ++k) io.cv[(size_t) k] = modSum(g, m, (ModPort) ((int) ModPort::cvA + k), cv[k], count);
+    m.plug->clearGates();
     m.plug->process(*m.plugParams, io);
 }
 

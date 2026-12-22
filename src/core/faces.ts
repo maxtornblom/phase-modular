@@ -75,6 +75,8 @@ const D: Partial<Record<ModuleType, Def>> = {
   waveshelf: { title: 'wave shelf', n: 4, d: 'SHELF {shelf}  ·  WAVE {wavepos}', rows: ['coarse fine shelf wavepos', 'crush sub age level', 'waveamt shelfamt fm'], jacks: ['~waveamt:wavecv ~shelfamt:shelfcv ~fm:fmcv', 'note | out@2 subout@3'] },
   choir: { title: 'slow choir', n: 4, d: 'CHORD {chord}', rows: ['tune octshift blendw pwmove', 'detune drift spread sub', 'bright chord age level'], jacks: ['note note2 note3 note4', 'brightcv | out@1 l@2 r@3'] },
   weather: { n: 4, d: '{weather}', rows: ['weather *density@1.5 level@3', 'tone body drift spread'], jacks: ['~tone:tonecv denscv trig', '| out@1 l@2 r@3'] },
+  gargle: { n: 4, d: 'WOB {wobrate}  ·  {wobshape}', rows: ['coarse ratio fmamt rough', 'sub dark drive', 'wobrate wobshape wob vowel'], jacks: ['~wob:wobcv ~vowel:vowelcv', 'note gate | out@3'] },
+  foldpair: { title: 'fold pair', n: 4, d: 'B {ratiob}  ·  FOLD {foldamt}', rows: ['coarse ratiob shapeb sync', 'age@0 fmamt@2 foldamt@3'], jacks: ['note note2 ~fmamt:fmcv ~foldamt:foldcv', '| out@1 aout@2 bout@3'] },
   // drums
   drums: {
     title: 'drum machine', n: 13, widget: ['drumgrid', 178, 590],
@@ -97,8 +99,12 @@ const D: Partial<Record<ModuleType, Def>> = {
   // envelopes, modulation, level
   lfo: { n: 2, p: 80, rows: ['*rate@0.5', 'shape depth'], jacks: ['rst ratein', '| out@0 sin@0.5 tri@1', '| saw@0.5 sqr@1'] },
   adsr: { n: 4, p: 48, rows: ['|attack |decay |sustain |release', 'long@2 depth@3'], jacks: ['~attack:acv ~decay:dcv gate@3', '| out@3'] },
-  risefall: { title: 'rise fall', n: 2, p: 80, rows: ['rise fall', 'slope cycle', 'depth'], jacks: ['trig slew', '| out@1'] },
+  risefall: { title: 'rise fall', n: 2, p: 80, rows: ['rise fall', 'slope cycle', 'depth'], jacks: ['trig slew', '| eoc@0 out@1'] },
   roamer: { n: 2, p: 80, rows: ['roam slow', 'depth steps'], jacks: ['roamcv', '| chaos wowout', '| out@0 b@0.5 c@1'] },
+  funnel: { n: 3, d: 'PICK {pick}', rows: ['pick gap glide'], jacks: ['note note2 note3', '| out nout hit'] },
+  gaterule: { title: 'gate rule', n: 3, d: '{rule}', rows: ['rule hold depth'], jacks: ['ga gb', '| out yes no'] },
+  fourhills: { title: 'four hills', n: 4, d: '{run}  ·  {family}', rows: ['run family hrate depth', 'lean bend soft apart'], jacks: ['~lean:leancv ~bend:bendcv ~soft:softcv ~apart:apartcv', 'trig voct', '| out b c d'] },
+  stagepath: { title: 'stage path', n: 5, d: '{count} STAGES  ·  LOOP {loopat}', rows: ['kind1 kind2 kind3 kind4 count', 'curve1 curve2 curve3 curve4 loopat', 'amt1 amt2 amt3 amt4 depth'], jacks: ['~amt1:amt1cv ~amt2:amt2cv ~amt3:amt3cv ~amt4:amt4cv trig@4', '| out@1 place@2 stageout@3 eoc@4'] },
   vca: { n: 1, rows: ['level', 'exp'], jacks: ['in', 'amp', 'amp2', '| out'] },
   mixer: { n: 7, p: 50, rows: ['|level1 |level2 |level3 |level4 |level5 |level6 |master'], jacks: ['in1 in2 in3 in4 in5 in6 | out@6'] },
   // filters, shapers
@@ -132,6 +138,10 @@ const D: Partial<Record<ModuleType, Def>> = {
   ceiling: { n: 2, p: 80, rows: ['*drivedb@0.5', 'knee ceil', 'mix analog'], jacks: ['in', '| out l@0.5 r@1'] },
   fourheads: { title: 'four heads', n: 5, d: 'SPEED {speed}  ·  FDBK {feedback}', rows: ['echo speed feedback tone wow', 'head1 head2 head3 head4 rec', 'sync long swell'], jacks: ['in throw speedcv fbcv', '| wet@1 out@2 l@3 r@4'] },
   graincloud: { title: 'grain cloud', n: 4, d: '{size}  ·  PITCH {gpitch}', rows: ['size grate texture spread', 'gpitch freeze mix position'], jacks: ['in trig voct ~position:poscv', 'frz | out@1 l@2 r@3'] },
+  voiceprint: { title: 'voice print', n: 3, rows: ['formant narrow fallms', 'hiss dry level'], jacks: ['in voice | out@2'] },
+  stairwell: { n: 4, d: 'STEPS {stepa} / {stepb}', rows: ['sync cross window tone', 'stepb fine spread', 'time stepa fbk mix'], jacks: ['~time:timecv ~stepa:stepcv ~fbk:fbcv', 'in | out@1 l@2 r@3'] },
+  frost: { n: 3, d: '{way}', rows: ['way amount mix'], jacks: ['~amount:amtcv', 'in frz | out@2'] },
+  bigair: { title: 'big air', n: 4, d: '{space}  ·  {decay}', rows: ['space decay size pre', 'tone sway glow mix'], jacks: ['in frz', '| out@1 l@2 r@3'] },
   // ends of a rack
   output: { title: 'out', n: 1, widget: ['levels', 130], jacks: ['in'] },
   masterin: { title: 'in', n: 1, widget: ['levels', 130], jacks: ['| out'] },

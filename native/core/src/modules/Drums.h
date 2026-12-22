@@ -44,8 +44,8 @@ public:
     void adopt(const DrumsParams& p) noexcept;
     void onClock(const DrumsParams& p, const Tick& tick, double groove, ModuleHost& host) noexcept;
     void trigger(const DrumsParams& p, int lane, double t, double vel, ModuleHost& host) noexcept;
-    /** CHOKE (the KICK / HATS modules): every voice fades out from `t`. */
-    void choke(double t) noexcept;
+    /** CHOKE (the KICK / HATS modules): every voice fades out from `t` (`live`, see isLive: but not the hits scheduled after it). */
+    void choke(double t, bool live = false) noexcept;
     DrumInputs in; // the KICK / HATS modules' V/OCT, VEL and ACC inputs (unused by the drum machine)
     /** DrumsModule.onNote (`trig` input): DRUM_MIDI reverse lookup, unknown pitches play the perc lane. */
     void onNote(const DrumsParams& p, const NoteEvent& ev, ModuleHost& host) noexcept;
@@ -66,6 +66,7 @@ private:
     uint32_t runtimeRev = 0;
     DrumVoice* openHat = nullptr;
     uint64_t openHatSerial = 0;
+    double chokeAt = -1e300; // the latest CHOKE
     double laneGain[kDrumLanes] = { 1, 1, 1, 1, 1, 1 }; // GainNode default 1, glides to the param
     double outGain = 1;
     dsp::Oversampler2x shaper { dsp::Oversampler2x::kChromium2x }; // drums.ts kickShaper '2x'

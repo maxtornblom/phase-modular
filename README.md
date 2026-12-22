@@ -100,6 +100,9 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 - **Swarm, Wave Shelf, Slow Choir, Weather** — Swarm is seven detuned oscillators as one wide voice; Wave Shelf scans through shelves of single-cycle waves; Slow Choir is a four-voice chord oscillator that never sits quite still; Weather makes crackle, dust, drops, hiss and static
 - **Hertz Shift, Ceiling, Four Heads, Grain Cloud** — a frequency shifter with separate up and down outputs, a clipper from hard to round, a rotating echo with four switchable heads, and live granular processing with FREEZE
 - **Rise Fall, Roamer** — modulation: one rise-and-fall shape that can be triggered, follow an input or cycle, and random curves at three speeds plus a chaotic one and a tape-like wobble
+- **Gargle, Fold Pair** — Gargle is a talking, wobbling vowel bass synced to the tempo; Fold Pair is two oscillators where B bends the pitch of A into a wavefolder, with sync
+- **Voice Print, Stairwell, Frost, Big Air** — a vocoder, a delay whose repeats climb or fall in pitch, spectral smearing and freezing, and a large reverb for long tails with shimmer
+- **Funnel, Gate Rule, Four Hills, Stage Path** — modulation: three note lines folded into one, two gates compared by a rule, four related shapes from one cycle, and an envelope built from up to four stages
 - **Effects** — delay, reverb, chorus, flanger, compressor, distortion, bitcrusher, lowpass and highpass filters, plus wavefolder, three-band EQ, duck (a beat-synced sidechain-style pump, or one that follows a TRIG or a sidechain SC input), tremolo, ring mod (X / Y) and a transient shaper
 
 Most knobs can be moved by a cable (CV inputs), stereo effects have separate left and right outputs, and many modules have extra ones, such as the filter's band-pass and high-pass or the drum sequencer's accent and velocity. Racks saved with an earlier version still open and sound the same, even where a module has a new name.

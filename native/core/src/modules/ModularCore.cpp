@@ -32,7 +32,7 @@ void VcoState::onNote(const NoteEvent& ev) noexcept
         std::move(queue + 1, queue + kQueue, queue);
         --nq;
     }
-    queue[nq++] = { ev.time, ev.midi };
+    queueInsert(queue, nq, { ev.time, ev.midi }, &Pending::time);
 }
 
 void VcoState::render(const VcoParams& p, float* out, int count, const TimeGrid& grid, int64_t f0, const float* pitchCents, const float* pwm,
@@ -92,7 +92,7 @@ void AdsrState::onGate(const NoteEvent& ev) noexcept
         std::move(queue + 1, queue + kQueue, queue);
         --nq;
     }
-    queue[nq++] = { ev.time, ev.time + std::max(0.005, ev.dur) };
+    queueInsert(queue, nq, { ev.time, ev.time + std::max(0.005, ev.dur) }, &Gate::on);
 }
 
 void AdsrState::render(const AdsrParams& p, float* out, int count, const TimeGrid& grid, int64_t f0, const float* aCv, const float* dCv) noexcept

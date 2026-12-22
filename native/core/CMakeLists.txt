@@ -57,6 +57,9 @@ add_library(phase_core STATIC
   src/modules/Shapers.cpp
   src/modules/Filters2.cpp
   src/modules/Plug.cpp
+  src/modules/PlugMods.cpp
+  src/modules/PlugVoices.cpp
+  src/modules/PlugSpaces.cpp
   src/modules/Sequencers2.cpp
   src/modules/Sequencers3.cpp
   src/modules/ToneGen.cpp
@@ -131,6 +134,10 @@ if(PHASE_CORE_TESTS)
     tests/test_mixer_acid.cpp
     tests/test_metronome.cpp
     tests/test_plug.cpp
+    tests/test_plug_mods.cpp
+    tests/test_plug_voices.cpp
+    tests/test_plug_spaces.cpp
+    tests/test_plug_gates.cpp
     tests/test_stereo.cpp
     tests/test_stereo_fx.cpp)
   target_link_libraries(phase_core_tests PRIVATE phase_core phase_doctest)

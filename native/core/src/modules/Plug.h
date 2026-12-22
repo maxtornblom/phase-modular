@@ -3,7 +3,9 @@
 //   note / gate inputs  -> onEvent(port, ...), numbered in port order
 //   mod inputs          -> io.cv[0..4], in port order (null = nothing patched)
 //   `in`                -> io.l / io.r (processed in place), any other audio input -> io.side
-//   `out` / `l` / `r`   -> io.l / io.r; every further output is a tap, numbered in port order
+//   `out` / `l` / `r`   -> io.l / io.r; every further audio or mod output is a tap, numbered in port order
+//   note / gate outputs -> gateOut(port, ...), numbered in port order. They are made while rendering, so the engine
+//                          delivers them kChunk samples later: at the same sample whatever the block size or module order.
 #pragma once
 
 #include "NoteEvent.h"
@@ -16,7 +18,7 @@
 
 namespace phase
 {
-constexpr int kPlugParams = 24, kPlugCv = 5, kPlugTaps = 4, kPlugBlock = 128;
+constexpr int kPlugParams = 24, kPlugCv = 5, kPlugTaps = 4, kPlugBlock = 128, kPlugGates = 4;
 
 struct PlugParamDef
 {
@@ -46,6 +48,7 @@ struct PlugIo
     float* l = nullptr;
     float* r = nullptr; // null for a mono module
     const float* side = nullptr;
+    bool wired = false; // a cable in `in`
     std::array<const float*, kPlugCv> cv {};
     int n = 0;
     const TimeGrid* grid = nullptr;
@@ -62,14 +65,25 @@ public:
 
     void onEvent(int port, const NoteEvent& ev) noexcept;
     void seed(uint32_t s) noexcept { rng = s ? s : 1; }
+    /** Play from the top: the first step is at `at`. */
+    void start(double at) noexcept { onStart(at); }
     /** Forget the events that have not sounded yet. */
     void stop() noexcept { nq = 0; onStop(); }
+    struct GateOut { int64_t frame; double midi, vel, dur; int port; };
+    /** The gates of the last process() call. */
+    const GateOut* gates() const noexcept { return made.data(); }
+    int gateCount() const noexcept { return nMade; }
+    void clearGates() noexcept { nMade = 0; }
     const float* tap(int k) const noexcept { return taps[(size_t) (k < kPlugTaps ? k : 0)].data(); }
 
 protected:
     struct Event { double time, midi, vel, dur; int port; };
+    virtual void onStart(double) noexcept {}
     virtual void onStop() noexcept {}
-    /** Takes the next event due by `t`. */
+    /** Sends an event out of note / gate output `port` at `frame` of this block, `dur` seconds long. One less than
+     *  kGateGap frames after the last on that port is dropped. */
+    void gateOut(int port, int64_t frame, double midi, double vel, double dur) noexcept;
+    /** Takes the next event due by `t` (at the same time: the lowest port first). */
     bool due(double t, Event& e) noexcept;
     double unit() noexcept // 0..1
     {
@@ -82,10 +96,26 @@ protected:
     std::array<std::array<float, kPlugBlock>, kPlugTaps> taps {};
 
 private:
-    std::array<Event, 32> queue {};
+    static constexpr int kGateGap = 32;
+    std::array<Event, 32> queue {}; // in the order due() hands them out
     int nq = 0;
+    std::array<GateOut, kPlugGates * (kPlugBlock / kGateGap + 1)> made {};
+    int nMade = 0;
+    std::array<int64_t, kPlugGates> lastGate { INT64_MIN / 2, INT64_MIN / 2, INT64_MIN / 2, INT64_MIN / 2 };
 };
 
 /** A new state for a plug module (message thread: it may allocate). */
 std::shared_ptr<PlugState> makePlug(ModuleType t, uint32_t handle);
+
+// The modules that live in their own files: PlugMods.cpp, PlugVoices.cpp, PlugSpaces.cpp.
+std::shared_ptr<PlugState> makeFunnel(uint32_t handle);
+std::shared_ptr<PlugState> makeGateRule(uint32_t handle);
+std::shared_ptr<PlugState> makeFourHills(uint32_t handle);
+std::shared_ptr<PlugState> makeStagePath(uint32_t handle);
+std::shared_ptr<PlugState> makeGargle(uint32_t handle);
+std::shared_ptr<PlugState> makeFoldPair(uint32_t handle);
+std::shared_ptr<PlugState> makeVoicePrint(uint32_t handle);
+std::shared_ptr<PlugState> makeStairwell(uint32_t handle);
+std::shared_ptr<PlugState> makeFrost(uint32_t handle);
+std::shared_ptr<PlugState> makeBigAir(uint32_t handle);
 } // namespace phase

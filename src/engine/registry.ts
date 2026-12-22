@@ -8,7 +8,7 @@ import { LeadModule } from './modules/lead';
 import { PadModule } from './modules/pad';
 
 /** Modular-workflow modules that only the native engine implements. */
-export const MODULAR_NATIVE_ONLY: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'acid', 'width', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'vca', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'risefall', 'roamer'];
+export const MODULAR_NATIVE_ONLY: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'acid', 'width', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'vca', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'risefall', 'roamer', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair', 'voiceprint', 'stairwell', 'frost', 'bigair'];
 
 export function createEngineModule(type: ModuleType, id: string, env: EngineEnv): EngineModule {
   switch (type) {
@@ -111,6 +111,16 @@ export function createEngineModule(type: ModuleType, id: string, env: EngineEnv)
     case 'graincloud':
     case 'risefall':
     case 'roamer':
+    case 'funnel':
+    case 'gaterule':
+    case 'fourhills':
+    case 'stagepath':
+    case 'gargle':
+    case 'foldpair':
+    case 'voiceprint':
+    case 'stairwell':
+    case 'frost':
+    case 'bigair':
       throw new Error(`${type} exists only in the native engine`);
   }
 }

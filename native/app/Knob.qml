@@ -90,7 +90,7 @@ Item {
             RackText { // the position's initial, when they fit and tell them apart
                 visible: root.texts.length <= 4 && new Set(root.texts.map(t => t.charAt(0))).size === root.texts.length
                 x: Math.sin(parent.a) * 7.5 - width / 2; y: -Math.cos(parent.a) * 6.5 - height / 2
-                text: parent.modelData.charAt(0).toUpperCase(); color: parent.on ? Theme.text : Theme.dim; font.pixelSize: 9; font.weight: Font.Bold
+                text: (/^[\d.]+$/.test(parent.modelData) ? parent.modelData : parent.modelData.charAt(0).toUpperCase()); color: parent.on ? Theme.text : Theme.dim; font.pixelSize: 9; font.weight: Font.Bold
             }
         }
     }

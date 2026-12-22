@@ -35,7 +35,7 @@ void RawVcfState::process(const RawVcfParams& p, float* buf, int count, const Ti
 
 void LpgState::trigger(double time, double vel) noexcept
 {
-    if (nq < kQueue) hits[nq++] = { time, std::clamp(vel, 0.0, 1.0) };
+    if (nq < kQueue) queueInsert(hits, nq, { time, std::clamp(vel, 0.0, 1.0) }, &Hit::time);
 }
 
 void LpgState::process(const LpgParams& p, float* buf, int count, const TimeGrid& grid, int64_t f0, const float* cv) noexcept
@@ -97,7 +97,7 @@ void MultiFoldState::process(const MultiFoldParams& p, float* buf, int count, co
 
 void CarveState::trigger(double time, double dur) noexcept
 {
-    if (nq < kQueue) hits[nq++] = { time, dur };
+    if (nq < kQueue) queueInsert(hits, nq, { time, dur }, &Hit::time);
 }
 
 void CarveState::process(const CarveParams& p, float* buf, int count, const TimeGrid& grid, int64_t f0, const float* cutCv, const float* decCv,

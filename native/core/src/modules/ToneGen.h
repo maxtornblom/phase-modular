@@ -2,6 +2,7 @@
 // oscillator with a pitch input, and a drone that holds a note of the patch's key. No Web Audio counterpart.
 #pragma once
 
+#include "NoteEvent.h"
 #include "Tick.h"
 #include "phase/dsp/Noise.h"
 #include "phase/dsp/Osc.h"
@@ -37,7 +38,7 @@ public:
     /** Noise TRIG: S&H takes a new sample at `t`. */
     void trigger(double t) noexcept
     {
-        if (nTrig < kTrig) trigs[nTrig++] = t;
+        if (nTrig < kTrig) queueInsert(trigs, nTrig, t);
     }
 
 private:

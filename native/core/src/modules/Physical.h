@@ -68,7 +68,7 @@ public:
 
     // --- audio thread ---
     void seed(uint32_t s) noexcept { rng = s ? s : 1; }
-    void trigger(double time, double vel) noexcept;
+    void trigger(double time, double vel, bool live = false) noexcept; // (live: see isLive)
     /** ACC: a burst within 20 ms of `time` plays stronger. */
     void accent(double time) noexcept { in.onAccent(time); }
     /** Stereo out (`l`, `r`), overwritten. `densCv` / `decCv`: the DENS CV / DEC CV inputs (nullptr = unpatched), per chunk. */
@@ -87,6 +87,10 @@ private:
     DrumInputs in; // (ACC)
     double thumpT = 1e9, thumpVel = 0, thumpPh = 0; // PUNCH 2: the low band of the last trigger
     double pendingThump = -1, pendingThumpVel = 0;
+    struct Thump { double time, vel; };
+    static constexpr int kThumps = 8;
+    Thump liveThumps[kThumps] {}; // (those of live triggers, beside the one scheduled ahead)
+    int nThumps = 0;
     // REVERB: 4 damped combs + 2 allpasses per side (Freeverb-style), fixed buffers
     static constexpr int kCombMax = 5200, kApMax = 1300;
     struct Comb { float buf[kCombMax] {}; int idx = 0; float lp = 0; };

@@ -67,15 +67,19 @@ double SynthDrumState::noise(uint32_t& x) noexcept
     return (double) x / 2147483648.0 - 1.0;
 }
 
-void SynthDrumState::trigger(const SynthDrumParams& p, double t, double vel) noexcept
+void SynthDrumState::trigger(const SynthDrumParams& p, double t, double vel, bool live) noexcept
 {
+    double cut = live && chokeAt > t ? chokeAt : 1e300;
     const bool kick = isKick(p.kind);
     for (Voice& v : voices)
     {
         if (!v.active) continue;
         // kicks are monophonic (a new hit cuts the last, no phase smear); a closed metal hit chokes an open one
         if (kick || (p.kind == SynthDrumKind::metal && p.metal == MetalMode::closed && v.mode == MetalMode::open))
-            v.fadeAt = std::min(v.fadeAt, t);
+        {
+            if (live && v.start > t) cut = std::min(cut, v.start);
+            else v.fadeAt = std::min(v.fadeAt, t);
+        }
     }
     Voice* slot = nullptr;
     for (Voice& v : voices)
@@ -89,6 +93,7 @@ void SynthDrumState::trigger(const SynthDrumParams& p, double t, double vel) noe
     *slot = Voice {};
     slot->active = true;
     slot->start = t;
+    slot->fadeAt = cut;
     slot->vel = std::clamp(in.velAt(t, std::clamp(vel, 0.0, 1.0), &slot->accented), 0.0, 1.3); // (ACC may push it to 1.3)
     slot->pitch = in.pitchAt(t);
     slot->mode = p.metal;
@@ -97,10 +102,11 @@ void SynthDrumState::trigger(const SynthDrumParams& p, double t, double vel) noe
     for (int i = 0; i < 8; ++i) slot->ph[i] = p.kind == SynthDrumKind::metal ? std::fabs(noise(slot->noise)) : 0.0; // metal: free-running squares
 }
 
-void SynthDrumState::choke(double t) noexcept
+void SynthDrumState::choke(double t, bool live) noexcept
 {
+    chokeAt = std::max(chokeAt, t);
     for (Voice& v : voices)
-        if (v.active) v.fadeAt = std::min(v.fadeAt, t);
+        if (v.active && !(live && v.start > t)) v.fadeAt = std::min(v.fadeAt, t);
 }
 
 void SynthDrumState::accent(double t) noexcept

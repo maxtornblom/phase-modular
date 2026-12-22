@@ -79,39 +79,15 @@ void BassState::release(BassVoice& v, double t) noexcept
     if (&v == slideV) slideV = nullptr;
 }
 
-void BassState::play(const BassParams& p, double time, double midi, double vel, double dur, bool slide, bool accent,
-                     double now) noexcept
+void BassState::cut(BassVoice& v, double t) noexcept
 {
-    nowT = now;
-    const double t = std::max(time, now);
-    const double freq = midiToHz(midi);
-    const double cut = p.tracking > 0 ? std::min(18000.0, p.cutoff * std::pow(freq / 130.81, std::clamp(p.tracking, 0.0, 1.0))) : p.cutoff;
-    const double amt = p.envAmt * (accent ? 1 + p.accent : 1);
-    const double decay = (accent && p.accDec > 0 ? p.accDec : p.decay) * (accent ? p.accSweep * p.sweep : p.sweep);
-    if (accent && p.accent > 0.5) vel = std::min(1.0, vel * (1 + (p.accent - 0.5) * 0.8)); // ACCENT above half: louder too
-    ffreq.cancelAndHoldAtTime(t);
-    ffreq.setValueAtTime(std::min(18000.0, cut * (1 + amt * 10)), t);
-    ffreq.setTargetAtTime(cut, t + 0.002, std::max(0.01, decay / 3));
+    v.vca.cancelAndHoldAtTime(t);
+    v.vca.setTargetAtTime(0, t, 0.004);
+    stopAt(v, t + 0.05);
+}
 
-    // continue a sliding note (303-style glide)
-    BassVoice* sl = live(slideV, slideSerial);
-    if (sl && std::fabs(sl->end - t) < 0.08)
-    {
-        const double g = std::max(0.004, p.glide / 3);
-        sl->freq.setTargetAtTime(freq, t, g); // sub follows at freq / 2 with the same time constant
-        sl->vca.cancelAndHoldAtTime(t);
-        sl->vca.setTargetAtTime(vel * 0.5, t, 0.01);
-        sl->end = t + dur;
-        if (!slide) release(*sl, t + dur);
-        return;
-    }
-    if (sl) release(*sl, std::min(sl->end, t));
-    if (BassVoice* last = live(lastV, lastSerial); last && last->end > t)
-    {
-        last->vca.cancelAndHoldAtTime(t);
-        last->vca.setTargetAtTime(0, t, 0.004);
-        stopAt(*last, t + 0.05);
-    }
+BassVoice& BassState::strike(const BassParams& p, double t, double freq, double vel, double dur) noexcept
+{
     BassVoice& v = pool.allocate();
     if (&v == slideV) slideV = nullptr;
     v.start = t;
@@ -126,6 +102,52 @@ void BassState::play(const BassParams& p, double time, double midi, double vel, 
     const double atk = p.softAtk ? 0.02 : 0.004;
     v.vca.linearRampToValueAtTime(vel * 0.5, t + atk);
     if (p.vcaDec > 0) v.vca.setTargetAtTime(0, t + atk, p.vcaDec / 3); // VCA DEC: the level falls while the note is held
+    return v;
+}
+
+void BassState::play(const BassParams& p, double time, double midi, double vel, double dur, bool slide, bool accent,
+                     double now) noexcept
+{
+    nowT = now;
+    const double t = std::max(time, now);
+    const double freq = midiToHz(midi);
+    const double cutoff = p.tracking > 0 ? std::min(18000.0, p.cutoff * std::pow(freq / 130.81, std::clamp(p.tracking, 0.0, 1.0))) : p.cutoff;
+    const double amt = p.envAmt * (accent ? 1 + p.accent : 1);
+    const double decay = (accent && p.accDec > 0 ? p.accDec : p.decay) * (accent ? p.accSweep * p.sweep : p.sweep);
+    if (accent && p.accent > 0.5) vel = std::min(1.0, vel * (1 + (p.accent - 0.5) * 0.8)); // ACCENT above half: louder too
+    const double peak = std::min(18000.0, cutoff * (1 + amt * 10)), tc = std::max(0.01, decay / 3);
+    if (const BassVoice* next = live(lastV, lastSerial); next && next->start > t && isLive(time, now))
+    { // the note in front was scheduled ahead: this one plays up to it
+        const double until = next->start;
+        ffreq.setValueAtTime(peak, t);
+        if (t + 0.002 < until) ffreq.setTargetAtTime(cutoff, t + 0.002, tc);
+        pool.forEachActive([&](BassVoice& v) {
+            if (v.start <= t && v.end > t) cut(v, t);
+        });
+        BassVoice& v = strike(p, t, freq, vel, dur);
+        if (v.end > until) cut(v, until);
+        else release(v, v.end);
+        return;
+    }
+    ffreq.cancelAndHoldAtTime(t);
+    ffreq.setValueAtTime(peak, t);
+    ffreq.setTargetAtTime(cutoff, t + 0.002, tc);
+
+    // continue a sliding note (303-style glide)
+    BassVoice* sl = live(slideV, slideSerial);
+    if (sl && std::fabs(sl->end - t) < 0.08)
+    {
+        const double g = std::max(0.004, p.glide / 3);
+        sl->freq.setTargetAtTime(freq, t, g); // sub follows at freq / 2 with the same time constant
+        sl->vca.cancelAndHoldAtTime(t);
+        sl->vca.setTargetAtTime(vel * 0.5, t, 0.01);
+        sl->end = t + dur;
+        if (!slide) release(*sl, t + dur);
+        return;
+    }
+    if (sl) release(*sl, std::min(sl->end, t));
+    if (BassVoice* last = live(lastV, lastSerial); last && last->end > t) cut(*last, t);
+    BassVoice& v = strike(p, t, freq, vel, dur);
     if (slide)
     {
         slideV = &v;

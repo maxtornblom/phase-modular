@@ -197,3 +197,31 @@ describe('modular modules in the store', () => {
     expect(lay(clock).params.find((p) => p.id === 'resetEvery')?.def).toBe('0');
   });
 });
+
+describe('batch of ten plug modules', () => {
+  // the order Semantics.cpp numbers them in: inputs, then outputs
+  const ORDER: Partial<Record<ModuleType, [string, string]>> = {
+    funnel: ['note note2 note3', 'out nout hit'],
+    gaterule: ['ga gb', 'out yes no'],
+    fourhills: ['trig voct leancv bendcv softcv apartcv', 'out b c d'],
+    stagepath: ['trig amt1cv amt2cv amt3cv amt4cv', 'out place stageout eoc'],
+    gargle: ['note gate wobcv vowelcv', 'out'],
+    foldpair: ['note note2 fmcv foldcv', 'out aout bout'],
+    voiceprint: ['in voice', 'out'],
+    stairwell: ['in timecv stepcv fbcv', 'out l r'],
+    frost: ['in amtcv frz', 'out'],
+    bigair: ['in frz', 'out l r'],
+  };
+
+  it('keeps the documented port order', () => {
+    for (const [type, [ins, outs]] of Object.entries(ORDER)) {
+      const ids = (dir: 'in' | 'out') => SPECS[type as ModuleType].ports.filter((p) => p.dir === dir).map((p) => p.id).join(' ');
+      expect([ids('in'), ids('out')], type).toEqual([ins, outs]);
+    }
+  });
+
+  it('lets the new gate outputs trigger a drum', () => {
+    expect(cableIsValid('risefall', 'eoc', 'kick', 'trig')).toBe(true);
+    for (const [type, port] of [['funnel', 'hit'], ['gaterule', 'yes'], ['gaterule', 'no'], ['stagepath', 'eoc']] as const) expect(cableIsValid(type, port, 'kick', 'trig'), `${type}.${port}`).toBe(true);
+  });
+});

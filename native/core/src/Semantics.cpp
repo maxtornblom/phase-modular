@@ -112,8 +112,18 @@ constexpr PortDef pHertz[] = { audioIn, { "octcv", S::mod, D::in }, { "shiftcv",
                                { "sinout", S::audio, D::out }, { "cosout", S::audio, D::out } };
 constexpr PortDef pFourHeads[] = { audioIn, { "throw", S::gate, D::in }, { "speedcv", S::mod, D::in }, { "fbcv", S::mod, D::in }, audioOut, lOut, rOut, { "wet", S::audio, D::out } };
 constexpr PortDef pGrainCloud[] = { audioIn, trigIn, { "frz", S::gate, D::in }, { "voct", S::note, D::in }, { "poscv", S::mod, D::in }, audioOut, lOut, rOut };
-constexpr PortDef pRiseFall[] = { trigIn, { "slew", S::mod, D::in }, { "out", S::mod, D::out } };
+constexpr PortDef pRiseFall[] = { trigIn, { "slew", S::mod, D::in }, { "out", S::mod, D::out }, { "eoc", S::gate, D::out } };
 constexpr PortDef pRoamer[] = { { "roamcv", S::mod, D::in }, { "out", S::mod, D::out }, { "b", S::mod, D::out }, { "c", S::mod, D::out }, { "chaos", S::mod, D::out }, { "wowout", S::mod, D::out } };
+constexpr PortDef pFunnel[] = { noteIn, { "note2", S::note, D::in }, { "note3", S::note, D::in }, { "out", S::mod, D::out }, { "nout", S::note, D::out }, { "hit", S::gate, D::out } };
+constexpr PortDef pGateRule[] = { { "ga", S::gate, D::in }, { "gb", S::gate, D::in }, { "out", S::mod, D::out }, { "yes", S::gate, D::out }, { "no", S::gate, D::out } };
+constexpr PortDef pFourHills[] = { trigIn, { "voct", S::note, D::in }, { "leancv", S::mod, D::in }, { "bendcv", S::mod, D::in }, { "softcv", S::mod, D::in }, { "apartcv", S::mod, D::in }, { "out", S::mod, D::out }, { "b", S::mod, D::out }, { "c", S::mod, D::out }, { "d", S::mod, D::out } };
+constexpr PortDef pStagePath[] = { trigIn, { "amt1cv", S::mod, D::in }, { "amt2cv", S::mod, D::in }, { "amt3cv", S::mod, D::in }, { "amt4cv", S::mod, D::in }, { "out", S::mod, D::out }, { "place", S::mod, D::out }, { "stageout", S::mod, D::out }, { "eoc", S::gate, D::out } };
+constexpr PortDef pGargle[] = { noteIn, { "gate", S::gate, D::in }, { "wobcv", S::mod, D::in }, { "vowelcv", S::mod, D::in }, audioOut };
+constexpr PortDef pFoldPair[] = { noteIn, { "note2", S::note, D::in }, { "fmcv", S::mod, D::in }, { "foldcv", S::mod, D::in }, audioOut, { "aout", S::audio, D::out }, { "bout", S::audio, D::out } };
+constexpr PortDef pVoicePrint[] = { audioIn, { "voice", S::audio, D::in }, audioOut };
+constexpr PortDef pStairwell[] = { audioIn, { "timecv", S::mod, D::in }, { "stepcv", S::mod, D::in }, { "fbcv", S::mod, D::in }, audioOut, lOut, rOut };
+constexpr PortDef pFrost[] = { audioIn, { "amtcv", S::mod, D::in }, { "frz", S::gate, D::in }, audioOut };
+constexpr PortDef pBigAir[] = { audioIn, { "frz", S::gate, D::in }, audioOut, lOut, rOut };
 constexpr PortDef pAdsr[] = { { "gate", S::gate, D::in }, { "out", S::mod, D::out }, { "acv", S::mod, D::in }, { "dcv", S::mod, D::in } };
 
 template <size_t N>
@@ -126,7 +136,8 @@ constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "
                                    "hardkick", "deepkick", "asnare", "aclap", "metal", "fmdrum", "vco", "vca", "adsr", "euclid", "random", "acidseq", "chordarp", "chanceseq", "perc4", "resonator", "fracture",
                                    "rawvcf", "lpg", "multifold", "carve", "dualfilter", "morphfilter", "morphxy", "sieve", "xmod",
                                    "stepseq", "seq16", "sliderseq", "metroseq", "quantizer", "coin", "twindrum", "randmem", "harmony", "multiseq",
-                                   "swarm", "waveshelf", "choir", "weather", "hertz", "ceiling", "fourheads", "graincloud", "risefall", "roamer" };
+                                   "swarm", "waveshelf", "choir", "weather", "hertz", "ceiling", "fourheads", "graincloud", "risefall", "roamer",
+                                   "funnel", "gaterule", "fourhills", "stagepath", "gargle", "foldpair", "voiceprint", "stairwell", "frost", "bigair" };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == (size_t) ModuleType::unknown, "kNames must list every ModuleType");
 } // namespace
 
@@ -215,6 +226,16 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::graincloud: return L(pGrainCloud);
         case ModuleType::risefall: return L(pRiseFall);
         case ModuleType::roamer: return L(pRoamer);
+        case ModuleType::funnel: return L(pFunnel);
+        case ModuleType::gaterule: return L(pGateRule);
+        case ModuleType::fourhills: return L(pFourHills);
+        case ModuleType::stagepath: return L(pStagePath);
+        case ModuleType::gargle: return L(pGargle);
+        case ModuleType::foldpair: return L(pFoldPair);
+        case ModuleType::voiceprint: return L(pVoicePrint);
+        case ModuleType::stairwell: return L(pStairwell);
+        case ModuleType::frost: return L(pFrost);
+        case ModuleType::bigair: return L(pBigAir);
         case ModuleType::unknown: break;
     }
     return { nullptr, 0 };

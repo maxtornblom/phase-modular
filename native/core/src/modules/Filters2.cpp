@@ -223,7 +223,7 @@ void SieveState::process(const SieveParams& p, float* l, float* r, const float* 
 void XModState::onNote(const NoteEvent& ev) noexcept
 {
     if (nNotes == 8) std::move(notes + 1, notes + 8, notes), --nNotes;
-    notes[nNotes++] = { ev.time, ev.midi };
+    queueInsert(notes, nNotes, { ev.time, ev.midi }, &Pending::time);
 }
 
 void XModState::process(const XModParams& p, float* buf, const float* mod, int count, const TimeGrid& grid, int64_t f0, const float* algoCv,

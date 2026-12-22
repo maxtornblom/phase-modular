@@ -30,18 +30,19 @@ LfoParams::Shape LfoParams::shapeOf(const char* name) noexcept
     return Shape::sawtooth; // oscType: 'saw' / 'sawtooth' / anything else
 }
 
-void LfoState::build(const LfoParams& p, double bpm, double at) noexcept
+void LfoState::build(const LfoParams& p, double bpm, double at, bool keepLater) noexcept
 {
     // a source built to start at or after `at` is stopped before it starts: it never plays
-    while (nq > 0 && queue[nq - 1].at >= at) --nq;
+    while (nq > 0 && (keepLater ? queue[nq - 1].at == at : queue[nq - 1].at >= at)) --nq;
     if (nq == kQueue) --nq;
     const double f = p.freq(bpm);
     // `frequency.value = NaN` would throw in Web Audio: hold 0 Hz
-    Restart& r = queue[nq++] = { at, p.shape == LfoParams::Shape::random, waveOf(p.shape), std::isfinite(f) ? f : 0 };
+    const Restart r { at, p.shape == LfoParams::Shape::random, waveOf(p.shape), std::isfinite(f) ? f : 0 };
+    queueInsert(queue, nq, r, &Restart::at);
     if (r.random)
     {
         // fresh ConstantSourceNode: offset 0 from `at`; S&H targets scheduled for >= at follow it
-        offset.cancelScheduledValues(at);
+        if (!keepLater) offset.cancelScheduledValues(at);
         offset.setValueAtTime(0, at);
     }
 }

@@ -58,6 +58,16 @@ Render run(ModuleType t, Params p = {}, std::vector<CableSnapshot> extra = {}, c
     for (auto& c : extra) s.cables.push_back(c);
     return renderLive(s, sec, 9, 256);
 }
+/** As run(), but only the module that output `port` plays is heard. */
+Render playing(ModuleType t, Params p, std::vector<CableSnapshot> extra, const std::string& port, ModuleType target, const std::string& in)
+{
+    PatchSnapshot s;
+    s.bpm = 120;
+    s.modules = { modClock(), drumseqModule(modularPattern()), mod("t", t, std::move(p)), mod("k", target), outputModule(), mod("lfo", ModuleType::lfo), mod("rnd", ModuleType::random) };
+    s.cables = { cable("c1", "clk", "s16", "dsq", "clk"), cable("c2", "clk", "s16", "rnd", "clk"), cable("a1", "t", port, "k", in), cable("a2", "k", "out", "out", "in") };
+    for (auto& c : extra) s.cables.push_back(c);
+    return renderLive(s, 1.5, 9, 256);
+}
 /** Strength of one frequency (Goertzel), over a second. */
 double tone(const std::vector<float>& x, double f, size_t from = 12000, size_t n = 48000)
 {
@@ -128,6 +138,14 @@ TEST_CASE("Plug modules: sane sound, the same every time, and every knob and inp
             if (q.dir == PortDir::out)
             {
                 if (id == "out") continue;
+                if (q.type == SignalType::gate || q.type == SignalType::note) // a trigger or a pitch: heard through the module it plays
+                {
+                    const bool gate = q.type == SignalType::gate;
+                    const Render r = playing(t, live, wires, id, gate ? ModuleType::kick : ModuleType::vco, gate ? "trig" : "note");
+                    sane(r);
+                    CHECK(rms(r.left) > 0.001);
+                    continue;
+                }
                 const Render r = run(t, live, wires, id);
                 sane(r);
                 CHECK(rms(r.left) > 0.001);

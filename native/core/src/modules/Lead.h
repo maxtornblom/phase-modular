@@ -110,6 +110,11 @@ private:
     LeadVoice* monoV = nullptr;
     uint64_t monoSerial = 0;
     double monoEnd = 0;
+    LeadVoice* prevV = nullptr; // the mono note before monoV
+    uint64_t prevSerial = 0;
+    double prevEnd = 0;
+    /** The mono note scheduled ahead that a live one (isLive) at `t` plays up to, or null. */
+    LeadVoice* ahead(double t) const noexcept { return monoV && monoV->active && monoV->serial == monoSerial && monoV->start > t && isLive(t, nowT) ? monoV : nullptr; }
 
     dsp::AutomatedParam ffreq { 350 }; // BiquadFilterNode.frequency default
     dsp::AutomatedParam fq { 1 };      // BiquadFilterNode.Q default

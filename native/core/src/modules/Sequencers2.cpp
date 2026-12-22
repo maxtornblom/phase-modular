@@ -182,7 +182,7 @@ void QuantizerState::onNote(const QuantizerParams& p, const NoteEvent& ev, Modul
 
 void QuantizerState::trigger(double time) noexcept
 {
-    if (nTrig < 16) trigs[nTrig++] = time;
+    if (nTrig < 16) queueInsert(trigs, nTrig, time);
 }
 
 void QuantizerState::render(const QuantizerParams& p, const float* cv, int count, const TimeGrid& grid, int64_t f0, ModuleHost& host) noexcept
@@ -225,7 +225,7 @@ void CoinState::onTrig(double prob, const NoteEvent& ev, ModuleHost& host) noexc
 void TwinDrumState::trigger(int c, const NoteEvent& ev) noexcept
 {
     if (c < 0 || c > 1 || nq[c] == 16) return;
-    queue[c][nq[c]++] = { ev.time, std::clamp(ev.vel, 0.0, 1.0), std::max(0.005, ev.dur) };
+    queueInsert(queue[c], nq[c], { ev.time, std::clamp(ev.vel, 0.0, 1.0), std::max(0.005, ev.dur) }, &Hit::time);
 }
 
 void TwinDrumState::render(const TwinDrumParams& p, float* outA, int count, const TimeGrid& grid, int64_t f0, const float* cvA, const float* cvB) noexcept

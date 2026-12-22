@@ -92,19 +92,23 @@ void DrumsState::onNote(const DrumsParams& p, const NoteEvent& ev, ModuleHost& h
     host.activity(handle, ev.time, -1);
 }
 
-void DrumsState::choke(double t) noexcept
+void DrumsState::choke(double t, bool live) noexcept
 {
-    pool.forEachActive([&](DrumVoice& v) { v.choke(t); });
+    chokeAt = std::max(chokeAt, t);
+    pool.forEachActive([&](DrumVoice& v) {
+        if (!(live && v.start > t)) v.choke(t);
+    });
 }
 
 void DrumsState::trigger(const DrumsParams& p, int lane, double t, double vel, ModuleHost& host) noexcept
 {
     const double sr = host.sampleRate();
+    const bool live = isLive(t, host.now());
     float dur = 0.1f;
     vel = in.velAt(t, vel);
     const double pitch = in.pitchAt(t);
     // Choke first: the open hat must be looked up before allocate() could steal it.
-    if (lane == kChh && openHat)
+    if (lane == kChh && openHat && !(live && openHat->start > t))
     {
         if (openHat->active && openHat->serial == openHatSerial) openHat->choke(t);
         openHat = nullptr;
@@ -146,6 +150,7 @@ void DrumsState::trigger(const DrumsParams& p, int lane, double t, double vel, M
             dur = (float) (0.08 + (1 - p.percTune) * 0.15);
             break;
     }
+    if (live && chokeAt > t) v.choke(chokeAt);
     host.note(handle, t, kDrumMidi[lane], (float) vel, dur);
 }
 

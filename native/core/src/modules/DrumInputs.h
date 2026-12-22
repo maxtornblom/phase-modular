@@ -16,7 +16,7 @@ struct DrumInputs
     struct Pitch { double time, semis; };
     Pitch pitches[kQueue] {};
     int nPitch = 0;
-    double semis = 0;
+    double semis = 0, semisFrom = -1e300; // the tuning in force and the time of its note
     double accents[kQueue] {};
     int nAcc = 0;
     float velCv = -1; // the VEL input's value at the last render (-1: unpatched)
@@ -24,8 +24,9 @@ struct DrumInputs
     /** V/OCT: from `ev.time` on, hits play ev.midi - 60 semitones from their tune (C4 = as tuned). */
     void onPitch(const NoteEvent& ev) noexcept
     {
+        if (ev.time < semisFrom) return; // (a hit scheduled ahead has read a later one already)
         if (nPitch == kQueue) std::move(pitches + 1, pitches + kQueue, pitches), --nPitch;
-        pitches[nPitch++] = { ev.time, ev.midi - 60 };
+        queueInsert(pitches, nPitch, { ev.time, ev.midi - 60 }, &Pitch::time);
     }
     /** ACC: a hit within 20 ms of `t` is accented. */
     void onAccent(double t) noexcept
@@ -38,7 +39,7 @@ struct DrumInputs
     {
         while (nPitch > 0 && pitches[0].time <= t + 0.0005)
         {
-            semis = pitches[0].semis;
+            semis = pitches[0].semis, semisFrom = pitches[0].time;
             std::move(pitches + 1, pitches + nPitch, pitches);
             --nPitch;
         }

@@ -37,13 +37,13 @@ double ratio(double structure, int k) noexcept
 void ResonatorState::strike(double time, double vel) noexcept
 {
     if (nq == kQueue) return;
-    hits[nq++] = { time, vel };
+    queueInsert(hits, nq, { time, vel }, &Hit::time);
 }
 
 void ResonatorState::onNote(const NoteEvent& ev) noexcept
 {
     if (nn == kQueue) return;
-    notes[nn++] = { ev.time, ev.midi };
+    queueInsert(notes, nn, { ev.time, ev.midi }, &Note::time);
 }
 
 void ResonatorState::process(const ResonatorParams& p, float* buf, int count, const TimeGrid& grid, int64_t f0) noexcept
@@ -105,14 +105,15 @@ void ResonatorState::process(const ResonatorParams& p, float* buf, int count, co
 
 double FractureState::next() noexcept { return (double) xorshift(rng) / 4294967296.0; }
 
-void FractureState::trigger(double time, double vel) noexcept
+void FractureState::trigger(double time, double vel, bool live) noexcept
 {
     Burst* slot = &bursts[0];
     for (Burst& b : bursts)
         if (!b.active) { slot = &b; break; }
         else if (b.start < slot->start) slot = &b;
     *slot = Burst { time, std::clamp(vel, 0.0, 1.0), true, 22, time };
-    pendingThump = time, pendingThumpVel = std::clamp(vel, 0.0, 1.0);
+    if (!live) pendingThump = time, pendingThumpVel = std::clamp(vel, 0.0, 1.0);
+    else if (nThumps < kThumps) queueInsert(liveThumps, nThumps, { time, std::clamp(vel, 0.0, 1.0) }, &Thump::time);
 }
 
 void FractureState::render(const FractureParams& pp, float* l, float* r, int count, const TimeGrid& grid, int64_t f0, const float* densCv,
@@ -177,6 +178,12 @@ void FractureState::render(const FractureParams& pp, float* l, float* r, int cou
             }
         }
         double sl = 0, sr2 = 0;
+        while (nThumps > 0 && now >= liveThumps[0].time)
+        {
+            thumpT = 0, thumpVel = liveThumps[0].vel, thumpPh = 0;
+            std::move(liveThumps + 1, liveThumps + nThumps, liveThumps);
+            --nThumps;
+        }
         if (pendingThump >= 0 && now >= pendingThump)
         {
             thumpT = 0, thumpVel = pendingThumpVel, thumpPh = 0;
@@ -277,5 +284,6 @@ void FractureState::stop() noexcept
 {
     for (Burst& b : bursts) b.active = false;
     pendingThump = -1;
+    nThumps = 0;
 }
 } // namespace phase

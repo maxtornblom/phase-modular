@@ -112,7 +112,17 @@ export type ModuleType =
   | 'fourheads'
   | 'graincloud'
   | 'risefall'
-  | 'roamer';
+  | 'roamer'
+  | 'funnel'
+  | 'gaterule'
+  | 'fourhills'
+  | 'stagepath'
+  | 'gargle'
+  | 'foldpair'
+  | 'voiceprint'
+  | 'stairwell'
+  | 'frost'
+  | 'bigair';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {

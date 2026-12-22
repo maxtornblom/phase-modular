@@ -39,18 +39,19 @@ struct KeyIn
     struct Pending { double time, semis; };
     Pending queue[kQueue] {};
     int n = 0;
-    double semis = 0;
+    double semis = 0, from = -1e300; // the transposition in force and the time of its note
     void on(const NoteEvent& ev) noexcept
     {
+        if (ev.time < from) return; // (a later note has been read already: a step looks 20 ms ahead)
         if (n == kQueue) std::move(queue + 1, queue + kQueue, queue), --n;
-        queue[n++] = { ev.time, ev.midi - 60 };
+        queueInsert(queue, n, { ev.time, ev.midi - 60 }, &Pending::time);
     }
     /** The transposition for a step at time `t`. */
     double at(double t) noexcept
     {
         while (n > 0 && queue[0].time <= t + 1e-9)
         {
-            semis = queue[0].semis;
+            semis = queue[0].semis, from = queue[0].time;
             std::move(queue + 1, queue + n, queue);
             --n;
         }

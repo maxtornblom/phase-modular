@@ -2,9 +2,12 @@
 // and counts allocations while armed around Engine::process(). Must stay at zero.
 #include "ModularUtil.h"
 #include "TestUtil.h"
+#include "modules/Plug.h"
+#include "phase/Semantics.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <new>
@@ -364,12 +367,18 @@ TEST_CASE("process() performs zero heap allocations/frees with the modular rack 
     lfo.type = ModuleType::lfo;
     lfo.params = { { "shape", std::string("sine") }, { "rate", std::string("1") }, { "depth", 0.8 } };
     s.modules.push_back(lfo);
+    ModuleSnapshot rf; // a fast EOC: gates are held all the time
+    rf.id = "rf";
+    rf.type = ModuleType::risefall;
+    rf.params = { { "rise", 0.001 }, { "fall", 0.001 }, { "cycle", true } };
+    s.modules.push_back(rf);
     s.cables.pop_back(); // mix -> out goes through mx2 instead
     for (const CableSnapshot& c : { cable("r1", "clk", "rst", "dsq", "rst"), cable("r2", "clk", "rst", "seq", "rst"),
                                     cable("c2", "clk", "t8", "seq", "clk"), cable("n1", "seq", "cv", "acd", "cv"),
                                     cable("n2", "seq", "gate", "acd", "gate"), cable("n3", "seq", "gate", "kck", "trig"),
                                     cable("m1", "lfo", "out", "acd", "cut"), cable("b1", "mix", "out", "mx2", "in1"),
-                                    cable("b2", "acd", "out", "mx2", "in2"), cable("b3", "mx2", "out", "out", "in") })
+                                    cable("b2", "acd", "out", "mx2", "in2"), cable("b3", "mx2", "out", "out", "in"),
+                                    cable("e1", "rf", "eoc", "kck", "trig"), cable("e2", "rf", "eoc", "acd", "gate") })
         s.cables.push_back(c);
     Engine e;
     e.prepare(48000, 480);
@@ -651,4 +660,76 @@ TEST_CASE("process() performs zero heap allocations/frees with knob automation (
     CHECK(totalFrees == 0);
     CHECK(energy > 1.0);
     CHECK(diff > 1.0); // the pan lanes make it stereo
+}
+
+TEST_CASE("process() performs zero heap allocations/frees in every plug module (all inputs cabled, each option of its first selector)")
+{
+    for (int k = 0; k < (int) ModuleType::unknown; ++k)
+    {
+        const ModuleType t = (ModuleType) k;
+        const PlugDef* d = plugDef(t);
+        if (!d) continue;
+        CAPTURE(std::string(moduleTypeName(t)));
+        const auto module = [](const char* id, ModuleType type) {
+            ModuleSnapshot m;
+            m.id = id, m.type = type;
+            return m;
+        };
+        PatchSnapshot s;
+        s.bpm = 120;
+        s.modules = { modClock(), drumseqModule(modularPattern()), module("saw", ModuleType::vco), module("lfo", ModuleType::lfo), module("rnd", ModuleType::random), module("t", t), outputModule() };
+        s.cables = { cable("c1", "clk", "s16", "dsq", "clk"), cable("c2", "clk", "s16", "rnd", "clk") };
+        const PortList l = modulePorts(t);
+        for (int i = 0; i < l.count; ++i)
+        {
+            const std::string id = l.ports[i].id, name = "p" + std::to_string(i);
+            if (l.ports[i].dir == PortDir::out)
+            {
+                if (id == "out" && !d->modSource) s.cables.push_back(cable(name, "t", "out", "out", "in"));
+                continue;
+            }
+            switch (l.ports[i].type)
+            {
+                case SignalType::audio: s.cables.push_back(cable(name, "saw", "out", "t", id)); break;
+                case SignalType::mod: s.cables.push_back(cable(name, "lfo", "out", "t", id)); break;
+                case SignalType::gate: s.cables.push_back(cable(name, "dsq", "ch", "t", id)); break;
+                default: s.cables.push_back(cable(name, "rnd", "cv", "t", id)); break;
+            }
+        }
+        std::vector<ParamValue> options { 0.0 };
+        const PlugParamDef* first = std::find_if(d->params, d->params + d->count, [](const PlugParamDef& q) { return q.options != nullptr; });
+        if (first != d->params + d->count)
+        {
+            options.clear();
+            const std::string all = first->options;
+            for (size_t from = 0; from <= all.size();)
+            {
+                const size_t cut = std::min(all.find('|', from), all.size());
+                options.push_back(all.substr(from, cut - from)), from = cut + 1;
+            }
+            s.modules[5].params = { { first->id, options[0] } };
+        }
+        Engine e;
+        e.prepare(48000, 480);
+        e.setSnapshot(s);
+        e.play();
+        std::vector<float> a(480), b(480);
+        float* out[2] = { a.data(), b.data() };
+        std::vector<NoteOut> nb(256);
+        NoteBlock notes { nb.data(), (int) nb.size(), 0 };
+        for (const ParamValue& o : options)
+        {
+            if (first != d->params + d->count) s.modules[5].params[0].second = o, e.setSnapshot(s);
+            for (int i = 0; i < 60; ++i) // 0.6 s
+            {
+                armed = true;
+                e.process(out, 2, (i % 7 == 0) ? 333 : 480, notes);
+                armed = false;
+                e.drainActivity([](const ActivityOut&) {});
+                e.collectGarbage();
+            }
+        }
+        CHECK(allocations.exchange(0) == 0);
+        CHECK(frees.exchange(0) == 0);
+    }
 }

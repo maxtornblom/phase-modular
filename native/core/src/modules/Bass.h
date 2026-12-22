@@ -107,6 +107,8 @@ private:
     BassVoice* live(BassVoice* v, uint64_t serial) const noexcept { return v && v->active && v->serial == serial ? v : nullptr; }
     void release(BassVoice& v, double t) noexcept;
     void stopAt(BassVoice& v, double t) noexcept;
+    void cut(BassVoice& v, double t) noexcept; // the next note takes over
+    BassVoice& strike(const BassParams& p, double t, double freq, double vel, double dur) noexcept;
 
     Rng rng;
     NoteRuntime rt;

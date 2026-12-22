@@ -14,6 +14,7 @@
 // Output range: [-depth, +depth] (an ideal Web Audio waveform times the depth gain).
 #pragma once
 
+#include "NoteEvent.h"
 #include "Tick.h"
 #include "Track.h"
 #include "phase/Rng.h"
@@ -52,6 +53,8 @@ public:
     void adopt(const LfoParams& p, double bpm, double now) noexcept;
     /** LfoModule.onStart: rebuild the source so phase 0 lands on `at` (the transport start). */
     void start(const LfoParams& p, double bpm, double at) noexcept { build(p, bpm, at); }
+    /** LFO RESET: the source starts again at `at`; a live reset (isLive) leaves what is scheduled after it. */
+    void reset(const LfoParams& p, double bpm, double at, double now) noexcept { build(p, bpm, at, isLive(at, now)); }
     /** LfoModule.onStep (every master step while the transport runs). */
     void onStep(const LfoParams& p, const Tick& tick, ModuleHost& host) noexcept;
     /** Write the LFO output (the out GainNode) for frames [f0, f0 + count). */
@@ -61,7 +64,7 @@ public:
     const float* wave(int k) const noexcept { return waves[k]; }
 
 private:
-    void build(const LfoParams& p, double bpm, double at) noexcept;
+    void build(const LfoParams& p, double bpm, double at, bool keepLater = false) noexcept;
     void glideFreq(const LfoParams& p, double bpm, double now) noexcept;
     void renderSource(float* v, int count, const TimeGrid& grid, int64_t f0, int off) noexcept;
     float waves[4][kChunk] {};

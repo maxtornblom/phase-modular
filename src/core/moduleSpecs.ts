@@ -1565,7 +1565,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
   risefall: {
     type: 'risefall', label: 'Rise Fall', short: 'R/F', category: 'utility', color: '#b388ff', width: 150,
-    ports: [gateIn, modIn('slew', 'IN'), modOut('out', 'OUT')],
+    ports: [gateIn, modIn('slew', 'IN'), modOut('out', 'OUT'), gateOut('eoc', 'EOC')],
     params: [
       knob('rise', 'RISE', 0.001, 10, 0.05, { curve: 'exp', unit: 's' }), knob('fall', 'FALL', 0.001, 10, 0.4, { curve: 'exp', unit: 's' }),
       sel('slope', 'SHAPE', optsL(['log', 'Log'], ['lin', 'Lin'], ['exp', 'Exp']), 'lin'), tog('cycle', 'CYCLE', false), knob('depth', 'DEPTH', 0, 1, 1),
@@ -1609,10 +1609,105 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ],
     description: 'Plays the last seconds back in small pieces: a shimmer, a stutter or a cloud. FREEZE holds the moment. Stereo.',
   },
+  funnel: {
+    type: 'funnel', label: 'Funnel', short: 'FNL', category: 'utility', color: '#b388ff', width: 200,
+    ports: [noteIn, { ...noteIn, id: 'note2', label: '2' }, { ...noteIn, id: 'note3', label: '3' }, modOut('out', 'PITCH'), { id: 'nout', label: 'NOTE', type: 'note', dir: 'out' }, gateOut('hit', 'HIT')],
+    params: [
+      sel('pick', 'PICK', optsL(['last', 'Last'], ['first', 'First'], ['low', 'Low'], ['high', 'High'], ['add', 'Add']), 'last'), knob('gap', 'GAP', 0, 20, 2, { unit: 'ms' }), knob('glide', 'GLIDE', 0, 1, 0, { unit: 's' }),
+    ],
+    description: 'Folds up to three note lines into one, for a voice that can only play one note at a time.',
+  },
+  gaterule: {
+    type: 'gaterule', label: 'Gate Rule', short: 'RUL', category: 'utility', color: '#b388ff', width: 200,
+    ports: [{ ...gateIn, id: 'ga', label: 'A' }, { ...gateIn, id: 'gb', label: 'B' }, modOut('out', 'OUT'), gateOut('yes', 'YES'), gateOut('no', 'NO')],
+    params: [
+      sel('rule', 'RULE', optsL(['both', 'Both'], ['any', 'Any'], ['one', 'One'], ['notboth', 'Not both'], ['none', 'None'], ['same', 'Same']), 'both'), knob('hold', 'HOLD', 0, 2, 0, { unit: 's' }), knob('depth', 'DEPTH', 0, 1, 1),
+    ],
+    description: 'Compares two gates with one rule and says yes or no.',
+  },
+  fourhills: {
+    type: 'fourhills', label: 'Four Hills', short: 'HIL', category: 'utility', color: '#b388ff', width: 250,
+    ports: [gateIn, { ...noteIn, id: 'voct' }, modIn('leancv', 'LEAN'), modIn('bendcv', 'BEND'), modIn('softcv', 'SOFT'), modIn('apartcv', 'APART'), modOut('out', 'A'), modOut('b', 'B'), modOut('c', 'C'), modOut('d', 'D')],
+    params: [
+      sel('run', 'RUN', optsL(['once', 'Once'], ['cycle', 'Cycle'], ['held', 'Held']), 'cycle'), sel('family', 'FAMILY', optsL(['level', 'Level'], ['phase', 'Phase'], ['ratio', 'Ratio'], ['gates', 'Gates']), 'phase'),
+      knob('hrate', 'RATE', 0.02, 2000, 2, { curve: 'exp', unit: 'Hz' }), knob('lean', 'LEAN', 0, 1, 0.3), knob('bend', 'BEND', 0, 1, 0.5), knob('soft', 'SOFT', 0, 1, 0.4), knob('apart', 'APART', 0, 1, 0.5), knob('depth', 'DEPTH', 0, 1, 1),
+    ],
+    description: 'Four related shapes from one slow or fast cycle, pulled further apart by APART.',
+  },
+  stagepath: {
+    type: 'stagepath', label: 'Stage Path', short: 'STP', category: 'utility', color: '#b388ff', width: 320,
+    ports: [gateIn, modIn('amt1cv', 'AMT 1'), modIn('amt2cv', 'AMT 2'), modIn('amt3cv', 'AMT 3'), modIn('amt4cv', 'AMT 4'), modOut('out', 'OUT'), modOut('place', 'PLACE'), modOut('stageout', 'STAGE'), gateOut('eoc', 'EOC')],
+    params: [
+      knob('count', 'STAGES', 1, 4, 3, { int: true }), knob('loopat', 'LOOP AT', 0, 4, 0, { int: true }),
+      ...[1, 2, 3, 4].flatMap((i) => [
+        sel(`kind${i}`, `KIND ${i}`, optsL(['ramp', 'Ramp'], ['step', 'Step'], ['hold', 'Hold']), 'ramp'), knob(`amt${i}`, `AMT ${i}`, 0, 1, 0.5), knob(`curve${i}`, `CURVE ${i}`, 0, 1, 0.5),
+      ]),
+      knob('depth', 'DEPTH', 0, 1, 1),
+    ],
+    description: 'A shape built from up to four stages, played once or looped from any of them.',
+  },
+  gargle: {
+    type: 'gargle', label: 'Gargle', short: 'GGL', category: 'source', color: '#e0a458', width: 260,
+    ports: [noteIn, { ...gateIn, id: 'gate', label: 'GATE' }, modIn('wobcv', 'WOB'), modIn('vowelcv', 'VOWEL'), audioOut],
+    params: [
+      knob('coarse', 'COARSE', -24, 24, 0, { int: true }), knob('fmamt', 'FM', 0, 1, 0.4), sel('ratio', 'RATIO', optsL(['0.5', '0.5'], ['1', '1'], ['2', '2'], ['3', '3']), '1'), knob('rough', 'ROUGH', 0, 1, 0.2),
+      knob('vowel', 'VOWEL', 0, 1, 0.4), knob('wob', 'WOBBLE', 0, 1, 0.5),
+      sel('wobrate', 'RATE', optsL(['0.5', '1/8'], ['1', '1/4'], ['2', '1/2'], ['4', '1 bar'], ['8', '2 bar'], ['16', '4 bar'], ['32', '8 bar'], ['64', '16 bar']), '1'),
+      sel('wobshape', 'SHAPE', optsL(['sine', 'Sine'], ['tri', 'Tri'], ['sawup', 'Saw up'], ['sawdown', 'Saw dn'], ['square', 'Sqr'], ['sh', 'S&H']), 'sine'),
+      knob('sub', 'SUB', 0, 1, 0.3), knob('dark', 'DARK', 0, 1, 0.2), knob('drive', 'DRIVE', 0, 1, 0.3),
+    ],
+    description: 'A talking, wobbling bass: a rough two-operator tone pushed through moving vowel filters.',
+  },
+  foldpair: {
+    type: 'foldpair', label: 'Fold Pair', short: 'FPR', category: 'source', color: '#e0a458', width: 260,
+    ports: [noteIn, { ...noteIn, id: 'note2', label: 'B' }, modIn('fmcv', 'FM'), modIn('foldcv', 'FOLD'), audioOut, { id: 'aout', label: 'A', type: 'audio', dir: 'out' }, { id: 'bout', label: 'B', type: 'audio', dir: 'out' }],
+    params: [
+      knob('coarse', 'COARSE', -24, 24, 0, { int: true }), knob('ratiob', 'RATIO B', -24, 36, 7, { int: true }), knob('fmamt', 'FM', 0, 1, 0.3), knob('foldamt', 'FOLD', 0, 1, 0.3),
+      knob('shapeb', 'SHAPE B', 0, 1, 0), tog('sync', 'SYNC', false), knob('age', 'AGE', 0, 1, 0),
+    ],
+    description: 'Two oscillators: B bends the pitch of A, and A runs into a folder for bright, metallic tones.',
+  },
+  voiceprint: {
+    type: 'voiceprint', label: 'Voice Print', short: 'VPR', category: 'effect', color: '#7fb2ff', width: 200,
+    ports: [audioIn, { ...audioIn, id: 'voice', label: 'VOICE' }, audioOut],
+    params: [
+      knob('formant', 'FORMANT', -12, 12, 0, { int: true }), knob('narrow', 'NARROW', 0, 1, 0.5), knob('fallms', 'FALL', 5, 200, 40, { curve: 'exp', unit: 'ms' }),
+      knob('hiss', 'HISS', 0, 1, 0.3), knob('dry', 'DRY', 0, 1, 0), knob('level', 'LEVEL', 0, 2, 1),
+    ],
+    description: 'A vocoder: the sound at VOICE shapes the sound at IN.',
+  },
+  stairwell: {
+    type: 'stairwell', label: 'Stairwell', short: 'STW', category: 'effect', color: '#7fb2ff', width: 260,
+    ports: [audioIn, modIn('timecv', 'TIME'), modIn('stepcv', 'STEP'), modIn('fbcv', 'FDBK'), audioOut, ...lrOuts],
+    params: [
+      knob('time', 'TIME', 0.001, 2, 0.3, { curve: 'exp', unit: 's' }), tog('sync', 'SYNC', true), knob('fbk', 'FDBK', 0, 1, 0.45),
+      knob('stepa', 'STEP A', -24, 24, 7, { int: true }), knob('stepb', 'STEP B', -24, 24, -12, { int: true }), knob('fine', 'FINE', 0, 50, 6, { unit: 'ct' }),
+      knob('window', 'WINDOW', 0.02, 0.2, 0.08, { curve: 'exp', unit: 's' }), knob('tone', 'TONE', 700, 18000, 7000, { curve: 'exp', unit: 'Hz' }),
+      knob('spread', 'SPREAD', 0, 1, 0.8), tog('cross', 'CROSS', false), mix(0.4),
+    ],
+    description: 'A two-line delay where every repeat steps up or down in pitch. Stereo.',
+  },
+  frost: {
+    type: 'frost', label: 'Frost', short: 'FRS', category: 'effect', color: '#7fb2ff', width: 200,
+    ports: [audioIn, modIn('amtcv', 'AMOUNT'), { ...gateIn, id: 'frz', label: 'FREEZE' }, audioOut],
+    params: [
+      sel('way', 'WAY', optsL(['smear', 'Smear'], ['move', 'Move'], ['few', 'Few'], ['scatter', 'Scatter'], ['teeth', 'Teeth']), 'smear'), knob('amount', 'AMOUNT', 0, 1, 0.6), mix(1),
+    ],
+    description: 'Takes the sound apart into its frequencies and smears, moves or thins them out.',
+  },
+  bigair: {
+    type: 'bigair', label: 'Big Air', short: 'AIR', category: 'effect', color: '#7fb2ff', width: 260,
+    ports: [audioIn, { ...gateIn, id: 'frz', label: 'FREEZE' }, audioOut, ...lrOuts],
+    params: [
+      sel('space', 'SPACE', optsL(['room', 'Room'], ['hall', 'Hall'], ['plate', 'Plate'], ['glow', 'Glow'], ['cloud', 'Cloud'], ['bloom', 'Bloom']), 'hall'), knob('decay', 'DECAY', 0.3, 24, 3, { curve: 'exp', unit: 's' }),
+      knob('size', 'SIZE', 0, 1, 0.6), knob('pre', 'PRE', 0, 0.25, 0.02, { unit: 's' }), knob('tone', 'TONE', 0, 1, 0.6), knob('sway', 'SWAY', 0, 1, 0.3), knob('glow', 'GLOW', 0, 1, 0.3), mix(0.35),
+    ],
+    description: 'A large reverb for long tails, with an optional rising shimmer. FREEZE holds the tail. Stereo.',
+  },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'risefall', 'roamer'];
-export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'hertz', 'ceiling', 'fourheads', 'graincloud'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'risefall', 'roamer', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair'];
+export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'voiceprint', 'stairwell', 'frost', 'bigair'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};

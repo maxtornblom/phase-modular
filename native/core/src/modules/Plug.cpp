@@ -1,64 +1,18 @@
 #include "Plug.h"
+#include "PlugDsp.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 namespace phase
 {
+using namespace plugdsp;
+
 namespace
 {
-constexpr double kTau = 2 * std::numbers::pi;
-
-inline double blep(double t, double dt) noexcept // the residual that rounds a hard edge
-{
-    if (t < dt) { t /= dt; return t + t - t * t - 1; }
-    if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; }
-    return 0;
-}
-inline double wrap(double x) noexcept { return x - std::floor(x); }
-inline double hz(double midi) noexcept { return 440 * std::exp2((midi - 69) / 12); }
-inline float cvAt(const PlugIo& io, int k, int i) noexcept { return io.cv[(size_t) k] ? io.cv[(size_t) k][i] : 0.0f; }
-inline double clamp01(double x) noexcept { return std::clamp(x, 0.0, 1.0); }
-
-/** State variable filter (topology preserving), set once per block. */
-struct Svf
-{
-    double g = 0, k = 1, a1 = 0, a2 = 0, a3 = 0, s1 = 0, s2 = 0;
-    void set(double f, double q, double sr) noexcept
-    {
-        g = std::tan(std::numbers::pi * std::min(f, sr * 0.45) / sr);
-        k = 1 / q;
-        a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
-    }
-    double band = 0;
-    double low(double x) noexcept
-    {
-        const double v3 = x - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
-        s1 = 2 * v1 - s1, s2 = 2 * v2 - s2;
-        band = v1;
-        return v2;
-    }
-};
-
-/** The slow wander of an old oscillator, in cents: a fixed offset and two drifts, different for each `seed`. */
-double ageCents(uint32_t seed, double t, double age) noexcept
-{
-    if (age <= 0) return 0;
-    uint32_t h = seed * 2654435761u ^ 0x5bd1e995u;
-    h ^= h >> 15;
-    const double a = (h & 0xffff) / 65535.0, b = ((h >> 16) & 0xff) / 255.0, c = (h >> 24) / 255.0;
-    return age * ((a * 2 - 1) * 9 + 6 * std::sin(kTau * (0.13 * t + b)) + 3 * std::sin(kTau * (0.31 * t + c)));
-}
-
-/** A pitch that follows note events; silent until the first one when a cable is there. */
-struct Pitch
-{
-    double midi = 60;
-    bool started = false;
-};
-
 // ---------------- SWARM: seven detuned oscillators around one ----------------
 class Swarm final : public PlugState
 {
@@ -566,12 +520,13 @@ public:
 // ---------------- RISE FALL: one slope up, one down: an envelope, an LFO or a glide ----------------
 class RiseFall final : public PlugState
 {
-    double y = 0, x = 0;
+    double y = 0, x = 0, from = -1e300; // from: CYCLE waits for the first step
     int stage = 0; // 0 at rest, 1 rising, 2 falling
     static double bend(double x, int shape) noexcept { return shape == 0 ? 1 - (1 - x) * (1 - x) * (1 - x) : shape == 2 ? x * x * x : x; }
 
 public:
     using PlugState::PlugState;
+    void onStart(double at) noexcept override { x = y = 0, stage = 0, from = at - 1e-9; }
     void onStop() noexcept override { stage = 0; }
     void process(const PlugParams& p, PlugIo& io) noexcept override
     {
@@ -580,8 +535,13 @@ public:
         for (int i = 0; i < io.n; ++i)
         {
             Event e;
-            while (due(io.grid->at(io.f0 + i), e)) stage = 1;
-            if (stage == 0 && v[3] > 0.5) stage = 1;
+            const double t = io.grid->at(io.f0 + i);
+            while (due(t, e)) stage = 1;
+            if (stage == 0 && v[3] > 0.5)
+            {
+                if (t < from) { io.l[i] = 0; continue; }
+                stage = 1;
+            }
             if (stage == 0 && io.cv[0]) // nothing to run: follow IN, no faster than the two slopes allow
             {
                 const double d = io.cv[0][i] - y;
@@ -590,8 +550,13 @@ public:
                 io.l[i] = (float) (y * v[4]);
                 continue;
             }
-            if (stage == 1 && (x += up) >= 1) x = 1, stage = 2;
-            else if (stage == 2 && (x -= down) <= 0) x = 0, stage = 0;
+            // (what a slope runs past its end goes to the next one: CYCLE keeps time)
+            if (stage == 1 && (x += up) >= 1) x = std::max(0.0, 1 - (x - 1) / up * down), stage = 2;
+            else if (stage == 2 && (x -= down) <= 0)
+            {
+                x = v[3] > 0.5 ? std::min(1.0, -x / down * up) : 0, stage = 0;
+                gateOut(0, io.f0 + i, 60, 1, 0.01); // EOC
+            }
             y = bend(x, (int) v[2]);
             io.l[i] = (float) (y * v[4]);
         }
@@ -644,6 +609,23 @@ constexpr PlugParamDef kHeads[] = { { "echo", 0.6 }, { "rec", 0.6 }, { "speed", 
 constexpr PlugParamDef kCloud[] = { { "position", 0.1 }, { "size", 0.12 }, { "grate", 18 }, { "gpitch", 0 }, { "spread", 0.6 }, { "texture", 0.2 }, { "mix", 0.6 }, { "freeze", 0 } };
 constexpr PlugParamDef kRise[] = { { "rise", 0.05 }, { "fall", 0.4 }, { "slope", 1, "log|lin|exp" }, { "cycle", 0 }, { "depth", 1 } };
 constexpr PlugParamDef kRoam[] = { { "roam", 0.45 }, { "depth", 0.5 }, { "steps", 0 }, { "slow", 0 } };
+constexpr PlugParamDef kFunnel[] = { { "pick", 0, "last|first|low|high|add" }, { "gap", 2 }, { "glide", 0 } };
+constexpr PlugParamDef kGateRule[] = { { "rule", 0, "both|any|one|notboth|none|same" }, { "hold", 0 }, { "depth", 1 } };
+constexpr PlugParamDef kHills[] = { { "run", 1, "once|cycle|held" }, { "family", 1, "level|phase|ratio|gates" }, { "hrate", 2 }, { "lean", 0.3 }, { "bend", 0.5 }, { "soft", 0.4 },
+                                    { "apart", 0.5 }, { "depth", 1 } };
+constexpr PlugParamDef kStagePath[] = { { "count", 3 }, { "loopat", 0 },
+                                        { "kind1", 0, "ramp|step|hold" }, { "amt1", 0.5 }, { "curve1", 0.5 }, { "kind2", 0, "ramp|step|hold" }, { "amt2", 0.5 }, { "curve2", 0.5 },
+                                        { "kind3", 0, "ramp|step|hold" }, { "amt3", 0.5 }, { "curve3", 0.5 }, { "kind4", 0, "ramp|step|hold" }, { "amt4", 0.5 }, { "curve4", 0.5 },
+                                        { "depth", 1 } };
+constexpr PlugParamDef kGargle[] = { { "coarse", 0 }, { "fmamt", 0.4 }, { "ratio", 1, "0.5|1|2|3" }, { "rough", 0.2 }, { "vowel", 0.4 }, { "wob", 0.5 },
+                                     { "wobrate", 1, "0.5|1|2|4|8|16|32|64" }, { "wobshape", 0, "sine|tri|sawup|sawdown|square|sh" }, { "sub", 0.3 }, { "dark", 0.2 }, { "drive", 0.3 } };
+constexpr PlugParamDef kFoldPair[] = { { "coarse", 0 }, { "ratiob", 7 }, { "fmamt", 0.3 }, { "foldamt", 0.3 }, { "shapeb", 0 }, { "sync", 0 }, { "age", 0 } };
+constexpr PlugParamDef kVoicePrint[] = { { "formant", 0 }, { "narrow", 0.5 }, { "fallms", 40 }, { "hiss", 0.3 }, { "dry", 0 }, { "level", 1 } };
+constexpr PlugParamDef kStairwell[] = { { "time", 0.3 }, { "sync", 1 }, { "fbk", 0.45 }, { "stepa", 7 }, { "stepb", -12 }, { "fine", 6 }, { "window", 0.08 },
+                                        { "tone", 7000 }, { "spread", 0.8 }, { "cross", 0 }, { "mix", 0.4 } };
+constexpr PlugParamDef kFrost[] = { { "way", 0, "smear|move|few|scatter|teeth" }, { "amount", 0.6 }, { "mix", 1 } };
+constexpr PlugParamDef kBigAir[] = { { "space", 1, "room|hall|plate|glow|cloud|bloom" }, { "decay", 3 }, { "size", 0.6 }, { "pre", 0.02 }, { "tone", 0.6 }, { "sway", 0.3 },
+                                     { "glow", 0.3 }, { "mix", 0.35 } };
 
 template <size_t N>
 constexpr PlugDef row(ModuleType t, bool mod, bool stereo, const PlugParamDef (&p)[N]) { static_assert(N <= (size_t) kPlugParams); return { t, mod, stereo, p, (int) N }; }
@@ -652,6 +634,10 @@ constexpr PlugDef kDefs[] = {
     row(ModuleType::weather, false, true, kWeather),   row(ModuleType::hertz, false, false, kHertz),     row(ModuleType::ceiling, false, true, kCeiling),
     row(ModuleType::fourheads, false, true, kHeads),   row(ModuleType::graincloud, false, true, kCloud), row(ModuleType::risefall, true, false, kRise),
     row(ModuleType::roamer, true, false, kRoam),
+    row(ModuleType::funnel, true, false, kFunnel),        row(ModuleType::gaterule, true, false, kGateRule),  row(ModuleType::fourhills, true, false, kHills),
+    row(ModuleType::stagepath, true, false, kStagePath),  row(ModuleType::gargle, false, false, kGargle),     row(ModuleType::foldpair, false, false, kFoldPair),
+    row(ModuleType::voiceprint, false, false, kVoicePrint), row(ModuleType::stairwell, false, true, kStairwell), row(ModuleType::frost, false, false, kFrost),
+    row(ModuleType::bigair, false, true, kBigAir),
 };
 } // namespace
 
@@ -669,20 +655,25 @@ void PlugState::onEvent(int port, const NoteEvent& ev) noexcept
         std::move(queue.begin() + 1, queue.end(), queue.begin());
         --nq;
     }
-    queue[(size_t) nq++] = { ev.time, ev.midi, ev.vel, ev.dur, port };
+    queueInsert(queue.data(), nq, { ev.time, ev.midi, ev.vel, ev.dur, port }, [](const Event& e) { return std::pair(e.time, e.port); });
 }
 
 bool PlugState::due(double t, Event& e) noexcept
 {
-    for (int k = 0; k < nq; ++k)
-        if (queue[(size_t) k].time <= t)
-        {
-            e = queue[(size_t) k];
-            std::move(queue.begin() + k + 1, queue.begin() + nq, queue.begin() + k);
-            --nq;
-            return true;
-        }
-    return false;
+    if (nq == 0 || queue[0].time > t) return false;
+    e = queue[0];
+    std::move(queue.begin() + 1, queue.begin() + nq, queue.begin());
+    --nq;
+    return true;
+}
+
+void PlugState::gateOut(int port, int64_t frame, double midi, double vel, double dur) noexcept
+{
+    if (port < 0 || port >= kPlugGates || nMade == (int) made.size()) return;
+    int64_t& last = lastGate[(size_t) port];
+    if (frame - last < kGateGap) return;
+    last = frame;
+    made[(size_t) nMade++] = { frame, midi, vel, dur, port };
 }
 
 std::shared_ptr<PlugState> makePlug(ModuleType t, uint32_t h)
@@ -699,6 +690,16 @@ std::shared_ptr<PlugState> makePlug(ModuleType t, uint32_t h)
         case ModuleType::graincloud: return std::make_shared<GrainCloud>(h);
         case ModuleType::risefall: return std::make_shared<RiseFall>(h);
         case ModuleType::roamer: return std::make_shared<Roamer>(h);
+        case ModuleType::funnel: return makeFunnel(h);
+        case ModuleType::gaterule: return makeGateRule(h);
+        case ModuleType::fourhills: return makeFourHills(h);
+        case ModuleType::stagepath: return makeStagePath(h);
+        case ModuleType::gargle: return makeGargle(h);
+        case ModuleType::foldpair: return makeFoldPair(h);
+        case ModuleType::voiceprint: return makeVoicePrint(h);
+        case ModuleType::stairwell: return makeStairwell(h);
+        case ModuleType::frost: return makeFrost(h);
+        case ModuleType::bigair: return makeBigAir(h);
         default: return nullptr;
     }
 }
