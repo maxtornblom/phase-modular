@@ -101,7 +101,7 @@ struct ClockTarget
     int idx = -1;
     uint8_t out = kClockOut;
     bool toReset = false;
-    uint8_t input = 0; // which clock input of the target: 0 = CLK (T CLK), 1 = the second one (RANDMEM X CLK)
+    uint8_t input = 0; // which clock input of the target: 0 = CLK (T CLK), 1 = the second one (RANDMEM X CLK); a plug module: its event input (plugEventPort)
 };
 
 struct CompiledModule

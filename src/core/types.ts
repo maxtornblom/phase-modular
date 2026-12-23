@@ -122,7 +122,17 @@ export type ModuleType =
   | 'voiceprint'
   | 'stairwell'
   | 'frost'
-  | 'bigair';
+  | 'bigair'
+  | 'howl'
+  | 'chimebox'
+  | 'pitchdust'
+  | 'warmwash'
+  | 'roundtape'
+  | 'threemoons'
+  | 'binder'
+  | 'cloudlab'
+  | 'stumble'
+  | 'sendsteps';
 
 /** One step of a melodic pattern. Degrees are relative to the current chord root. */
 export interface Step {

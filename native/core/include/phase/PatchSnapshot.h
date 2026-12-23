@@ -33,6 +33,7 @@ enum class ModuleType : uint8_t
     multiseq, // four-track note sequencer (modules/Sequencers3.h)
     swarm, waveshelf, choir, weather, hertz, ceiling, fourheads, graincloud, risefall, roamer, // plug modules (modules/Plug.h)
     funnel, gaterule, fourhills, stagepath, gargle, foldpair, voiceprint, stairwell, frost, bigair,
+    howl, chimebox, pitchdust, warmwash, roundtape, threemoons, binder, cloudlab, stumble, sendsteps,
     unknown
 };
 

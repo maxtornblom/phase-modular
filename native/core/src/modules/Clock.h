@@ -2,7 +2,9 @@
 #pragma once
 
 #include "Tick.h"
+#include "phase/Semantics.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace phase
@@ -61,6 +63,18 @@ inline void clockOnStepOuts(const ClockParams& p, const Tick& tick, double unswu
     if (mask & (1u << kClockT16)) // tick k at 2k/3 steps
         for (int64_t k = (3 * g + 1) / 2; 2 * k < 3 * g + 3; ++k)
             emit(kClockT16, Tick { k, g, unswung + (double) (2 * k - 3 * g) / 3.0 * dur, dur * 2.0 / 3.0 });
+}
+
+/**
+ * Seconds from pulse `t` of output `out` to the next one on that output, with the swing of both (t.dur is the even spacing).
+ * `step` is the master step the pulse was made on, `unswung` that step's time without swing.
+ */
+inline double clockPulseGap(uint8_t out, const Tick& t, const Tick& step, double unswung, double swing) noexcept
+{
+    if (out == kClockT8 || out == kClockT16) return t.dur;    // triplets do not swing
+    if (t.dur < step.dur && t.index % 2 == 0) return t.dur;   // rate 2: the other half of this step
+    const int64_t every = std::max<int64_t>(1, std::llround(t.dur / step.dur));
+    return unswung + (double) every * step.dur + swingOffset(step.globalStep + every, swing, step.dur) - t.time;
 }
 
 /**

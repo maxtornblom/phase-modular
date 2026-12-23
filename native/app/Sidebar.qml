@@ -139,12 +139,14 @@ Rectangle {
         Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 16; color: Theme.dim }
         TextInput {
             id: searchIn
-            x: 34; width: parent.width - 58; anchors.verticalCenter: parent.verticalCenter
+            objectName: "search"
+            x: 34; width: parent.width - 58; height: parent.height; verticalAlignment: TextInput.AlignVCenter
             color: Theme.text; font.pixelSize: 12; clip: true; selectByMouse: true
             text: root.query
             onTextEdited: root.query = text
+            onAccepted: focus = false
             Keys.onEscapePressed: { root.query = ""; focus = false }
-            Text { visible: !parent.text && !parent.activeFocus; text: "Search"; color: Theme.dim; font.pixelSize: 12 }
+            Text { visible: !parent.text && !parent.activeFocus; anchors.verticalCenter: parent.verticalCenter; text: "Search"; color: Theme.dim; font.pixelSize: 12 }
         }
         Icon {
             visible: root.searching; anchors.right: parent.right; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter; name: "x"; size: 13; color: Theme.dim

@@ -626,6 +626,23 @@ constexpr PlugParamDef kStairwell[] = { { "time", 0.3 }, { "sync", 1 }, { "fbk",
 constexpr PlugParamDef kFrost[] = { { "way", 0, "smear|move|few|scatter|teeth" }, { "amount", 0.6 }, { "mix", 1 } };
 constexpr PlugParamDef kBigAir[] = { { "space", 1, "room|hall|plate|glow|cloud|bloom" }, { "decay", 3 }, { "size", 0.6 }, { "pre", 0.02 }, { "tone", 0.6 }, { "sway", 0.3 },
                                      { "glow", 0.3 }, { "mix", 0.35 } };
+constexpr PlugParamDef kHowl[] = { { "tune", 0 }, { "detune", 0.35 }, { "fmamt", 0 }, { "ring", 0 }, { "ratio", 1.5 }, { "cutoff", 1800 }, { "res", 0.5 }, { "drive", 0.3 },
+                                   { "fenv", 0.5 }, { "decay", 0.5 }, { "dive", 0 }, { "thru", 0 } };
+constexpr PlugParamDef kChimeBox[] = { { "model", 0, "bars|sympathy|string|fm|chord|strung|ensemble" }, { "poly", 1, "1|2|4" }, { "coarse", 0 }, { "struct", 0.4 }, { "bright", 0.5 },
+                                       { "damp", 0.5 }, { "pos", 0.3 }, { "fmamt", 0 }, { "fx", 0.3 } };
+constexpr PlugParamDef kPitchDust[] = { { "gpitch", 7 }, { "size", 0.08 }, { "chaos", 0.1 }, { "fbk", 0.2 }, { "mix", 0.5 } };
+constexpr PlugParamDef kWarmWash[] = { { "mode", 2, "echo|flange|ensemble" }, { "rate", 0.35 }, { "depth", 0.5 }, { "fbk", 0.3 }, { "tube", 0.25 }, { "mix", 0.5 }, { "neg", 0 } };
+constexpr PlugParamDef kRoundTape[] = { { "size", 4 }, { "speed", 1 }, { "keep", 0.7 }, { "drift", 0 }, { "spread", 0.5 }, { "mix", 0.5 }, { "rec", 1 } };
+constexpr PlugParamDef kThreeMoons[] = { { "speed", 0.4 }, { "chaos", 0.4 }, { "depth", 1 }, { "seat", 1 } };
+constexpr PlugParamDef kBinder[] = { { "amount", 0.4 }, { "limit", 1 } };
+constexpr PlugParamDef kCloudLab[] = { { "mode", 0, "grains|stretch|loop|spectral" }, { "position", 0.2 }, { "size", 0.5 }, { "gpitch", 0 }, { "density", 0.7 }, { "texture", 0.5 },
+                                       { "lofi", 0 }, { "mix", 0.5 }, { "spread", 0.5 }, { "fbk", 0 }, { "verb", 0.2 }, { "freeze", 0 } };
+constexpr PlugParamDef kStumble[] = { { "repeat", 0.3 }, { "slice", 1, "0.5|1|2|4" }, { "reverse", 0.15 }, { "speed", 1 }, { "mix", 1 } };
+constexpr const char* kSends = "off|1|2|3|4";
+constexpr PlugParamDef kSendSteps[] = { { "s1", 1, kSends }, { "s2", 0, kSends }, { "s3", 0, kSends }, { "s4", 0, kSends }, { "s5", 2, kSends }, { "s6", 0, kSends },
+                                        { "s7", 0, kSends }, { "s8", 0, kSends }, { "s9", 3, kSends }, { "s10", 0, kSends }, { "s11", 0, kSends }, { "s12", 0, kSends },
+                                        { "s13", 4, kSends }, { "s14", 0, kSends }, { "s15", 0, kSends }, { "s16", 0, kSends },
+                                        { "length", 16 }, { "hold", 0.8 }, { "smooth", 5 }, { "dry", 1 } };
 
 template <size_t N>
 constexpr PlugDef row(ModuleType t, bool mod, bool stereo, const PlugParamDef (&p)[N]) { static_assert(N <= (size_t) kPlugParams); return { t, mod, stereo, p, (int) N }; }
@@ -638,6 +655,16 @@ constexpr PlugDef kDefs[] = {
     row(ModuleType::stagepath, true, false, kStagePath),  row(ModuleType::gargle, false, false, kGargle),     row(ModuleType::foldpair, false, false, kFoldPair),
     row(ModuleType::voiceprint, false, false, kVoicePrint), row(ModuleType::stairwell, false, true, kStairwell), row(ModuleType::frost, false, false, kFrost),
     row(ModuleType::bigair, false, true, kBigAir),
+    row(ModuleType::howl, false, false, kHowl),
+    row(ModuleType::chimebox, false, false, kChimeBox),
+    row(ModuleType::pitchdust, false, false, kPitchDust),
+    row(ModuleType::warmwash, false, true, kWarmWash),
+    row(ModuleType::roundtape, false, true, kRoundTape),
+    row(ModuleType::threemoons, true, false, kThreeMoons),
+    row(ModuleType::binder, false, true, kBinder),
+    row(ModuleType::cloudlab, false, true, kCloudLab),
+    row(ModuleType::stumble, false, false, kStumble),
+    row(ModuleType::sendsteps, false, false, kSendSteps),
 };
 } // namespace
 
@@ -648,8 +675,11 @@ const PlugDef* plugDef(ModuleType t) noexcept
     return nullptr;
 }
 
+void (*plugEventProbe)(int, const NoteEvent&) = nullptr;
+
 void PlugState::onEvent(int port, const NoteEvent& ev) noexcept
 {
+    if (plugEventProbe) plugEventProbe(port, ev);
     if (nq == (int) queue.size()) // full: keep the newest
     {
         std::move(queue.begin() + 1, queue.end(), queue.begin());
@@ -700,6 +730,16 @@ std::shared_ptr<PlugState> makePlug(ModuleType t, uint32_t h)
         case ModuleType::stairwell: return makeStairwell(h);
         case ModuleType::frost: return makeFrost(h);
         case ModuleType::bigair: return makeBigAir(h);
+        case ModuleType::howl: return makeHowl(h);
+        case ModuleType::chimebox: return makeChimeBox(h);
+        case ModuleType::pitchdust: return makePitchDust(h);
+        case ModuleType::warmwash: return makeWarmWash(h);
+        case ModuleType::roundtape: return makeRoundTape(h);
+        case ModuleType::threemoons: return makeThreeMoons(h);
+        case ModuleType::binder: return makeBinder(h);
+        case ModuleType::cloudlab: return makeCloudLab(h);
+        case ModuleType::stumble: return makeStumble(h);
+        case ModuleType::sendsteps: return makeSendSteps(h);
         default: return nullptr;
     }
 }

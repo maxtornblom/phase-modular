@@ -25,6 +25,7 @@
 #include <QHash>
 #include <functional>
 #include <memory>
+#include <tuple>
 #include <vector>
 
 class EngineController : public QObject
@@ -258,11 +259,18 @@ private:
 
     // auditions for the next Random press (EngineAudition.cpp)
     struct Audition;
+    struct AuditionWork;
     void scheduleAudition();
     void startAudition();
     void makeCandidate();
     std::function<void()> auditionWorker(Audition* job);
+    void give(Audition* job, AuditionWork&& work);
     void heard(Audition* job, uint32_t seed, double penalty);
+    void heardStem(Audition* job, size_t index, double lufs);
+    void checkMix(Audition* job);
+    void heardMix(Audition* job, double lufs, double penalty);
+    void auditionReady(Audition* job);
+    QJSValue stemLevels(const std::vector<std::tuple<QString, bool, double>>& stems);
     double bpm_ = 120;
     QString expected_;               // the style under the mouse
     QTimer auditionTimer_;

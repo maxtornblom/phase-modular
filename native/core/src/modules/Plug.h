@@ -1,6 +1,7 @@
 // Plug modules: self-contained sounds, effects and modulators that share one socket in the engine. A module here is a
 // PlugState plus a row in the table of Plug.cpp (its knobs in order); its ports come from Semantics.cpp:
-//   note / gate inputs  -> onEvent(port, ...), numbered in port order
+//   note / gate / clock inputs -> onEvent(port, ...), numbered together in port order. A clock input gets one event per
+//                          pulse, its dur the time to the next pulse of that clock (swing included)
 //   mod inputs          -> io.cv[0..4], in port order (null = nothing patched)
 //   `in`                -> io.l / io.r (processed in place), any other audio input -> io.side
 //   `out` / `l` / `r`   -> io.l / io.r; every further audio or mod output is a tap, numbered in port order
@@ -40,7 +41,7 @@ const PlugDef* plugDef(ModuleType t) noexcept;
 struct PlugParams
 {
     std::array<float, kPlugParams> v {};
-    uint32_t patched = 0; // bit per note / gate input with a cable
+    uint32_t patched = 0; // bit per note / gate / clock input with a cable
 };
 
 struct PlugIo
@@ -107,7 +108,7 @@ private:
 /** A new state for a plug module (message thread: it may allocate). */
 std::shared_ptr<PlugState> makePlug(ModuleType t, uint32_t handle);
 
-// The modules that live in their own files: PlugMods.cpp, PlugVoices.cpp, PlugSpaces.cpp.
+// The modules that live in their own files: PlugMods.cpp, PlugVoices.cpp, PlugSpaces.cpp, PlugHits.cpp, PlugTape.cpp, PlugLab.cpp.
 std::shared_ptr<PlugState> makeFunnel(uint32_t handle);
 std::shared_ptr<PlugState> makeGateRule(uint32_t handle);
 std::shared_ptr<PlugState> makeFourHills(uint32_t handle);
@@ -118,4 +119,17 @@ std::shared_ptr<PlugState> makeVoicePrint(uint32_t handle);
 std::shared_ptr<PlugState> makeStairwell(uint32_t handle);
 std::shared_ptr<PlugState> makeFrost(uint32_t handle);
 std::shared_ptr<PlugState> makeBigAir(uint32_t handle);
+std::shared_ptr<PlugState> makeHowl(uint32_t handle);
+std::shared_ptr<PlugState> makeChimeBox(uint32_t handle);
+std::shared_ptr<PlugState> makePitchDust(uint32_t handle);
+std::shared_ptr<PlugState> makeWarmWash(uint32_t handle);
+std::shared_ptr<PlugState> makeRoundTape(uint32_t handle);
+std::shared_ptr<PlugState> makeThreeMoons(uint32_t handle);
+std::shared_ptr<PlugState> makeBinder(uint32_t handle);
+std::shared_ptr<PlugState> makeCloudLab(uint32_t handle);
+std::shared_ptr<PlugState> makeStumble(uint32_t handle);
+std::shared_ptr<PlugState> makeSendSteps(uint32_t handle);
+
+/** For tests: when set, sees every event that reaches a plug module (called where the event is scheduled). */
+extern void (*plugEventProbe)(int port, const NoteEvent& ev);
 } // namespace phase

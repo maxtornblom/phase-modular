@@ -210,6 +210,16 @@ int portIndex(ModuleType t, std::string_view id)
     return -1;
 }
 
+/** Number of a plug module's event input (PlugState::onEvent): its note, gate and clock inputs in port order. */
+uint8_t plugEventPort(ModuleType t, std::string_view port)
+{
+    const PortList l = modulePorts(t);
+    uint8_t k = 0;
+    for (int i = 0; i < l.count && port != l.ports[i].id; ++i)
+        if (l.ports[i].dir == PortDir::in && (l.ports[i].type == SignalType::note || l.ports[i].type == SignalType::gate || l.ports[i].type == SignalType::clock)) ++k;
+    return k;
+}
+
 /** NoteRoute::srcPort of a note / gate out port: sequencer nout 0, cv 1, gate 2; drumseq bd..pc 0..5; a plug module: its note / gate outputs in
  *  port order; else 0. */
 uint8_t noteSrcPort(ModuleType t, std::string_view port)
@@ -357,7 +367,8 @@ bool isFreeRunning(ModuleType t) noexcept
         case ModuleType::choir:
         case ModuleType::weather:
         case ModuleType::gargle:
-        case ModuleType::foldpair: return true;
+        case ModuleType::foldpair:
+        case ModuleType::howl: return true;
         default: return false;
     }
 }
@@ -1916,12 +1927,13 @@ struct Engine::Impl final : ModuleHost
                 const bool toReset = c.to.port == "rst";
                 const bool target = b.kind == NodeKind::drums || b.kind == NodeKind::bass || b.kind == NodeKind::lead
                                     || b.kind == NodeKind::pad || b.seq || b.drumseq || b.euclid || b.rand || b.acidseq || b.chordarp || b.chance
-                                    || b.step || b.slider || b.metro || b.randmem || b.hmod || b.multiseq;
+                                    || b.step || b.slider || b.metro || b.randmem || b.hmod || b.multiseq || b.plug;
                 if (a.kind == NodeKind::clock && target && out >= 0 && out < kClockOuts)
                 {
-                    const uint8_t input = c.to.port == "xclk" ? 1 : 0;
+                    const uint8_t input = b.plug ? plugEventPort(b.type, c.to.port) : c.to.port == "xclk" ? 1 : 0;
                     a.clockTargets.push_back(ClockTarget { ib->second, (uint8_t) out, toReset, input });
                     a.clockOutMask |= 1u << out;
+                    if (b.plug) b.plugParams->patched |= 1u << input;
                     if (b.randmem) (input ? b.randmemParams->xclkPatched : b.randmemParams->tclkPatched) = true;
                     if (b.hmod && !toReset) b.hmodParams->clkPatched = true;
                 }
@@ -1948,14 +1960,7 @@ struct Engine::Impl final : ModuleHost
                     dst = (uint8_t) (kNoteDstTrig1 + (chord ? 1 : 0));
                     (chord ? b.multiseqParams->chordPatched : b.multiseqParams->transPatched) = true;
                 }
-                if (b.plug) // the note and gate inputs of a plug module, numbered in port order
-                {
-                    const PortList l = modulePorts(b.type);
-                    dst = 0;
-                    for (int i = 0; i < l.count && c.to.port != l.ports[i].id; ++i)
-                        if (l.ports[i].dir == PortDir::in && (l.ports[i].type == SignalType::note || l.ports[i].type == SignalType::gate)) ++dst;
-                    b.plugParams->patched |= 1u << dst;
-                }
+                if (b.plug) dst = plugEventPort(b.type, c.to.port), b.plugParams->patched |= 1u << dst;
                 a.noteRoutes.push_back(NoteRoute { ib->second, noteSrcPort(a.type, c.from.port), dst });
                 if (b.kind == NodeKind::bass && c.to.port == "note") b.bassParams->noteConnected = true;
                 if (b.kind == NodeKind::lead && c.to.port == "note") b.leadParams->noteConnected = true;
@@ -2546,7 +2551,12 @@ struct Engine::Impl final : ModuleHost
                 if (d.multiseq) d.multiseq->mute();
                 return;
             }
-            if (ct.toReset)
+            if (d.plug) // every pulse, on whichever clock input: an event as long as the way to the next pulse
+            {
+                d.plug->onEvent(ct.input, NoteEvent { t.time, 60, 1, clockPulseGap(ct.out, t, tick, transport.nextTime, G.swing), false, false });
+                activity(d.handle, t.time, -1);
+            }
+            else if (ct.toReset)
             {
                 if (d.drumseq) d.drumseq->onReset(t);
                 else if (d.seq) d.seq->onReset(t);

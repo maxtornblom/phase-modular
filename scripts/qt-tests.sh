@@ -30,6 +30,8 @@ run "automation: knob menu, lane click / drag / double-click / marquee" "automat
 run "acid panel: dial, switches, wave" "acid panel: all ok" --acid-test --fresh
 run "module panels: knob, slider, switch, selector, step cells" "panels: all ok" --panel-test --fresh
 run "window: sound display switch, left column, views, voice buttons" "gui: all ok" --gui-test --fresh
+export PHASE_AUDITION_LOG=1 QT_ASSUME_STDERR_HAS_CONSOLE=1
+run "random: candidates heard, their roles mixed to about -14 LUFS" "mix kick .* hats .* bass .*whole -1[345]" "--render=$TMP/takes" --genres=minimal --takes=1 --bars=1 --seed=5 --audition=2
 wait
 cat "$TMP"/*.txt
 ! grep -q "^FAIL" "$TMP"/*.txt

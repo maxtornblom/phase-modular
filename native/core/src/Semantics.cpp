@@ -124,6 +124,16 @@ constexpr PortDef pVoicePrint[] = { audioIn, { "voice", S::audio, D::in }, audio
 constexpr PortDef pStairwell[] = { audioIn, { "timecv", S::mod, D::in }, { "stepcv", S::mod, D::in }, { "fbcv", S::mod, D::in }, audioOut, lOut, rOut };
 constexpr PortDef pFrost[] = { audioIn, { "amtcv", S::mod, D::in }, { "frz", S::gate, D::in }, audioOut };
 constexpr PortDef pBigAir[] = { audioIn, { "frz", S::gate, D::in }, audioOut, lOut, rOut };
+constexpr PortDef pHowl[] = { noteIn, { "gate", S::gate, D::in }, { "acc", S::gate, D::in }, { "cutcv", S::mod, D::in }, audioOut };
+constexpr PortDef pChimeBox[] = { audioIn, { "strum", S::gate, D::in }, noteIn, { "fmcv", S::mod, D::in }, { "structcv", S::mod, D::in }, { "brightcv", S::mod, D::in }, { "dampcv", S::mod, D::in }, { "poscv", S::mod, D::in }, audioOut, { "aux", S::audio, D::out } };
+constexpr PortDef pPitchDust[] = { audioIn, { "voct", S::note, D::in }, { "chaoscv", S::mod, D::in }, { "sizecv", S::mod, D::in }, audioOut };
+constexpr PortDef pWarmWash[] = { audioIn, audioOut, lOut, rOut };
+constexpr PortDef pRoundTape[] = { audioIn, { "recg", S::gate, D::in }, { "sizecv", S::mod, D::in }, { "speedcv", S::mod, D::in }, { "poscv", S::mod, D::in }, audioOut, lOut, rOut };
+constexpr PortDef pThreeMoons[] = { { "speedcv", S::mod, D::in }, { "rst", S::gate, D::in }, { "out", S::mod, D::out }, { "y1", S::mod, D::out }, { "x2", S::mod, D::out }, { "y2", S::mod, D::out }, { "near", S::mod, D::out }, { "hit", S::gate, D::out }, { "cross", S::gate, D::out } };
+constexpr PortDef pBinder[] = { audioIn, audioOut, lOut, rOut };
+constexpr PortDef pCloudLab[] = { audioIn, trigIn, { "frz", S::gate, D::in }, { "voct", S::note, D::in }, { "poscv", S::mod, D::in }, { "sizecv", S::mod, D::in }, { "denscv", S::mod, D::in }, { "texcv", S::mod, D::in }, { "mixcv", S::mod, D::in }, audioOut, lOut, rOut };
+constexpr PortDef pStumble[] = { audioIn, clkIn, audioOut };
+constexpr PortDef pSendSteps[] = { audioIn, clkIn, rstIn, audioOut, { "fx1", S::audio, D::out }, { "fx2", S::audio, D::out }, { "fx3", S::audio, D::out }, { "fx4", S::audio, D::out } };
 constexpr PortDef pAdsr[] = { { "gate", S::gate, D::in }, { "out", S::mod, D::out }, { "acv", S::mod, D::in }, { "dcv", S::mod, D::in } };
 
 template <size_t N>
@@ -137,7 +147,8 @@ constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "
                                    "rawvcf", "lpg", "multifold", "carve", "dualfilter", "morphfilter", "morphxy", "sieve", "xmod",
                                    "stepseq", "seq16", "sliderseq", "metroseq", "quantizer", "coin", "twindrum", "randmem", "harmony", "multiseq",
                                    "swarm", "waveshelf", "choir", "weather", "hertz", "ceiling", "fourheads", "graincloud", "risefall", "roamer",
-                                   "funnel", "gaterule", "fourhills", "stagepath", "gargle", "foldpair", "voiceprint", "stairwell", "frost", "bigair" };
+                                   "funnel", "gaterule", "fourhills", "stagepath", "gargle", "foldpair", "voiceprint", "stairwell", "frost", "bigair",
+                                   "howl", "chimebox", "pitchdust", "warmwash", "roundtape", "threemoons", "binder", "cloudlab", "stumble", "sendsteps" };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == (size_t) ModuleType::unknown, "kNames must list every ModuleType");
 } // namespace
 
@@ -236,6 +247,16 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::stairwell: return L(pStairwell);
         case ModuleType::frost: return L(pFrost);
         case ModuleType::bigair: return L(pBigAir);
+        case ModuleType::howl: return L(pHowl);
+        case ModuleType::chimebox: return L(pChimeBox);
+        case ModuleType::pitchdust: return L(pPitchDust);
+        case ModuleType::warmwash: return L(pWarmWash);
+        case ModuleType::roundtape: return L(pRoundTape);
+        case ModuleType::threemoons: return L(pThreeMoons);
+        case ModuleType::binder: return L(pBinder);
+        case ModuleType::cloudlab: return L(pCloudLab);
+        case ModuleType::stumble: return L(pStumble);
+        case ModuleType::sendsteps: return L(pSendSteps);
         case ModuleType::unknown: break;
     }
     return { nullptr, 0 };

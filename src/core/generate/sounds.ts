@@ -1,0 +1,233 @@
+// What a generated bass or lead sounds like. The Bass and Lead modules write and play the line; often another source plays it with
+// them over NOTE OUT, on a mixer of its own (core/parts.ts):
+//  - a bass keeps the Bass module as a clean sub in the middle, with the character on top: folded FM, a wave table, a string, a
+//    howl, a talking wobble, a swarm of saws or a 303;
+//  - a lead keeps the Lead module as the soft body under a bell, a wave table, FM, a howl or a swarm.
+// Which ones a style picks from, and how often it stays with the plain module, is in the tables here.
+import type { Genre } from '../genres';
+import { SPECS } from '../moduleSpecs';
+import { snap } from '../layout';
+import { deskOf } from '../parts';
+import { createModule, estimateHeight, newId } from '../patch';
+import type { Rng } from '../rng';
+import type { ModuleState, ModuleType, Patch } from '../types';
+
+type Params = ModuleState['params'];
+export type VoiceName = 'solo' | 'fm' | 'shelf' | 'string' | 'howl' | 'gargle' | 'swarm' | 'acid' | 'bell';
+type Mix = Partial<Record<VoiceName, number>>;
+
+const BASS_MIX: Record<string, Mix> = {
+  minimal: { solo: 4, shelf: 2, fm: 2, string: 2, acid: 1 },
+  detroit: { solo: 3, fm: 3, acid: 2, howl: 1, shelf: 2 },
+  melodic: { solo: 4, shelf: 2, swarm: 2, fm: 2, acid: 1 },
+  industrial: { solo: 2, howl: 4, acid: 2, fm: 2, gargle: 1 },
+  berlin: { solo: 3, howl: 3, acid: 2, fm: 2 },
+  deephouse: { solo: 4, string: 2, fm: 2, shelf: 2 },
+  proghouse: { solo: 3, swarm: 3, shelf: 2, acid: 1, fm: 1 },
+  trance: { solo: 3, swarm: 3, acid: 2, fm: 1 },
+  ambient: { solo: 3, shelf: 2, string: 2 },
+  synthpop: { solo: 3, fm: 3, swarm: 1, shelf: 2 },
+  electro: { solo: 2, fm: 4, gargle: 2, acid: 1, shelf: 1 },
+  motorik: { solo: 4, fm: 2, shelf: 1, acid: 1 },
+  krautrock: { solo: 4, fm: 2, shelf: 1 },
+  italo: { solo: 3, fm: 2, swarm: 2, acid: 1 },
+  minimalwave: { solo: 3, fm: 2, acid: 2, shelf: 1 },
+  dnb: { swarm: 4, gargle: 3, howl: 2, solo: 2 },
+  ukg: { solo: 3, fm: 3, gargle: 2, string: 1 },
+  ebm: { acid: 3, howl: 2, fm: 2, solo: 2 },
+  bigbeat: { gargle: 2, howl: 2, acid: 2, solo: 2 },
+  dub: { solo: 6, string: 1 },
+  chaos: { gargle: 2, howl: 2, fm: 2, swarm: 1, solo: 1 },
+};
+const LEAD_MIX: Record<string, Mix> = {
+  minimal: { solo: 3, bell: 3, shelf: 2, fm: 2 },
+  detroit: { solo: 4, shelf: 2, fm: 2, bell: 1 },
+  melodic: { solo: 3, bell: 3, shelf: 2, swarm: 2, fm: 1 },
+  industrial: { solo: 2, howl: 4, fm: 2 },
+  berlin: { solo: 3, howl: 2, fm: 2, shelf: 1, bell: 1 },
+  deephouse: { solo: 4, bell: 3, shelf: 2, fm: 1 },
+  proghouse: { solo: 3, shelf: 2, bell: 2, swarm: 2 },
+  trance: { solo: 3, swarm: 4, bell: 1, shelf: 1 },
+  ambient: { solo: 2, bell: 4, shelf: 2 },
+  synthpop: { solo: 4, fm: 2, bell: 2, swarm: 1 },
+  electro: { solo: 3, fm: 3, shelf: 2, howl: 1 },
+  motorik: { solo: 4, shelf: 2, fm: 1 },
+  krautrock: { solo: 5, fm: 1, bell: 1 },
+  italo: { solo: 4, swarm: 2, bell: 2 },
+  minimalwave: { solo: 4, fm: 2, shelf: 1 },
+  dnb: { solo: 3, howl: 1, shelf: 2, bell: 2 },
+  ukg: { solo: 3, bell: 3, shelf: 1, fm: 1 },
+  ebm: { solo: 3, howl: 3, fm: 1 },
+  bigbeat: { solo: 3, howl: 2, fm: 2 },
+  dub: { solo: 5, bell: 2 },
+  chaos: { solo: 2, howl: 2, fm: 2, bell: 2, shelf: 1 },
+};
+const family = (g: Genre) => g.family ?? g.id;
+const r2 = (x: number) => Math.round(x * 100) / 100;
+
+/** Tones of the Bass module on its own. */
+const TONES: Record<string, (R: (a: number, b: number) => number, rng: Rng) => Params> = {
+  round: (R, rng) => ({ wave: rng.pick(['sine', 'triangle']), cutoff: R(260, 620), res: R(0, 3), envAmt: R(0.1, 0.35), decay: R(0.12, 0.35), drive: R(0.05, 0.3) }),
+  pluck: (R, rng) => ({ wave: rng.pick(['saw', 'square']), cutoff: R(170, 380), res: R(2, 7), envAmt: R(0.6, 0.95), decay: R(0.07, 0.18), drive: R(0.1, 0.35) }),
+  rubber: (R) => ({ wave: 'square', cutoff: R(240, 480), res: R(7, 12), envAmt: R(0.3, 0.6), decay: R(0.16, 0.32), drive: R(0.1, 0.3), glide: R(0.03, 0.07) }),
+  open: (R, rng) => ({ wave: rng.pick(['saw', 'saw', 'square']), cutoff: R(800, 1900), res: R(0, 3), envAmt: R(0.1, 0.35), decay: R(0.15, 0.4), drive: R(0.1, 0.4) }),
+  dirty: (R, rng) => ({ wave: rng.pick(['saw', 'square']), cutoff: R(260, 750), res: R(3, 8), envAmt: R(0.3, 0.7), decay: R(0.1, 0.25), drive: R(0.6, 0.95) }),
+};
+const TONE_MIX: Record<string, string[]> = {
+  minimal: ['round', 'round', 'pluck', 'rubber'], detroit: ['pluck', 'rubber', 'open'], melodic: ['pluck', 'open', 'round'], industrial: ['dirty', 'dirty', 'pluck'], berlin: ['pluck', 'dirty', 'rubber'],
+  deephouse: ['round', 'round', 'rubber', 'pluck'], proghouse: ['pluck', 'open', 'rubber'], trance: ['pluck', 'open'], ambient: ['round'], synthpop: ['open', 'pluck', 'rubber'], electro: ['pluck', 'rubber', 'open'],
+  motorik: ['open', 'pluck'], krautrock: ['open', 'open', 'pluck'], italo: ['open', 'pluck'], minimalwave: ['pluck', 'rubber', 'dirty'], dnb: ['dirty', 'open', 'round'], ukg: ['round', 'rubber', 'pluck'], ebm: ['dirty', 'pluck'],
+  bigbeat: ['dirty', 'rubber'], chaos: ['dirty', 'rubber', 'open', 'pluck'],
+};
+/** One of the tones a style's plain bass has (none: the style sets its own, as dub does). */
+export function bassTone(fam: string, rng: Rng): Params {
+  const names = TONE_MIX[fam];
+  if (!names) return {};
+  const p = TONES[rng.pick(names)]((a, b) => (b > 20 ? Math.round(rng.range(a, b)) : r2(rng.range(a, b))), rng);
+  return p;
+}
+
+/** The Bass module as the sub under another source: a sine (and what it has of the octave below), nothing to colour. */
+const subTone = (rng: Rng): Params => ({ wave: 'sine', cutoff: Math.round(rng.range(260, 420)), res: 0, envAmt: 0.05, drive: r2(rng.range(0, 0.12)), glide: 0.03 });
+
+/** The modules of a source, from what gets the notes to what is heard. `level`: how loud it goes into the part's mixer. */
+interface Made {
+  modules: ModuleState[];
+  wires: [ModuleState, string, ModuleState, string][];
+  /** where the notes go, and the gates (a Funnel makes them from the notes: NOTE OUT has no gate) */
+  notes: [ModuleState, string][];
+  gates?: [ModuleState, string][];
+  out: ModuleState;
+  level: number;
+}
+
+/** Channel levels at which these sources sit right beside the module they play with (measured with their usual settings): over a sub the
+ *  character is a few decibels under it, over the body of a lead it is in front. */
+const OVER_SUB: Record<Exclude<VoiceName, 'solo'>, number> = { fm: 1, shelf: 0.8, string: 1, howl: 0.72, gargle: 0.62, swarm: 0.9, acid: 0.36, bell: 1 };
+const OVER_BODY: Record<Exclude<VoiceName, 'solo'>, number> = { fm: 0.85, shelf: 0.45, string: 0.65, howl: 0.48, gargle: 0.4, swarm: 0.55, acid: 0.3, bell: 0.65 };
+/** Styles whose bass is heard in the middle as much as at the bottom. */
+const MID_BASS = ['dnb', 'ukg', 'bigbeat', 'ebm', 'chaos'];
+/** A part's mixer: level of the sub, and its MASTER. */
+const SUB_LEVEL = 0.42;
+
+function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: Rng): Made {
+  const R = (a: number, b: number) => r2(rng.range(a, b));
+  const mod = (type: ModuleType, params: Params): ModuleState => {
+    const m = createModule(type, 0, 0);
+    return { ...m, params: { ...m.params, ...params } };
+  };
+  const hard = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'dnb'].includes(fam);
+  const mid = MID_BASS.includes(fam);
+  const level = low ? r2(Math.min(1, OVER_SUB[name] * (mid ? 1.45 : 1))) : OVER_BODY[name];
+  /** Behind a low pass gate that each note plucks. */
+  const plucked = (src: ModuleState, resp: number): Made => {
+    const gate = mod('lpg', { resp, mode: 'both' });
+    return { modules: [src, gate], wires: [[src, 'out', gate, 'in']], notes: [[src, 'note']], gates: [[gate, 'trig']], out: gate, level };
+  };
+  /** A bass source that has its own bottom loses it: the sub is the Bass module's. */
+  const lean = (x: Made, cutoff: number): Made => {
+    if (!low) return x;
+    const hp = mod('highpass', { cutoff: Math.round(cutoff), res: 0 });
+    return { ...x, modules: [...x.modules, hp], wires: [...x.wires, [x.out, 'out', hp, 'in']], out: hp };
+  };
+  switch (name) {
+    case 'fm': return plucked(mod('foldpair', { coarse: low ? rng.pick([0, 12, 12]) : 0, ratiob: rng.pick([12, 0, 19, 24]), fmamt: R(0.12, hard ? 0.55 : 0.4), foldamt: R(0.1, hard ? 0.6 : 0.45), shapeb: R(0, 0.3), age: R(0, 0.2) }), low ? R(0.2, 0.5) : R(0.3, 0.7));
+    case 'shelf': return plucked(mod('waveshelf', { shelf: rng.int(0, 15), wavepos: R(0.1, 0.8), coarse: low ? 12 : 0, crush: rng.chance(0.2) ? R(0.1, 0.3) : 0, age: R(0, 0.2), level: 0.8 }), low ? R(0.25, 0.5) : R(0.35, 0.75));
+    case 'string':
+    case 'bell': {
+      const s = name === 'string'
+        ? mod('chimebox', { model: rng.pick(['string', 'strung']), poly: '1', coarse: rng.pick([0, 12]), struct: R(0.25, 0.6), bright: R(0.35, 0.65), damp: R(0.4, 0.65), pos: R(0.15, 0.5), fx: 0 })
+        : mod('chimebox', { model: rng.pick(['bars', 'bars', 'fm', 'string', 'ensemble']), poly: '4', coarse: 0, struct: R(0.2, 0.55), bright: R(0.35, 0.7), damp: R(0.35, 0.65), pos: R(0.2, 0.6), fx: R(0.1, 0.4) });
+      return { modules: [s], wires: [], notes: [[s, 'note']], out: s, level };
+    }
+    case 'howl': {
+      const s = mod('howl', { tune: 0, detune: R(0.08, 0.3), fmamt: rng.chance(0.4) ? R(0.05, 0.3) : 0, ring: rng.chance(0.3) ? R(0.1, 0.4) : 0, ratio: rng.pick([0.5, 1, 1.5, 2]), cutoff: Math.round(low ? rng.range(280, 800) * (mid ? 1.8 : 1) : rng.range(700, 2200)), res: R(0.2, 0.55), drive: R(0.3, 0.7), fenv: R(0.3, 0.7), decay: R(0.12, 0.45) });
+      return lean({ modules: [s], wires: [], notes: [[s, 'note']], gates: [[s, 'gate']], out: s, level }, rng.range(110, 150));
+    }
+    case 'gargle': {
+      const s = mod('gargle', { fmamt: R(0.2, 0.6), ratio: rng.pick(['0.5', '1', '2']), rough: R(0.05, 0.4), vowel: R(0.15, 0.7), wob: R(0.35, 0.85), wobrate: fam === 'dnb' ? rng.pick(['0.5', '1', '2', '4']) : rng.pick(['0.5', '1', '1', '2', '8']), wobshape: rng.pick(['sine', 'tri', 'sawdown', 'sh']), sub: 0, dark: mid ? R(0, 0.12) : R(0.05, 0.3), drive: R(0.2, mid ? 0.7 : 0.5) });
+      return lean({ modules: [s], wires: [], notes: [[s, 'note']], gates: [[s, 'gate']], out: s, level }, rng.range(120, 160));
+    }
+    case 'swarm': {
+      const s = mod('swarm', { coarse: low ? 12 : 0, crowd: R(0.55, 0.9), detune: low ? R(0.15, 0.45) : R(0.25, 0.5), blendw: rng.chance(0.3) ? R(0.2, 1) : 0, spread: low ? 0.15 : R(0.5, 0.8), age: R(0, 0.25), level: 1 });
+      // held as long as the note is, and closing with it
+      const env = mod('adsr', { attack: 0.004, decay: R(0.2, 0.6), sustain: low ? R(0.35, 0.65) : R(0.3, 0.55), release: low ? 0.06 : R(0.12, 0.3) });
+      const gate = mod('lpg', { resp: 0.15, mode: 'both' });
+      return { modules: [s, env, gate], wires: [[s, 'out', gate, 'in'], [env, 'out', gate, 'lpgcv']], notes: [[s, 'note']], gates: [[env, 'gate']], out: gate, level };
+    }
+    case 'acid': {
+      const s = mod('acid', { wave: rng.pick(['saw', 'saw', 'square']), cutoff: Math.round(rng.range(280, 900)), res: R(5, 13), envAmt: R(0.45, 0.9), decay: R(0.1, 0.3), drive: R(0.25, 0.7), glide: R(0.04, 0.08), level: 0.8 });
+      return lean({ modules: [s], wires: [], notes: [[s, 'cv']], out: s, level }, rng.range(110, 150));
+    }
+  }
+}
+
+/** Where a slow LFO moves each of these sources. */
+export const MOTION_PORT: Partial<Record<ModuleType, string>> = { foldpair: 'foldcv', waveshelf: 'wavecv', chimebox: 'brightcv', howl: 'cutcv', gargle: 'vowelcv', swarm: 'detcv', acid: 'cut' };
+
+/** Gives a Bass or Lead its sound: often another source beside it. `name`: this one, instead of a draw from the style. */
+export function dress(p: Patch, track: ModuleState, g: Genre, rng: Rng, name?: VoiceName): Patch {
+  const fam = family(g);
+  const low = track.type === 'bass';
+  const mix = (low ? BASS_MIX : LEAD_MIX)[fam];
+  // (chords stay with the module that can play three notes at once; a 303 line has its own way of being split up)
+  if (track.locked || (!name && !mix) || (low && track.params.style === 'acid') || (!low && track.params.mode === 'stab') || deskOf(p, track)) return p;
+  const pick = name ?? rng.weighted(Object.entries(mix) as [VoiceName, number][]);
+  if (pick === 'solo') return p;
+  const outs = p.cables.filter((c) => c.from.module === track.id && c.from.port === 'out');
+  if (!outs.length) return p;
+  const made = make(pick, low, fam, rng);
+  // a bass an octave down: its character stays where it was, in the middle
+  if (low && track.params.octave === 0) for (const m of made.modules) for (const k of ['coarse', 'tune']) if (typeof m.params[k] === 'number') m.params = { ...m.params, [k]: Math.min(24, (m.params[k] as number) + (m.type === 'acid' ? 0 : 12)) };
+  const base = createModule('mixer', 0, 0);
+  const desk: ModuleState = {
+    ...base,
+    params: { ...base.params, part: true, level1: low ? r2(SUB_LEVEL * (MID_BASS.includes(fam) ? 0.85 : 1)) : r2(rng.range(0.35, 0.55)), level2: made.level, master: 0.8, ...(low ? {} : { pan2: r2(rng.range(0.08, 0.25) * (rng.chance(0.5) ? 1 : -1)) }) },
+  };
+  const body: Params = low
+    ? { ...subTone(rng), level: 0.8 }
+    : { wave: rng.pick(['triangle', 'sine', 'triangle', 'square']), wave2: 'none', cutoff: Math.round(rng.range(900, 2200)), res: 1, envAmt: 0.2, fmAmt: 0, level: 0.6 };
+  const at = (m: ModuleState, x: number): ModuleState => ({ ...m, x, y, ...(track.rack ? { rack: track.rack } : {}) });
+  const y = snap(Math.max(...p.modules.filter((m) => m.rack === track.rack).map((m) => m.y + estimateHeight(m.type))) + 60);
+  let x = track.x;
+  const funnel = made.gates ? createModule('funnel', 0, 0) : undefined;
+  const placed = [...(funnel ? [funnel] : []), ...made.modules, desk].map((m) => {
+    const q = at(m, x);
+    x += SPECS[m.type].width + 12;
+    return q;
+  });
+  const cable = (a: string, ap: string, b: string, bp: string) => ({ id: newId('c'), from: { module: a, port: ap }, to: { module: b, port: bp } });
+  const moved = new Set(outs.map((c) => c.id));
+  return {
+    ...p,
+    modules: [...p.modules.map((m) => (m.id === track.id ? { ...m, params: { ...m.params, ...body } } : m)), ...placed],
+    cables: [
+      ...p.cables.map((c) => (moved.has(c.id) ? { ...c, from: { module: desk.id, port: 'out' } } : c)),
+      ...(funnel ? [cable(track.id, 'nout', funnel.id, 'note')] : []),
+      ...made.notes.map(([m, port]) => cable(funnel?.id ?? track.id, 'nout', m.id, port)),
+      ...(made.gates ?? []).map(([m, port]) => cable(funnel!.id, 'hit', m.id, port)),
+      ...made.wires.map(([a, ap, b, bp]) => cable(a.id, ap, b.id, bp)),
+      cable(track.id, 'out', desk.id, 'in1'),
+      cable(made.out.id, 'out', desk.id, 'in2'),
+    ],
+  };
+}
+
+/** The bass and the lead of a fresh rack, dressed. At most one of them gets extra modules when the rack is large already. */
+export function dressRack(p: Patch, g: Genre, rng: Rng, crowded: boolean): Patch {
+  const one = (q: Patch, type: 'bass' | 'lead', r: Rng) => {
+    const m = q.modules.find((x) => x.type === type && !x.locked && x.rack !== 'master');
+    return m ? dress(q, m, g, r) : q;
+  };
+  const bass = one(p, 'bass', rng.fork(0xba55));
+  const r = rng.fork(0x1ead);
+  if (bass !== p && crowded && r.chance(0.85)) return bass;
+  return one(bass, 'lead', r);
+}
+
+const BODY = ['wave', 'wave2', 'octave', 'sub', 'cutoff', 'res', 'envAmt', 'decay', 'drive', 'glide', 'level', 'fmAmt'];
+/** New knobs for a Bass or Lead that is the sub or the body under another source: its sound stays that. */
+export function keepBody(p: Pick<Patch, 'modules' | 'cables'>, m: ModuleState, fresh: Params): Params {
+  if (!deskOf(p, m)) return fresh;
+  return { ...fresh, ...Object.fromEntries(BODY.flatMap((k) => (m.params[k] === undefined ? [] : [[k, m.params[k]]]))) };
+}

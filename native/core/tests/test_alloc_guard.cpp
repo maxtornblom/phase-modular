@@ -693,6 +693,7 @@ TEST_CASE("process() performs zero heap allocations/frees in every plug module (
                 case SignalType::audio: s.cables.push_back(cable(name, "saw", "out", "t", id)); break;
                 case SignalType::mod: s.cables.push_back(cable(name, "lfo", "out", "t", id)); break;
                 case SignalType::gate: s.cables.push_back(cable(name, "dsq", "ch", "t", id)); break;
+                case SignalType::clock: s.cables.push_back(cable(name, "clk", "t16", "t", id)); break;
                 default: s.cables.push_back(cable(name, "rnd", "cv", "t", id)); break;
             }
         }

@@ -108,9 +108,12 @@ Item {
     property var pending: null
     property string hoverCableId: ""
     readonly property var hoverCable: { if (hoverCableId === "") return null; for (const c of cables) if (c.id === hoverCableId) return c; return null }
+    // The cable whose menu is open, or that was just followed to one of its ends: it stays lit.
+    property string shownCableId: ""
+    readonly property var shownCable: { if (shownCableId === "") return null; for (const c of cables) if (c.id === shownCableId) return c; return null }
     // Is this jack an end of the cable under the mouse? (the far end lights up too)
     function jackHot(moduleId, portId) {
-        const c = hoverCable
+        const c = hoverCable || shownCable
         return c !== null && pending === null && ((c.from.module === moduleId && c.from.port === portId) || (c.to.module === moduleId && c.to.port === portId))
     }
     property bool cancelled: false
@@ -288,14 +291,41 @@ Item {
         return out
     }
 
+    // Glide to a module, near enough to read it, select it and light its outline for a moment.
     function focusModule(id) {
         const m = layout.find(x => x.id === id)
         if (!m) return
-        selectedId = id
-        const q = pos[id] || m
-        panX = width / 2 - (q.x + m.w / 2) * zoom
-        panY = (height + topInset) / 2 - (q.y + m.h / 2) * zoom
+        select(id, false)
+        const q = pos[id] || m, cy = (height + topInset) / 2
+        glide.stop()
+        glide.x0 = (width / 2 - panX) / zoom; glide.y0 = (cy - panY) / zoom; glide.z0 = zoom
+        glide.x1 = q.x + m.w / 2; glide.y1 = q.y + m.h / 2; glide.z1 = Math.max(zoom, Math.min(zMax, 0.7))
         userMoved = true
+        glide.start()
+        litId = id
+        litAnim.restart()
+    }
+    function followCable(c, id) {
+        focusModule(id)
+        shownCableId = c.id
+        shownTimer.restart()
+    }
+    property string litId: ""
+    Timer { id: shownTimer; interval: 2400; onTriggered: root.shownCableId = "" }
+    Connections { target: Prefs; function onMenuOpenChanged() { if (!Prefs.menuOpen && !shownTimer.running) root.shownCableId = "" } }
+    NumberAnimation {
+        id: glide
+        property real x0; property real y0; property real z0
+        property real x1; property real y1; property real z1
+        target: root; property: "glideAt"; from: 0; to: 1; duration: 320; easing.type: Easing.InOutCubic
+    }
+    property real glideAt: 0
+    onGlideAtChanged: {
+        if (!glide.running) return
+        const t = glideAt, z = glide.z0 + (glide.z1 - glide.z0) * t
+        zoom = z
+        panX = width / 2 - (glide.x0 + (glide.x1 - glide.x0) * t) * z
+        panY = (height + topInset) / 2 - (glide.y0 + (glide.y1 - glide.y0) * t) * z
     }
 
     // The middle of the visible rack in world coordinates (where a module added from the list lands).
@@ -320,6 +350,7 @@ Item {
 
     // Zoom to `z`, keeping the world point under `at` (view coordinates) where it is.
     function zoomAt(at, z) {
+        glide.stop()
         z = Math.max(zMin, Math.min(zMax, z))
         const wx = (at.x - panX) / zoom
         const wy = (at.y - panY) / zoom
@@ -374,6 +405,24 @@ Item {
             z: 5
         }
 
+        Rectangle { // the outline of the module just gone to
+            objectName: "lit-module"
+            readonly property var m: root.litId === "" ? null : root.layout.find(x => x.id === root.litId) || null
+            readonly property var q: m ? root.pos[m.id] || m : null
+            visible: m !== null && opacity > 0
+            x: q ? q.x - 7 : 0; y: q ? q.y - 7 : 0; width: m ? m.w + 14 : 0; height: m ? m.h + 14 : 0
+            radius: 8; color: "transparent"; border.width: 4; border.color: Theme.accent; opacity: 0
+            SequentialAnimation on opacity {
+                id: litAnim
+                running: false
+                NumberAnimation { to: 1; duration: 200 }
+                NumberAnimation { to: 0.35; duration: 300 }
+                NumberAnimation { to: 1; duration: 300 }
+                PauseAnimation { duration: 900 }
+                NumberAnimation { to: 0; duration: 500 }
+            }
+        }
+
         Repeater {
             model: root.cables
             CableLine {
@@ -386,7 +435,7 @@ Item {
                 x1: a ? a.x : 0; y1: a ? a.y : 0
                 x2: b ? b.x : 0; y2: b ? b.y : 0
                 lineColor: a ? root.cableColor(modelData.id, a.type) : "white"
-                highlight: root.hoverCableId === modelData.id
+                highlight: root.hoverCableId === modelData.id || root.shownCableId === modelData.id
             }
         }
     }
@@ -412,7 +461,12 @@ Item {
             const c = root.cableAt(p.position.x, p.position.y)
             if (!c) return
             const g = root.mapToItem(null, p.position.x, p.position.y)
-            root.menuRequested([{ heading: "Cable" }, { label: "Delete cable", danger: true, run: () => root.engine.act("disconnect", [c.id]) }], g.x, g.y)
+            const name = (id) => { const m = root.layout.find(x => x.id === id); return m ? m.label : "" }
+            root.shownCableId = c.id
+            root.menuRequested([{ heading: "Cable" },
+                { label: "Go to source", hint: name(c.from.module), run: () => root.followCable(c, c.from.module) },
+                { label: "Go to destination", hint: name(c.to.module), run: () => root.followCable(c, c.to.module) },
+                { sep: true }, { label: "Delete cable", danger: true, run: () => root.engine.act("disconnect", [c.id]) }], g.x, g.y)
         }
     }
 
@@ -434,7 +488,7 @@ Item {
                 const pp = centroid.pressPosition
                 panning = (centroid.pressedButtons & Qt.MiddleButton) || (centroid.modifiers & Qt.AltModifier) || root.tool === "hand" || root.overModule(pp.x, pp.y)
                 root.hoverCableId = ""
-                if (panning) { startX = root.panX; startY = root.panY; root.userMoved = true }
+                if (panning) { glide.stop(); startX = root.panX; startY = root.panY; root.userMoved = true }
                 else root.marqueeBase = (centroid.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.MetaModifier)) ? Object.assign({}, root.selection) : ({})
             } else if (!panning) {
                 root.marquee = null

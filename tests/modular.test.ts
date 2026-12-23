@@ -39,7 +39,7 @@ describe('modular specs', () => {
     expect(ports('mixer', 'in')).toEqual(['in1', 'in2', 'in3', 'in4', 'in5', 'in6']);
     expect(ports('acid', 'in')).toEqual(['gate', 'cv', 'cut']);
     expect(SPECS.clock.params.map((p) => p.id)).toEqual(['rate', 'run', 'resetEvery']);
-    expect(SPECS.mixer.params.map((p) => p.id)).toEqual(['level1', 'level2', 'level3', 'level4', 'level5', 'level6', 'master', 'pan1', 'pan2', 'pan3', 'pan4', 'pan5', 'pan6']);
+    expect(SPECS.mixer.params.map((p) => p.id)).toEqual(['level1', 'level2', 'level3', 'level4', 'level5', 'level6', 'master', 'pan1', 'pan2', 'pan3', 'pan4', 'pan5', 'pan6', 'part']);
     expect(SPECS.acid.params.map((p) => p.id)).toEqual(['wave', 'cutoff', 'res', 'envAmt', 'decay', 'drive', 'glide', 'tune', 'sub', 'accent', 'accdec', 'vcadec', 'tracking', 'filterfm', 'fsweep', 'accsweep', 'muffler', 'softatk', 'level', 'pan']);
     expect(NEW_TYPES.map((t) => SPECS[t].short)).toEqual(['DSQ', 'KCK', 'SNR', 'CLP', 'HAT', 'PRC', 'MIX', 'ACD']);
     expect(SPECS.clock.ports.filter((p) => p.aux).map((p) => p.id)).toEqual(['s16', 's8', 's4', 'bar', 'bar2', 'bar4', 't8', 't16', 'rst']);
@@ -223,5 +223,32 @@ describe('batch of ten plug modules', () => {
   it('lets the new gate outputs trigger a drum', () => {
     expect(cableIsValid('risefall', 'eoc', 'kick', 'trig')).toBe(true);
     for (const [type, port] of [['funnel', 'hit'], ['gaterule', 'yes'], ['gaterule', 'no'], ['stagepath', 'eoc']] as const) expect(cableIsValid(type, port, 'kick', 'trig'), `${type}.${port}`).toBe(true);
+  });
+});
+
+describe('second batch of ten plug modules', () => {
+  // the order Semantics.cpp numbers them in: inputs, then outputs
+  const ORDER: Partial<Record<ModuleType, [string, string]>> = {
+    howl: ['note gate acc cutcv', 'out'],
+    chimebox: ['in strum note fmcv structcv brightcv dampcv poscv', 'out aux'],
+    pitchdust: ['in voct chaoscv sizecv', 'out'],
+    warmwash: ['in', 'out l r'],
+    roundtape: ['in recg sizecv speedcv poscv', 'out l r'],
+    threemoons: ['speedcv rst', 'out y1 x2 y2 near hit cross'],
+    binder: ['in', 'out l r'],
+    cloudlab: ['in trig frz voct poscv sizecv denscv texcv mixcv', 'out l r'],
+    stumble: ['in clk', 'out'],
+    sendsteps: ['in clk rst', 'out fx1 fx2 fx3 fx4'],
+  };
+
+  it('keeps the documented port order', () => {
+    for (const [type, [ins, outs]] of Object.entries(ORDER)) {
+      const ids = (dir: 'in' | 'out') => SPECS[type as ModuleType].ports.filter((p) => p.dir === dir).map((p) => p.id).join(' ');
+      expect([ids('in'), ids('out')], type).toEqual([ins, outs]);
+    }
+  });
+
+  it('lets a clock cable into the clock input', () => {
+    expect(cableIsValid('clock', 's16', 'stumble', 'clk')).toBe(true);
   });
 });

@@ -7,7 +7,7 @@
 //   --drag-test       after 1 s simulate a mouse drag on the first knob and wheel/drag on the rack; print what changed, exit
 //   --arrange-test    with --panels=arrange and an auto-arranged song: drag/delete clips and set a loop with simulated mouse events
 //   --multiselect-test  (with --fresh) marquee, Shift-click, group drag, Ctrl+A/F/Ctrl+D/Delete on a rack built here
-//   --cable-hover-test  (with --fresh) hovering a cable lights the jacks at both ends (objectName "jack-hot")
+//   --cable-hover-test  (with --fresh) hovering a cable lights the jacks at both ends (objectName "jack-hot"); its menu goes to either end; --shot-menu= / --shot-lit=file.png save both
 //   --automation-test (with --fresh --panels=racks,arrange) right-click a knob, Automate, then add / drag / delete points on the lane; --shot-menu=file.png saves the knob menu
 //   --mixer-test      with --panels=mixer: drag the first fader, switch the first strip off and solo it, check the logic saw it
 //   --check   headless (add --audio to play through the sound card): load the patch, play 3 s through the engine, print step/events/level, exit 0 if it ran.
@@ -518,6 +518,32 @@ int main(int argc, char* argv[])
             check(!rack->isVisible(), "the mixer view replaces the racks");
             click("view-racks");
             check(rack->isVisible(), "and the racks come back");
+            { // the search field gives the keyboard back
+                auto* field = findItem(w->contentItem(), "search");
+                auto playing = [&] { return ctrl->property("playing").toBool(); };
+                auto typed = [&] { return field ? field->property("text").toString() : QString(); };
+                click("search");
+                for (const char ch : std::string("kick m")) QTest::keyClick(w, ch);
+                QTest::qWait(100);
+                check(typed() == "kick m" && !playing(), "typing in the search field, spaces too, stays in it");
+                QTest::mouseClick(w, Qt::LeftButton, {}, rack->mapToScene(QPointF(rack->width() - 12, rack->height() - 12)).toPoint()); QTest::qWait(150);
+                QTest::keyClick(w, Qt::Key_Space); QTest::qWait(200);
+                check(typed() == "kick m" && playing(), "after a click on the rack Space plays and the search stays");
+                QTest::keyClick(w, Qt::Key_Space); QTest::qWait(200);
+                click("search");
+                click("scope-toggle"); click("scope-toggle"); // (a button counts as outside as well)
+                QTest::keyClick(w, Qt::Key_Space); QTest::qWait(200);
+                check(playing(), "and after a click on a button");
+                ctrl->stop();
+                click("search");
+                QTest::keyClick(w, Qt::Key_Escape); QTest::qWait(100);
+                check(typed().isEmpty(), "Escape clears the search");
+                auto* settings = findItem(w->contentItem(), "settings");
+                QMetaObject::invokeMethod(settings, "open"); QTest::qWait(150);
+                check(settings->isVisible(), "the settings open");
+                QTest::keyClick(w, Qt::Key_Escape); QTest::qWait(150);
+                check(!settings->isVisible(), "and Escape closes them");
+            }
             {
                 auto* scope = findItem(w->contentItem(), "scope");
                 const double wide = scope ? scope->width() : 0;
@@ -805,8 +831,36 @@ int main(int argc, char* argv[])
             QTest::qWait(100);
             const int h2 = hot();
             out << "hot jacks: before " << h0 << ", on the cable " << h1 << " (expect 2), after leaving " << h2 << "\n";
-            out << (h0 == 0 && h1 == 2 && h2 == 0 ? "cable hover: all ok\n" : "cable hover: FAILED\n");
-            app.exit(h0 == 0 && h1 == 2 && h2 == 0 ? 0 : 1);
+            // right-click: the menu's Go to source / Go to destination glide to the module at that end, select and light it
+            bool went = true;
+            auto* menu = findItem(w->contentItem(), "contextmenu");
+            for (const char* end : { "from", "to" })
+            {
+                QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+                QTest::qWait(100);
+                QMetaObject::invokeMethod(rack, "cableMidView", Q_RETURN_ARG(QVariant, midv), Q_ARG(QVariant, c));
+                QTest::mouseClick(w, Qt::RightButton, {}, rack->mapToScene(midv.toPointF()).toPoint());
+                QTest::qWait(100);
+                const int row = QByteArray(end) == "from" ? 0 : 1; // under the 24 px heading, 28 px each
+                const bool open = menu && menu->isVisible();
+                const auto shot = [&](const char* name) { for (const QString& f : app.arguments()) if (row == 0 && f.startsWith(name)) w->grabWindow().save(f.mid((int) strlen(name))); };
+                shot("--shot-menu=");
+                if (open) QTest::mouseClick(w, Qt::LeftButton, {}, menu->mapToScene(QPointF(menu->property("mx").toDouble() + 40, menu->property("my").toDouble() + 6 + 24 + 28 * row + 14)).toPoint());
+                QTest::qWait(600);
+                shot("--shot-lit=");
+                const QString id = c[end].toMap()["module"].toString();
+                auto* lit = findItem(w->contentItem(), "lit-module");
+                const QPointF mid = lit ? rack->mapFromItem(lit, QPointF(lit->width() / 2, lit->height() / 2)) : QPointF();
+                const bool ok = open && rack->property("selectedId").toString() == id && lit && lit->isVisible() && std::abs(mid.x() - rack->width() / 2) < 3 && hot() == 2;
+                out << "right-click, go to " << (row == 0 ? "source" : "destination") << ": " << (ok ? "ok" : "FAILED") << "\n";
+                went = went && ok;
+                QTest::mouseMove(w, rack->mapToScene(QPointF(rack->width() / 2, 60)).toPoint());
+                QTest::qWait(2100);
+            }
+            went = went && hot() == 0;
+            const bool all = went && h0 == 0 && h1 == 2 && h2 == 0;
+            out << (all ? "cable hover: all ok\n" : "cable hover: FAILED\n");
+            app.exit(all ? 0 : 1);
         });
     if (args.contains("--dialog-wheel-test"))   // with --dialog=settings: scrolling over the dialog must not zoom the rack behind it
         QTimer::singleShot(1000, &app, [&engine, &app] {

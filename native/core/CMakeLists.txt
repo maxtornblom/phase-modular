@@ -60,6 +60,9 @@ add_library(phase_core STATIC
   src/modules/PlugMods.cpp
   src/modules/PlugVoices.cpp
   src/modules/PlugSpaces.cpp
+  src/modules/PlugHits.cpp
+  src/modules/PlugTape.cpp
+  src/modules/PlugLab.cpp
   src/modules/Sequencers2.cpp
   src/modules/Sequencers3.cpp
   src/modules/ToneGen.cpp
@@ -137,6 +140,9 @@ if(PHASE_CORE_TESTS)
     tests/test_plug_mods.cpp
     tests/test_plug_voices.cpp
     tests/test_plug_spaces.cpp
+    tests/test_plug_hits.cpp
+    tests/test_plug_tape.cpp
+    tests/test_plug_lab.cpp
     tests/test_plug_gates.cpp
     tests/test_stereo.cpp
     tests/test_stereo_fx.cpp)

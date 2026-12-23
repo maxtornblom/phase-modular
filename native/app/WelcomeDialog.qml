@@ -2,16 +2,18 @@ import QtQuick
 import QtQuick.Controls
 
 // Welcome: start something new, open a file, or pick a recent rack or a demo.
-Item {
+Sheet {
     id: root
     property var engine
     signal openFileRequested
     property var cards: ({ recent: [], demos: [] })
     property string tab: "demos"
     property bool atStartup: true
-    visible: false
-    anchors.fill: parent
     z: 70
+    sheetWidth: 980; pageHeight: 610
+    head: Logo { anchors.verticalCenter: parent.verticalCenter; size: 20 }
+    extras: Tick { text: "Show at startup"; on: root.atStartup; onToggled: (v) => { root.atStartup = v; engine.call("welcome.setAtStartup", [v]) } }
+    actions: Btn { text: "Continue"; onClicked: root.close() }
 
     function open() {
         cards = engine.call("welcome.list", [])
@@ -19,48 +21,31 @@ Item {
         tab = cards.recent.length ? "recent" : "demos"
         visible = true
     }
-    function close() { visible = false }
     function go(fn) { fn(); close() }
-
-    Rectangle { anchors.fill: parent; color: "#cc000000"; MouseArea { anchors.fill: parent; onClicked: root.close(); onWheel: (w) => { w.accepted = true } } }   // scrolling in a dialog must not reach the rack behind it
-
-    Rectangle {
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 980); height: Math.min(parent.height - 60, 700); radius: 10
-        color: Theme.bg; border.width: 1; border.color: Theme.hover
-        MouseArea { anchors.fill: parent }
 
         Rectangle { // what's new
             id: news
-            width: 220; height: parent.height; radius: 12; color: Theme.panel
-            Rectangle { x: parent.width - 12; width: 12; height: parent.height; color: parent.color }
+            x: 16; y: 16; width: 210; height: parent.height - 32; radius: 7; color: Theme.panel
             Column {
-                x: 20; y: 24; width: parent.width - 40; spacing: 10
+                x: 16; y: 16; width: parent.width - 32; spacing: 10
                 Text { text: "What's new"; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.text2; font.pixelSize: 13; text: "Random tracks with real sections: parts answer each other, drops lift, and fills lead from one to the next. A good take is ready for every style before you press it." }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 12; text: "Tidy cables run in lanes between the rows (L), each cable has its own colour, and there is a metronome (M).\n\nTip: pick a style, press Random, then use the part buttons to change one part at a time." }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.text2; font.pixelSize: 13; text: "A hundred modules. New ones shape gates and envelopes, talk, stutter, freeze and loop: look for Gargle, Stairwell, Frost, Big Air and Round Tape in the left column." }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 12; text: "Click beside the search field and Space plays again. Noise and drones now wait for Play.\n\nTip: pick a style, press Random, then use the part buttons to change one part at a time." }
             }
         }
 
         Item {
-            x: news.width + 24; y: 20; width: parent.width - news.width - 48; height: parent.height - 40
+            x: news.width + 32; y: 16; width: parent.width - news.width - 48; height: parent.height - 32
             Row {
-                id: head
-                width: parent.width; height: 32
-                Logo { anchors.verticalCenter: parent.verticalCenter; size: 22 }
-                Item { width: parent.width - 120 - 24; height: 1 }
-                Text { text: "×"; color: Theme.dim; font.pixelSize: 24; MouseArea { anchors.fill: parent; onClicked: root.close(); onWheel: (w) => { w.accepted = true } } }   // scrolling in a dialog must not reach the rack behind it
-            }
-            Row {
-                id: actions
-                y: 48; spacing: 10; width: parent.width
+                id: starts
+                 spacing: 10; width: parent.width
                 Repeater {
                     model: [{ t: "New project", s: "An empty rack", primary: true }, { t: "Random track", s: "A whole track in one style" }, { t: "Open file", s: "Project or rack" }]
                     Rectangle {
                         required property var modelData
                         required property int index
-                        width: (actions.width - 20) / 3; height: 60; radius: 7
-                        color: modelData.primary ? "#ff5a1f" : am.containsMouse ? Theme.hover : Theme.surface
+                        width: (starts.width - 20) / 3; height: 60; radius: 7
+                        color: modelData.primary ? "#ff5a1f" : am.containsMouse ? Theme.hover : Theme.panel
                         Column {
                             x: 14; anchors.verticalCenter: parent.verticalCenter
                             Text { text: modelData.t; color: modelData.primary ? "white" : Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
@@ -79,12 +64,12 @@ Item {
             }
             Row {
                 id: tabs
-                y: 124; spacing: 4
+                y: 76; spacing: 4
                 Repeater {
                     model: [{ id: "recent", l: "Recent" }, { id: "demos", l: "Demos" }]
                     Rectangle {
                         required property var modelData
-                        width: tl.implicitWidth + 24; height: 28; radius: 6
+                        width: tl.implicitWidth + 24; height: 28; radius: 5
                         color: root.tab === modelData.id ? Theme.selected : "transparent"
                         Text { id: tl; anchors.centerIn: parent; text: modelData.l; color: root.tab === modelData.id ? Theme.text : Theme.dim; font.pixelSize: 13 }
                         MouseArea { anchors.fill: parent; onClicked: root.tab = modelData.id }
@@ -92,7 +77,7 @@ Item {
                 }
             }
             Flickable {
-                y: 160; width: parent.width; height: parent.height - 160 - 50
+                y: 114; width: parent.width; height: parent.height - 114
                 contentHeight: grid.height; clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -106,7 +91,7 @@ Item {
                             required property var modelData
                             required property int index
                             width: (grid.width - 20) / 3; height: 142; radius: 7
-                            color: cm.containsMouse ? Theme.selected : Theme.surface
+                            color: cm.containsMouse ? Theme.hover : Theme.panel
                             RackThumb { x: 1; y: 1; width: parent.width - 2; height: 92; rack: modelData.thumb }
                             Text { x: 12; y: 98; width: parent.width - 24; text: modelData.name; color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
                             Text { x: 12; y: 117; width: parent.width - 24; text: modelData.sub; color: Theme.dim; font.pixelSize: 10; elide: Text.ElideRight }
@@ -115,17 +100,5 @@ Item {
                     }
                 }
             }
-            Row {
-                anchors.bottom: parent.bottom; width: parent.width; height: 36
-                Item {
-                    width: parent.width - 100; height: 36
-                    Rectangle { id: box; y: 9; width: 18; height: 18; radius: 4; color: root.atStartup ? "#ff5a1f" : Theme.hover; Text { anchors.centerIn: parent; text: root.atStartup ? "✓" : ""; color: "white"; font.pixelSize: 12 } }
-                    Text { x: 28; anchors.verticalCenter: parent.verticalCenter; text: "Show at startup"; color: Theme.text2; font.pixelSize: 12 }
-                    MouseArea { anchors.fill: parent; onClicked: { root.atStartup = !root.atStartup; engine.call("welcome.setAtStartup", [root.atStartup]) } }
-                }
-                Btn { text: "Continue"; accent: true; onClicked: root.close() }
-            }
         }
-    }
-    Keys.onEscapePressed: root.close()
 }

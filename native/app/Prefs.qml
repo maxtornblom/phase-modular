@@ -13,5 +13,6 @@ QtObject {
     property int snippetsRev: 0        // bumped when saved parts or racks change
     property real songStep: -1         // song position in 16ths while an arranged song plays (-1 otherwise): automated knobs read it for their ghost pointer
     signal revealAutomation(string laneId)   // switch to the Arrange view and scroll to that automation lane
+    property bool menuOpen: false      // a menu is up: Escape is for it, not for the window under it
     property int stylesRev: 0          // bumped when the style list changes, so lists built from it refresh
 }

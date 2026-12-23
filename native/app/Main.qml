@@ -56,6 +56,20 @@ Window {
     }
 
     ContextMenu { id: menu }
+    Binding { target: Prefs; property: "menuOpen"; value: menu.visible }
+    Item { // a click anywhere outside a text field leaves it, so that Space and the other keys work again
+        anchors.fill: parent; z: 1000
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+            onActiveChanged: if (active) window.leaveField(point.scenePosition)
+        }
+    }
+    function leaveField(at) {
+        const f = window.activeFocusItem
+        if (!f || f.cursorPosition === undefined || f.contains(f.mapFromItem(null, at.x, at.y))) return
+        f.focus = false
+        racksPanel.rack.forceActiveFocus()
+    }
     Binding { target: Prefs; property: "knobSensitivity"; value: engine.settings.knobSensitivity || 1 }
     Binding { target: Prefs; property: "straightCables"; value: engine.settings.cableStyle === "straight" }
     Binding { target: Prefs; property: "tidyCables"; value: engine.settings.cableStyle === "tidy" }

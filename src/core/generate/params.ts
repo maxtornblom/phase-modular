@@ -3,7 +3,9 @@ import type { Genre } from '../genres';
 import { Rng } from '../rng';
 import { DRUM_LANES, type DrumPattern, type ModuleState, type NotePattern, type ParamValue } from '../types';
 import { generateDrums } from './drums';
+import type { Tonal } from './lines';
 import { bestOf, musicality, writeAcid } from './phrases';
+import { bassTone } from './sounds';
 import { generateBass, generateLead, generateSequence } from './melodic';
 
 type P = Record<string, ParamValue>;
@@ -63,15 +65,15 @@ export function generateMultiSeq(rng: Rng, edit: number, old?: NotePattern): Not
 }
 
 /** Regenerate only the pattern of a module from its current params. */
-export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['pattern'] {
+export function regeneratePattern(m: ModuleState, rng: Rng, tonal?: Tonal): ModuleState['pattern'] {
   const p = m.params;
   switch (m.type) {
     case 'drums':
       return generateDrums(rng, String(p.style));
     case 'bass':
-      return generateBass(rng, String(p.style));
+      return generateBass(rng, String(p.style), tonal);
     case 'lead':
-      return generateLead(rng, String(p.mode));
+      return generateLead(rng, String(p.mode), tonal);
     case 'drumseq':
       return generateDrums(rng, String(p.style));
     case 'acidseq':
@@ -89,6 +91,8 @@ export function regeneratePattern(m: ModuleState, rng: Rng): ModuleState['patter
       return undefined;
   }
 }
+
+const LOW_KICK = ['detroit', 'berlin', 'industrial', 'acid', 'trance', 'electro'];
 
 export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
   const R = (a: number, b: number) => r2(rng.range(a, b));
@@ -133,15 +137,17 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     case 'bass': {
       const style = rng.pick(g.bassStyles);
       Object.assign(p, {
-        style, wave: rng.pick(g.bassWaves), density: Math.min(1, dens() + 0.15), prob: R(0.05, 0.25), variation: R(0.3, 0.6),
-        octave: style === 'acid' ? 2 : 1, sub: style === 'acid' ? 0 : R(0.45, 0.85), cutoff: R(g.bassCutoff[0], g.bassCutoff[1]),
+        style, wave: rng.pick(g.bassWaves), density: Math.min(1, dens() + 0.15), prob: R(0.05, 0.2), variation: R(0.04, 0.12), // the phrase is written: the engine may only touch it up
+        octave: style === 'acid' ? 2 : 1, sub: style === 'acid' ? R(0.1, 0.25) : R(0.45, 0.85), cutoff: R(g.bassCutoff[0], g.bassCutoff[1]),
         res: R(g.bassRes[0], g.bassRes[1]), envAmt: style === 'acid' ? R(0.5, 0.9) : R(0.2, 0.6), decay: style === 'sub' ? R(0.3, 0.8) : R(0.08, 0.35),
         drive: R(g.bassDrive[0], g.bassDrive[1]), glide: style === 'acid' ? R(0.04, 0.09) : R(0.01, 0.05), level: R(0.7, 0.82),
-      });
+      }, style === 'acid' ? {} : bassTone(g.family ?? g.id, rng));
       break;
     }
     case 'lead': {
-      const mode = rng.pick(g.leadModes);
+      // an arpeggio is mostly written out (CELL), which gives it holes and moving voices; ARP itself runs up and down the chord
+      const drawn = rng.pick(g.leadModes);
+      const mode = drawn === 'arp' && rng.chance(0.65) ? 'cell' : drawn;
       const env: Record<string, [number, number, number, number]> = {
         stab: [0.002, R(0.12, 0.3), R(0, 0.2), R(0.1, 0.3)],
         melody: [R(0.005, 0.05), R(0.2, 0.6), R(0.3, 0.6), R(0.2, 0.8)],
@@ -152,7 +158,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       const [a, d, s, rl] = env[mode];
       Object.assign(p, {
         mode, arpDir: rng.pick(['up', 'down', 'updown', 'random']), wave: rng.pick(g.leadWaves), wave2: rng.pick(['none', 'saw', 'square', 'triangle', 'sine']),
-        density: Math.min(1, dens() + (mode === 'arp' ? 0.25 : 0)), prob: R(0.1, 0.35), variation: R(0.35, 0.7), octave: mode === 'stab' ? 4 : rng.pick([4, 5]),
+        density: Math.min(1, dens() + (mode === 'arp' ? 0.25 : 0)), prob: R(0.05, 0.2), variation: R(0.05, 0.15), octave: mode === 'stab' ? 4 : rng.pick([4, 5]),
         detune: R(3, 20), attack: a, decay: d, sustain: s, release: rl, cutoff: R(900, 5000), res: R(0, 9), envAmt: R(0.2, 0.7),
         modRate: R(0.2, 6), modDepth: R(0, 0.3), modDest: rng.pick(['cutoff', 'cutoff', 'pitch']), level: R(0.38, 0.52),
         fmAmt: rng.chance(0.25) ? R(0.1, 0.5) : 0, fmRatio: rng.pick([0.5, 1, 2, 3, 3.5, 4]),
@@ -170,7 +176,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     }
     case 'sequencer':
       Object.assign(p, {
-        length: rng.pick(['8', '12', '16', '16', '32']), density: dens(), prob: R(0.1, 0.4), evolve: R(0.1, 0.6), range: rng.int(4, 9), octave: rng.pick([3, 4]), gate: R(0.3, 1),
+        length: rng.pick(['8', '12', '16', '16', '32']), density: dens(), prob: R(0.05, 0.25), evolve: R(0, 0.2), range: rng.int(4, 9), octave: rng.pick([3, 4]), gate: R(0.3, 1),
       });
       break;
     case 'lfo':
@@ -250,6 +256,17 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     if (m.type === 'pad') Object.assign(p, { level: R(0.36, 0.48), cutoff: R(1600, 3800) });
     if (m.type === 'drums') Object.assign(p, { hatLevel: R(0.5, 0.65), ohhLevel: R(0.42, 0.55), percLevel: R(0.42, 0.55), hatTone: R(0.55, 0.85), density: R(0.6, 0.8) });
     if (m.type === 'bass' || m.type === 'lead') p.density = R(0.65, 0.85);
+  }
+  if (LOW_KICK.includes(g.family ?? g.id)) {
+    // the weight of these styles is under 60 Hz: a kick that settles there and has the time to
+    if (m.type === 'drums') Object.assign(p, { kickTune: R(36, 45), kickDecay: Math.max(Number(p.kickDecay), R(0.55, 0.8)) });
+    if (m.type === 'kick') Object.assign(p, { tune: R(36, 45), decay: Math.max(Number(p.decay), R(0.55, 0.8)) });
+  }
+  if (['dnb', 'ukg'].includes(g.family ?? g.id)) {
+    // broken beats live in the middle: a cracking snare, open chords and leads
+    if (m.type === 'drums') Object.assign(p, { snareTone: R(0.7, 1), hatTone: R(0.2, 0.45), kickDecay: R(0.25, 0.42) }); // (the hats lower, between the snare and the air)
+    if (m.type === 'lead') p.cutoff = R(3000, 8000);
+    if (m.type === 'pad') p.cutoff = R(2200, 5500);
   }
   if ((g.family ?? g.id) === 'chaos') {
     // random note dropping everywhere, wild fast modulation

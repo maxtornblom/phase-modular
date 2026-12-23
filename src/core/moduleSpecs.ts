@@ -72,6 +72,8 @@ function multiseqTrackParams(t: string): ParamDef[] {
 }
 const lrOuts: PortDef[] = [{ id: 'l', label: 'L', type: 'audio', dir: 'out', aux: true }, { id: 'r', label: 'R', type: 'audio', dir: 'out', aux: true }];
 
+const SEND_STEPS = Array.from({ length: 16 }, (_, i) => i + 1);
+
 const waves = optsL(['saw', 'Saw'], ['square', 'Sqr'], ['triangle', 'Tri'], ['sine', 'Sine']);
 const level = knob('level', 'LEVEL', 0, 1, 0.8);
 const modIn = (id: string, label: string): PortDef => ({ id, label, type: 'mod', dir: 'in', aux: true });
@@ -1473,8 +1475,9 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       ...[1, 2, 3, 4, 5, 6].map((i) => knob(`level${i}`, `LVL ${i}`, 0, 1, 0.8)),
       knob('master', 'MASTER', 0, 1, 0.8),
       ...[1, 2, 3, 4, 5, 6].map((i): ParamDef => ({ ...knob(`pan${i}`, `PAN ${i}`, -1, 1, 0), omitDefault: true })),
+      { ...tog('part', 'PART', false), omitDefault: true },
     ],
-    description: 'Six-channel audio mixer with a master level.',
+    description: 'Six-channel audio mixer with a master level. With PART on it is the level of the Bass or Lead that plays into it: it goes silent with that part, and the part\'s fader in the Mixer view turns its MASTER.',
   },
   acid: {
     type: 'acid',
@@ -1704,10 +1707,98 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ],
     description: 'A large reverb for long tails, with an optional rising shimmer. FREEZE holds the tail. Stereo.',
   },
+  howl: {
+    type: 'howl', label: 'Howl', short: 'HWL', category: 'source', color: '#e0a458', width: 260,
+    ports: [noteIn, { ...gateIn, id: 'gate', label: 'GATE' }, { ...gateIn, id: 'acc', label: 'ACC' }, modIn('cutcv', 'CUT'), audioOut],
+    params: [
+      knob('tune', 'TUNE', -24, 24, 0, { int: true }), knob('detune', 'DETUNE', 0, 1, 0.35), knob('fmamt', 'FM', 0, 1, 0), knob('ring', 'RING', 0, 1, 0), knob('ratio', 'RATIO', 0.25, 8, 1.5, { curve: 'exp' }),
+      knob('cutoff', 'CUTOFF', 60, 14000, 1800, { curve: 'exp', unit: 'Hz' }), knob('res', 'RES', 0, 1, 0.5), knob('drive', 'DRIVE', 0, 1, 0.3),
+      knob('fenv', 'ENV', 0, 1, 0.5), knob('decay', 'DECAY', 0.03, 6, 0.5, { curve: 'exp', unit: 's' }), knob('dive', 'DIVE', 0, 1, 0), tog('thru', 'THRU', false),
+    ],
+    description: 'A big detuned lead that can be bent by a second oscillator into harsh, screaming tones.',
+  },
+  chimebox: {
+    type: 'chimebox', label: 'Chime Box', short: 'CHM', category: 'source', color: '#e0a458', width: 320,
+    ports: [audioIn, { ...gateIn, id: 'strum', label: 'STRUM' }, noteIn, modIn('fmcv', 'FM'), modIn('structcv', 'STRUCT'), modIn('brightcv', 'BRIGHT'), modIn('dampcv', 'DAMP'), modIn('poscv', 'POS'), audioOut, { id: 'aux', label: 'AUX', type: 'audio', dir: 'out' }],
+    params: [
+      sel('model', 'MODEL', optsL(['bars', 'Bars'], ['sympathy', 'Sympathy'], ['string', 'String'], ['fm', 'FM'], ['chord', 'Chord'], ['strung', 'Strung'], ['ensemble', 'Ensemble']), 'bars'),
+      sel('poly', 'POLY', optsL(['1', '1'], ['2', '2'], ['4', '4']), '2'), knob('coarse', 'COARSE', -24, 24, 0, { int: true }), knob('struct', 'STRUCT', 0, 1, 0.4), knob('bright', 'BRIGHT', 0, 1, 0.5),
+      knob('damp', 'DAMP', 0, 1, 0.5), knob('pos', 'POS', 0, 1, 0.3), knob('fmamt', 'FM', 0, 1, 0), knob('fx', 'FX', 0, 1, 0.3),
+    ],
+    description: 'Struck and plucked sounds: bars, strings and bells that keep ringing. Strike it, or feed it a sound to excite it.',
+  },
+  pitchdust: {
+    type: 'pitchdust', label: 'Pitch Dust', short: 'PDS', category: 'effect', color: '#7fb2ff', width: 200,
+    ports: [audioIn, { ...noteIn, id: 'voct' }, modIn('chaoscv', 'CHAOS'), modIn('sizecv', 'SIZE'), audioOut],
+    params: [
+      knob('gpitch', 'PITCH', -12, 12, 7), knob('size', 'SIZE', 0.01, 0.3, 0.08, { curve: 'exp', unit: 's' }), knob('chaos', 'CHAOS', 0, 1, 0.1), knob('fbk', 'FDBK', 0, 1, 0.2), mix(0.5),
+    ],
+    description: 'Shifts the pitch of a sound in small overlapping pieces, from a clean interval to a scattered cloud.',
+  },
+  warmwash: {
+    type: 'warmwash', label: 'Warm Wash', short: 'WWS', category: 'effect', color: '#7fb2ff', width: 260,
+    ports: [audioIn, audioOut, ...lrOuts],
+    params: [
+      sel('mode', 'MODE', optsL(['echo', 'Echo'], ['flange', 'Flange'], ['ensemble', 'Ensemble']), 'ensemble'), knob('rate', 'RATE', 0, 1, 0.35), knob('depth', 'DEPTH', 0, 1, 0.5),
+      knob('fbk', 'FDBK', 0, 1, 0.3), knob('tube', 'TUBE', 0, 1, 0.25), mix(0.5), tog('neg', 'NEG', false),
+    ],
+    description: 'A warm echo, flanger or ensemble with a touch of tube saturation. Stereo.',
+  },
+  roundtape: {
+    type: 'roundtape', label: 'Round Tape', short: 'RTP', category: 'effect', color: '#7fb2ff', width: 260,
+    ports: [audioIn, { ...gateIn, id: 'recg', label: 'REC' }, modIn('sizecv', 'SIZE'), modIn('speedcv', 'SPEED'), modIn('poscv', 'POS'), audioOut, ...lrOuts],
+    params: [
+      knob('size', 'SIZE', 1, 30, 4, { curve: 'exp', unit: 's' }), knob('speed', 'SPEED', -2, 2, 1), knob('keep', 'KEEP', 0, 1, 0.7), knob('drift', 'DRIFT', 0, 1, 0),
+      knob('spread', 'SPREAD', 0, 1, 0.5), mix(0.5), tog('rec', 'REC', true),
+    ],
+    description: 'A tape loop that records over itself and plays forwards or backwards at any speed. Stereo.',
+  },
+  threemoons: {
+    type: 'threemoons', label: 'Three Moons', short: '3MN', category: 'utility', color: '#b388ff', width: 250,
+    ports: [modIn('speedcv', 'SPEED'), { ...gateIn, id: 'rst', label: 'RESET' }, modOut('out', 'X1'), modOut('y1', 'Y1'), modOut('x2', 'X2'), modOut('y2', 'Y2'), modOut('near', 'NEAR'), gateOut('hit', 'HIT'), gateOut('cross', 'CROSS')],
+    params: [
+      knob('speed', 'SPEED', 0, 1, 0.4), knob('chaos', 'CHAOS', 0, 1, 0.4), knob('depth', 'DEPTH', 0, 1, 1), knob('seat', 'SEAT', 1, 16, 1, { int: true }),
+    ],
+    description: 'Three bodies pulling on each other, as slow modulation that never quite repeats.',
+  },
+  binder: {
+    type: 'binder', label: 'Binder', short: 'BND', category: 'effect', color: '#7fb2ff', width: 160,
+    ports: [audioIn, audioOut, ...lrOuts],
+    params: [knob('amount', 'AMOUNT', 0, 1, 0.4), tog('limit', 'LIMIT', true)],
+    description: 'A one-knob compressor that glues a mix together, with a limiter for the peaks. Stereo.',
+  },
+  cloudlab: {
+    type: 'cloudlab', label: 'Cloud Lab', short: 'CLB', category: 'effect', color: '#7fb2ff', width: 440,
+    ports: [audioIn, gateIn, { ...gateIn, id: 'frz', label: 'FREEZE' }, { ...noteIn, id: 'voct' }, modIn('poscv', 'POS'), modIn('sizecv', 'SIZE'), modIn('denscv', 'DENS'), modIn('texcv', 'TEX'), modIn('mixcv', 'MIX'), audioOut, ...lrOuts],
+    params: [
+      sel('mode', 'MODE', optsL(['grains', 'Grains'], ['stretch', 'Stretch'], ['loop', 'Loop'], ['spectral', 'Spectral']), 'grains'),
+      knob('position', 'POSITION', 0, 1, 0.2), knob('size', 'SIZE', 0, 1, 0.5), knob('gpitch', 'PITCH', -24, 24, 0), knob('density', 'DENSITY', 0, 1, 0.7), knob('texture', 'TEXTURE', 0, 1, 0.5),
+      tog('lofi', 'LOFI', false), mix(0.5), knob('spread', 'SPREAD', 0, 1, 0.5), knob('fbk', 'FDBK', 0, 1, 0), knob('verb', 'VERB', 0, 1, 0.2), tog('freeze', 'FREEZE', false),
+    ],
+    description: 'Records what comes in and plays it back as grains, a stretched copy, a loop or a frozen spectrum. Stereo.',
+  },
+  stumble: {
+    type: 'stumble', label: 'Stumble', short: 'SMB', category: 'effect', color: '#7fb2ff', width: 200,
+    ports: [audioIn, clkIn, audioOut],
+    params: [
+      knob('repeat', 'REPEAT', 0, 1, 0.3), sel('slice', 'SLICE', optsL(['0.5', '1/2'], ['1', '1'], ['2', '2'], ['4', '4']), '1'),
+      knob('reverse', 'REVERSE', 0, 1, 0.15), knob('speed', 'SPEED', 0.25, 2, 1, { curve: 'exp' }), mix(1),
+    ],
+    description: 'Now and then repeats the last slice of the beat, sometimes backwards or at another speed.',
+  },
+  sendsteps: {
+    type: 'sendsteps', label: 'Send Steps', short: 'SND', category: 'effect', color: '#7fb2ff', width: 420,
+    ports: [audioIn, clkIn, rstIn, audioOut, ...[1, 2, 3, 4].map((i): PortDef => ({ id: `fx${i}`, label: `FX ${i}`, type: 'audio', dir: 'out' }))],
+    params: [
+      ...SEND_STEPS.map((i) => sel(`s${i}`, `STEP ${i}`, optsL(['off', 'Off'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']), i % 4 === 1 ? String((i + 3) / 4) : 'off')),
+      knob('length', 'LENGTH', 1, 16, 16, { int: true }), knob('hold', 'HOLD', 0.1, 1, 0.8), knob('smooth', 'SMOOTH', 2, 50, 5, { curve: 'exp', unit: 'ms' }), knob('dry', 'DRY', 0, 1, 1),
+    ],
+    description: 'A step sequencer for effects: on each step the sound goes to one of four effect outputs.',
+  },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'risefall', 'roamer', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair'];
-export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'voiceprint', 'stairwell', 'frost', 'bigair'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'risefall', 'roamer', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair', 'howl', 'chimebox', 'threemoons'];
+export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'voiceprint', 'stairwell', 'frost', 'bigair', 'pitchdust', 'warmwash', 'roundtape', 'binder', 'cloudlab', 'stumble', 'sendsteps'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};

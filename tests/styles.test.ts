@@ -38,16 +38,17 @@ describe('style manager', () => {
 });
 
 describe('new effects in generation', () => {
-  it('styles with a duck place it on the bass chain; other styles never get one', () => {
+  it('styles with a duck place it on the bass or the held parts; other styles never get one', () => {
     let ducks = 0;
     for (let i = 0; i < 40; i++) {
       const p = buildSetup(createEmptyPatch(), 'deephouse', new Rng(i));
-      const duck = p.modules.find((m) => m.type === 'duck');
-      if (!duck) continue;
-      ducks++;
-      const bass = p.modules.find((m) => m.type === 'bass');
-      if (bass) expect(p.cables.some((c) => c.to.module === duck.id && (c.from.module === bass.id || p.modules.find((m) => m.id === c.from.module)?.type === 'distortion'))).toBe(true);
-      expect(p.cables.some((c) => c.from.module === duck.id)).toBe(true);
+      const type = (id: string) => p.modules.find((m) => m.id === id)?.type;
+      for (const duck of p.modules.filter((m) => m.type === 'duck')) {
+        if (p.cables.some((c) => c.to.module === duck.id && ['bass', 'distortion', 'mixer'].includes(type(c.from.module)!))) ducks++;
+        // the others hold back what sustains: chords and drones, never the drums
+        expect(p.cables.some((c) => c.to.module === duck.id && ['bass', 'distortion', 'mixer', 'pad', 'chorus', 'drone'].includes(type(c.from.module)!))).toBe(true);
+        expect(p.cables.some((c) => c.from.module === duck.id)).toBe(true);
+      }
     }
     expect(ducks).toBeGreaterThan(5);
     for (let i = 0; i < 40; i++) expect(buildSetup(createEmptyPatch(), 'dnb', new Rng(i)).modules.some((m) => m.type === 'duck')).toBe(false);

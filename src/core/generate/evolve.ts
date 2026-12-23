@@ -4,8 +4,10 @@
 //  - arrangeSong: a looping song of sections (groove, full, break, drop, strip ...) that drop parts out and bring them
 //    back, sized per genre. It starts with the groove playing, so Randomize + Play is never an empty intro.
 // Both draw from their own forked Rng (buildSetup), so the rack itself is the one the generator built.
-import { createEmptyPatch, createModule, estimateHeight, newId } from '../patch';
+import { createModule, estimateHeight, newId } from '../patch';
 import { Rng } from '../rng';
+import { alongside, deskOf } from '../parts';
+import { MOTION_PORT } from './sounds';
 import { createSongPart, songRole, songTracks } from '../song';
 import { generateArpGrid } from './params';
 import type { Genre } from '../genres';
@@ -21,13 +23,16 @@ const CUT_TARGETS: ModuleType[] = ['bass', 'acid', 'lead', 'pad', 'lowpass', 'hi
 export function addMotion(p: Patch, g: Genre, rng: Rng): Patch {
   const chance = MOTION[g.family ?? g.id] ?? 0.55;
   const fed = new Set(p.cables.filter((c) => c.to.port === 'cut').map((c) => c.to.module));
+  const along = alongside(p);
   const modules = [...p.modules];
   const cables: Cable[] = [...p.cables];
   // the new LFOs stack in the control column under whatever is there
   let y = Math.max(40, ...modules.filter((m) => m.x < 200 && m.rack !== 'master').map((m) => m.y + estimateHeight(m.type) + 30));
   for (const t of p.modules) {
-    if (t.rack === 'master' || t.locked || !CUT_TARGETS.includes(t.type) || fed.has(t.id)) continue;
-    if (!rng.chance(chance)) continue;
+    if (t.rack === 'master' || t.locked || fed.has(t.id)) continue;
+    // a sub under another source stands still; what plays on top of it (or of a soft lead) moves
+    const port = !along.has(t.id) && CUT_TARGETS.includes(t.type) ? 'cut' : MOTION_PORT[t.type];
+    if (!port || deskOf(p, t) || !rng.chance(port === 'cut' ? chance : Math.max(chance, 0.7))) continue;
     const lfo: ModuleState = {
       ...createModule('lfo', 40, y),
       params: {
@@ -39,7 +44,7 @@ export function addMotion(p: Patch, g: Genre, rng: Rng): Patch {
     if (t.rack) lfo.rack = t.rack;
     y += estimateHeight('lfo') + 30;
     modules.push(lfo);
-    cables.push({ id: newId('c'), from: { module: lfo.id, port: 'out' }, to: { module: t.id, port: 'cut' } });
+    cables.push({ id: newId('c'), from: { module: lfo.id, port: 'out' }, to: { module: t.id, port } });
   }
   return { ...p, modules, cables };
 }
@@ -178,9 +183,10 @@ const PULSES = ['trance', 'melodic', 'proghouse', 'synthpop', 'italo'];
  *  - chords: a pad, as stabs, a pulse or held, depending on the style;
  *  - hook: when nothing plays a melody, a Chord Arp or a Rand Mem line on a VCO through a low pass gate and delay;
  *  - atmos: noise through a sweeping Sieve, or a drone;
+ *  A rack that is large already (`lean`) goes without the atmosphere.
  *  - an acid line also gets a stereo echo send, so it is not stuck dead centre.
  */
-export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
+export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
   const fam = g.family ?? g.id;
   const beat = fam !== 'ambient';
   const mod = [...p.modules];
@@ -189,7 +195,8 @@ export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
   const clock = main.find((m) => m.type === 'clock');
   const out = main.find((m) => m.type === 'output');
   if (!clock || !out) return p;
-  const has = (...t: ModuleType[]) => main.some((m) => t.includes(m.type));
+  const along = alongside(p);
+  const has = (...t: ModuleType[]) => main.some((m) => t.includes(m.type) && !along.has(m.id));
   let y = Math.max(...main.map((m) => m.y + estimateHeight(m.type))) + 60;
   const add = (type: ModuleType, x: number, params: Record<string, number | string | boolean>) => {
     const m: ModuleState = { ...createModule(type, x, y), params: { ...createModule(type, 0, 0).params, ...params } };
@@ -201,15 +208,17 @@ export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
   const row = (types: ModuleType[]) => (y += Math.max(...types.map((t) => estimateHeight(t))) + 50);
   const side = rng.chance(0.5) ? 1 : -1;
   const dub = fam === 'dub';
+  const broken = fam === 'dnb' || fam === 'ukg'; // their tops sit lower, where a break has its crack
 
   if (beat) {
     const shaker = add('euclid', 250, { steps: 16, pulses: dub ? rng.int(5, 7) : rng.int(9, 13), rotate: rng.int(0, 3), prob: R(0.85, 1) });
-    const sh = add('metal', 620, { metalMode: 'closed', tune: R(0.6, 0.9), decay: R(0.06, 0.18), tone: R(0.65, 0.9), grit: R(0.1, 0.5), level: R(0.34, 0.46), pan: side * R(0.45, 0.75) });
+    const sh = add('metal', 620, { metalMode: 'closed', tune: broken ? R(0.35, 0.6) : R(0.6, 0.9), decay: R(0.06, 0.18), tone: broken ? R(0.25, 0.5) : R(0.65, 0.9), grit: R(0.1, 0.5), level: R(0.34, 0.46), pan: side * R(0.45, 0.75) });
     wire(clock, 's16', shaker, 'clk');
     wire(shaker, 'hit', sh, 'trig');
     wire(sh, 'out', out, 'in');
     row(['euclid', 'metal']);
-    if (!has('drums', 'drumseq') || rng.chance(0.3)) {
+    const full = lean && mod.length > 28;
+    if (!has('drums', 'drumseq') || (rng.chance(0.3) && !full)) {
       const off = add('euclid', 250, { steps: 4, pulses: 1, rotate: 2, prob: 1 });
       const oh = add('metal', 620, { metalMode: 'open', tune: R(0.45, 0.7), decay: R(0.2, 0.4), tone: R(0.55, 0.8), grit: R(0.1, 0.3), level: R(0.28, 0.38), pan: -side * R(0.35, 0.6) });
       wire(clock, 's16', off, 'clk');
@@ -217,7 +226,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
       wire(oh, 'out', out, 'in');
       row(['euclid', 'metal']);
     }
-    if (!has('perc4')) {
+    if (!has('perc4') && !full) {
       const steps = rng.pick([5, 7, 9, 11, 13]);
       const eu = add('euclid', 250, { steps, pulses: Math.max(2, Math.round(steps * R(0.35, 0.55))), rotate: rng.int(0, steps - 1), prob: R(0.75, 1) });
       const pc = add('perc4', 620, { tune: R(140, 520), pspread: R(0.3, 0.8), fm: R(0.2, 0.6), decay: R(0.15, 0.4), noise: R(0.1, 0.4), vari: rng.int(0, 7), level: R(0.26, 0.36), pan: -side * R(0.45, 0.75) });
@@ -231,7 +240,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
 
   if (!has('pad')) {
     const movement = STABS.includes(fam) ? 'stab' : PULSES.includes(fam) ? 'pulse' : 'swell';
-    const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(dub ? rng.range(1800, 3800) : rng.range(900, 2600)), level: dub ? R(0.34, 0.44) : R(0.22, 0.32) });
+    const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(dub ? rng.range(1800, 3800) : broken ? rng.range(2200, 5000) : rng.range(900, 2600)), level: dub ? R(0.34, 0.44) : R(0.22, 0.32) });
     const rv = add('reverb', 960, { size: R(2, 4.5), mix: R(0.3, 0.45), stereo: 'stereo' });
     wire(clock, 'out', pad, 'clk');
     if (movement === 'stab') {
@@ -261,7 +270,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
     row([random ? 'randmem' : 'chordarp', 'vco', 'lpg', 'delay']);
   }
 
-  const acid = main.find((m) => m.type === 'acid');
+  const acid = main.find((m) => m.type === 'acid' && !along.has(m.id));
   if (acid) {
     const send = add('vca', 620, { level: R(0.22, 0.34) });
     const dl = add('delay', 960, { time: '0.75', feedback: R(0.35, 0.5), tone: R(3000, 6000), mix: 1, stereo: 'stereo', pingpong: true });
@@ -271,7 +280,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
     row(['vca', 'delay']);
   }
 
-  if (!has('noise', 'drone')) {
+  if (!has('noise', 'drone') && !lean) {
     if (fam === 'ambient' || rng.chance(0.25)) {
       const dr = add('drone', 250, { wave: rng.pick(['saw', 'triangle']), interval: rng.pick(['root', 'fifth']), detune: R(8, 18), cutoff: Math.round(rng.range(400, 1100)), level: R(0.14, 0.22) });
       const ch = add('chorus', 620, { rate: R(0.15, 0.6), depth: R(0.5, 0.9), mix: 0.6, stereo: 'stereo' });
@@ -286,10 +295,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng): Patch {
       row(['noise', 'sieve']);
     }
   }
-  // the layers add level: ease the master so the hits keep their punch (a master you changed yourself is left alone)
-  const d = createEmptyPatch().master;
-  const untouched = p.master.volume === d.volume && p.master.glue === d.glue;
-  return { ...p, modules: mod, cables, master: untouched ? { ...p.master, volume: 0.8, glue: 0.2 } : p.master };
+  return { ...p, modules: mod, cables };
 }
 
 /**

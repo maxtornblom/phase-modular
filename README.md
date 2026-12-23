@@ -9,6 +9,8 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 ## Features
 
 - **Random listens first** — PHASE renders a few candidates for the next RANDOM in the background, for the current style and then for every other one, measures them (level, punch, width, balance, busyness) and plays you the best one
+- **Mixed for you** — the chosen rack is measured part by part (kick, hats, bass, lead and so on) and its level knobs are set to suit the style; Undo takes it back
+- **Lines with phrases** — bass and lead play two- or four-bar phrases with an answer and a turn at the end, on instruments picked per style; hard styles can add a rumble under the kick
 - **Sections that develop** — the arrangement does not just drop parts out: later sections answer the tune and lift the drums, strips and breaks thin them, and fills lead from one section to the next. Every version follows the part itself, so a knob you turn or a step you edit is heard in all of them
 - **Tidy racks** — every module is the same height and stands in rows like a hardware rack: clock and sequencers on top, each voice next to its effects, output last. Press T (or the Tidy button) to sort a rack you patched yourself
 - **Knob automation** — right click any knob and choose Automate: a lane opens in the Arrange view where you draw the curve (click to add points, drag to move, double click to delete, hold points for steps). The knob follows it while the song plays and in exports, and dragging the knob by hand overrides it until you let go
@@ -103,6 +105,10 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 - **Gargle, Fold Pair** — Gargle is a talking, wobbling vowel bass synced to the tempo; Fold Pair is two oscillators where B bends the pitch of A into a wavefolder, with sync
 - **Voice Print, Stairwell, Frost, Big Air** — a vocoder, a delay whose repeats climb or fall in pitch, spectral smearing and freezing, and a large reverb for long tails with shimmer
 - **Funnel, Gate Rule, Four Hills, Stage Path** — modulation: three note lines folded into one, two gates compared by a rule, four related shapes from one cycle, and an envelope built from up to four stages
+- **Howl, Chime Box** — Howl is a big detuned lead with FM and ring modulation into a screaming filter; Chime Box makes struck and plucked bars, strings and bells
+- **Pitch Dust, Warm Wash, Round Tape, Cloud Lab** — a granular pitch shifter, a tube-warmed echo, flanger and ensemble, a tape loop that records over itself, and grains, time stretch, looping delay or spectral processing of the incoming sound
+- **Stumble, Send Steps, Binder** — a clocked repeater that trips over the beat, a step sequencer that sends the sound to four effects, and a one-knob compressor with a peak limiter
+- **Three Moons** — modulation from three bodies pulling on each other, with gates when they pass close or cross the middle
 - **Effects** — delay, reverb, chorus, flanger, compressor, distortion, bitcrusher, lowpass and highpass filters, plus wavefolder, three-band EQ, duck (a beat-synced sidechain-style pump, or one that follows a TRIG or a sidechain SC input), tremolo, ring mod (X / Y) and a transient shaper
 
 Most knobs can be moved by a cable (CV inputs), stereo effects have separate left and right outputs, and many modules have extra ones, such as the filter's band-pass and high-pass or the drum sequencer's accent and velocity. Racks saved with an earlier version still open and sound the same, even where a module has a new name.

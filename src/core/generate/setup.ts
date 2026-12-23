@@ -1,14 +1,19 @@
 // Builds a complete, wired, musically coherent setup for a genre while preserving locked modules.
 import { addLayers, addTransitions, addMotion, addSong } from './evolve';
+import { finish, finishFree } from './finish';
 import { getGenre, type Genre } from '../genres';
 import { SPECS } from '../moduleSpecs';
 import { tidy } from '../layout';
 import { cableKey, createModule, estimateHeight, newId, unstack } from '../patch';
+import { deskOf, dissolvePart } from '../parts';
 import { Rng } from '../rng';
 import type { Cable, ModuleState, ModuleType, NotePattern, Patch } from '../types';
 import { generateProgression } from './melodic';
+import { crowding, type Tonal } from './lines';
 import { bestOf, musicality } from './phrases';
 import { generateAcidLine, randomizeModule, regeneratePattern } from './params';
+import { addRumble, wantsRumble } from './rumble';
+import { dress, dressRack } from './sounds';
 
 const COL = { ctl: 40, srcA: 250, srcB: 620, fx1: 960, fx2: 1190, out: 1420 };
 const SRC_COL: Partial<Record<ModuleType, number>> = { drums: COL.srcA, lead: COL.srcA, bass: COL.srcB, pad: COL.srcB, sequencer: COL.ctl };
@@ -217,37 +222,89 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), 
   return { ...made, modules: tidy(made.modules, made.cables, { fixed: kept }) };
 }
 
+/** A number of its own for every style, so the same seed does not write the same line in two of them. */
+const saltOf = (id: string): number => [...id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5);
+
 function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean): Patch {
+  const salt = saltOf(genreId);
   const mixRng = rng.fork(0x5eed57e0); // (forked before the build draws anything: the rack itself comes out as before)
   const kitRng = rng.fork(0x6b17d5e9);
   const acidRng = rng.fork(0x0ac1d5e9);
   const motionRng = rng.fork(0x30710e5a);
   const songRng = rng.fork(0x5049aa11);
   const layerRng = rng.fork(0x1a7e45c3);
-  const tuneRng = rng.fork(0x7c4e5a11);
+  const tuneRng = rng.fork(0x7c4e5a11 ^ salt);
+  const finishRng = rng.fork(0x7f1a15e5);
+  const soundRng = rng.fork(0x50bad0e5 ^ salt);
+  const rumbleRng = rng.fork(0x2b0bb1e5 ^ salt);
   const rack = buildRack(patch, genreId, rng, forceParts, keepHarmony);
-  if (forceParts.length) return placeInStereo(rack, mixRng);
   const g = getGenre(genreId);
-  const built = placeInStereo(splitAcid(splitKit(g.free ? rack : fitLead(rack, tuneRng), g, kitRng), acidRng), mixRng);
-  if (g.free) return built;
-  // movement over time: slow cutoff sweeps and a looping arrangement (forked Rngs: the rack is the one built above)
-  const moving = addLayers(addMotion(built, g, motionRng), g, layerRng);
-  return addTransitions(addSong(moving, g, songRng), songRng.fork(0x7215e));
+  if (forceParts.length) return finish(dressRack(placeInStereo(g.free ? rack : fitLines(rack, tuneRng), mixRng), g, soundRng, false), patch, g, finishRng, false);
+  const rumble = !g.free && wantsRumble(g, rumbleRng);
+  const built = placeInStereo(splitAcid(splitKit(g.free ? rack : fitLines(rack, tuneRng), g, kitRng, rumble ? 0.5 : 1), acidRng), mixRng);
+  if (g.free) return finishFree(built, patch, g, finishRng);
+  const crowded = rumble || built.modules.length > 22;
+  const dressed = dressRack(built, g, soundRng, crowded);
+  // movement over time: slow cutoff sweeps and a looping arrangement
+  const filled = addLayers(addMotion(dressed, g, motionRng), g, layerRng, rumble || dressed.modules.length > 22);
+  const moving = rumble && filled.modules.length < 34 ? addRumble(filled, rumbleRng) : filled;
+  return finish(addTransitions(addSong(moving, g, songRng), songRng.fork(0x7215e)), patch, g, finishRng);
 }
 
-/** Gives a new lead the line, of several, that leaves room for the bass: they may meet on the beat, but the lead should mostly speak
- *  where the bass rests. */
-function fitLead(p: Patch, rng: Rng): Patch {
-  const bass = p.modules.find((m) => m.type === 'bass' && m.rack !== 'master');
-  const lead = p.modules.find((m) => m.type === 'lead' && !m.locked && m.rack !== 'master');
-  if (!lead || bass?.pattern?.kind !== 'notes' || p.cables.some((c) => c.to.module === lead.id && c.to.port === 'note')) return p;
-  const low = bass.pattern;
-  const clash = (line: NotePattern) => {
-    const on = line.steps.slice(0, line.length).map((s, i) => ({ s, i })).filter((x) => x.s.w > 0.3);
-    return on.filter((x) => x.i % 4 !== 0 && (low.steps[x.i % low.length]?.w ?? 0) > 0.3).length / Math.max(1, on.length);
+export const tonalOf = (p: Patch): Tonal => ({ scale: p.scale, harmony: p.harmony });
+
+/** Writes the lines of a new bass and a new lead for the key and the chords the rack has got. The lead gets the line, of several, that
+ *  leaves room for the bass: they may meet on the beat, but the lead should mostly speak where the bass rests, and not add to a busy one. */
+function fitLines(p: Patch, rng: Rng): Patch {
+  const played = (m: ModuleState) => p.cables.some((c) => c.to.module === m.id && c.to.port === 'note');
+  const part = (type: ModuleType) => p.modules.find((m) => m.type === type && !m.locked && m.rack !== 'master' && !played(m));
+  const fresh = part('bass');
+  const bassRng = rng.fork(0xba5e);
+  const wrote = fresh && (regeneratePattern(fresh, bassRng, tonalOf(p)) as NotePattern);
+  const low = wrote ?? p.modules.find((m) => m.type === 'bass' && m.rack !== 'master')?.pattern;
+  const lead = part('lead');
+  const line = lead && writeOver(lead, low?.kind === 'notes' ? low : undefined, tonalOf(p), rng);
+  return { ...p, modules: p.modules.map((m) => (m === fresh ? { ...m, params: { ...m.params, ...depth(p, m) }, pattern: wrote } : m === lead ? { ...m, pattern: line } : m)) };
+}
+
+/** Styles that live on the bottom octave. */
+const DEEP = ['detroit', 'berlin', 'industrial', 'electro', 'trance', 'minimal', 'melodic', 'proghouse', 'dnb', 'ukg'];
+/** Puts the root of a bass where a sub sits, 41 to 78 Hz: the upper keys go down an octave, and their octave-below oscillator with them
+ *  nearly out, which would only be felt as mud there. */
+function depth(p: Patch, m: ModuleState): ModuleState['params'] {
+  if (!DEEP.includes(getGenre(p.genre).family ?? p.genre) || m.params.style === 'acid') return {};
+  return p.key >= 4 ? { octave: 0, sub: Math.round(Number(m.params.sub ?? 0.5) * 25) / 100 } : { octave: 1, sub: Math.max(0.7, Number(m.params.sub ?? 0.5)) };
+}
+
+/** A line for a lead over this bass. */
+function writeOver(lead: ModuleState, low: NotePattern | undefined, t: Tonal, rng: Rng): NotePattern {
+  const mode = String(lead.params.mode);
+  const write = () => regeneratePattern(lead, rng, t) as NotePattern;
+  if (!low) return write();
+  return bestOf(8, write, (x) => (mode === 'melody' || mode === 'riff' ? 0.6 * musicality(x) : 0) - crowding(low, x, t.scale, mode === 'stab'));
+}
+
+/** The Bass and Lead buttons: a new line and a new sound for a part, whatever modules made the old one, at the level it had. */
+export function rerollPart(p: Patch, id: string, g: Genre, rng: Rng, fresh: (m: ModuleState) => ModuleState): Patch {
+  const was = p.modules.find((m) => m.id === id);
+  if (!was || was.locked) return p;
+  const levelOf = (q: Patch) => {
+    const m = q.modules.find((x) => x.id === id)!;
+    const desk = deskOf(q, m);
+    return { m: desk ?? m, knob: desk ? 'master' : 'level' };
   };
-  const pattern = bestOf(5, () => regeneratePattern(lead, rng) as NotePattern, (x) => (lead.params.mode === 'melody' || lead.params.mode === 'riff' ? musicality(x) : 0) - 0.5 * clash(x));
-  return { ...p, modules: p.modules.map((m) => (m === lead ? { ...m, pattern } : m)) };
+  const old = levelOf(p);
+  const level = Number(old.m.params[old.knob] ?? 0.6);
+  const bare = dissolvePart(p, was);
+  const next = fresh(was);
+  const low = p.modules.find((m) => m.type === 'bass' && m.id !== id && (m.rack ?? '') === (was.rack ?? ''))?.pattern;
+  const pattern = was.type === 'lead' ? writeOver(next, low?.kind === 'notes' ? low : undefined, tonalOf(p), rng) : regeneratePattern(next, rng, tonalOf(p));
+  const q = dress({ ...bare, modules: bare.modules.map((m) => (m.id === id ? { ...next, pattern } : m)) }, { ...next, pattern }, g, rng);
+  const now = levelOf(q);
+  // (a mixer's MASTER and a module's LEVEL have their usual places apart)
+  const usual = (knob: string) => (knob === 'master' ? 0.8 : was.type === 'bass' ? 0.76 * 0.4 : 0.45);
+  const to = Math.round(Math.min(1, (level / usual(old.knob)) * usual(now.knob)) * 1000) / 1000;
+  return { ...q, modules: q.modules.map((m) => (m.id === now.m.id ? { ...m, params: { ...m.params, [now.knob]: to } } : m)) };
 }
 
 /** Sometimes plays a generated acid bass the modular way: an Acid Seq (a fresh 303 line with accents and slides)
@@ -272,6 +329,7 @@ function splitAcid(p: Patch, rng: Rng): Patch {
       drive: num('drive', 0.3),
       glide: Math.min(0.2, num('glide', 0.04)),
       level: num('level', 0.8),
+      sub: Math.round(rng.range(0.1, 0.25) * 100) / 100, // (a line this high needs a floor)
     },
   });
   const cable = (from: string, fp: string, to: string, tp: string): Cable => ({ id: newId('c'), from: { module: from, port: fp }, to: { module: to, port: tp } });
@@ -298,11 +356,11 @@ const KIT_PORT: Record<string, string> = { kick: 'bd', snare: 'sd', clap: 'cp', 
  *  sequencer with the drum machine's pattern, one synth drum module per lane the pattern uses, and a mixer that
  *  places them in the stereo field (hats and perc off-centre). Hard kicks in industrial styles, deep kicks in dub
  *  and minimal ones. Draws only from its own forked Rng; racks it leaves alone come out exactly as before. */
-function splitKit(p: Patch, g: Genre, rng: Rng): Patch {
+function splitKit(p: Patch, g: Genre, rng: Rng, often = 1): Patch {
   const fam = g.family ?? g.id;
   const chance = HARD_KITS.includes(fam) ? 0.6 : DEEP_KITS.includes(fam) ? 0.5 : 0.35;
   const drums = p.modules.find((m) => m.type === 'drums' && !m.locked && m.rack !== 'master');
-  if (!drums || !rng.chance(chance)) return p;
+  if (!drums || !rng.chance(chance * often)) return p; // (`often`: less in a rack that gets a rumble too, which is large enough)
   const R = (a: number, b: number) => Math.round(rng.range(a, b) * 1000) / 1000;
   const dp = drums.params as Record<string, number | string | boolean>;
   const num = (k: string, d: number) => (typeof dp[k] === 'number' ? (dp[k] as number) : d);

@@ -11,17 +11,21 @@ Rectangle {
     property string suffix: ""
     signal moved(real v)
 
-    width: 78; height: 36; radius: 8
+    height: 28; width: Math.max(64, row.implicitWidth + 22); radius: 5
     color: mouse.containsMouse || mouse.pressed ? Theme.hover : Theme.surface
 
-    RackText { x: 10; y: 4; text: root.label; color: Theme.faint; font.pixelSize: 9; font.weight: Font.DemiBold }
-    RackText { x: 10; y: 15; text: Math.round(root.value) + root.suffix; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
+    Row {
+        id: row
+        anchors.centerIn: parent; spacing: 6
+        Text { visible: root.label !== ""; anchors.verticalCenter: parent.verticalCenter; text: root.label; color: Theme.dim; font.pixelSize: 11 }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: Math.round(root.value) + root.suffix; color: Theme.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+    }
 
     function clamp(v) { return Math.max(from, Math.min(to, Math.round(v))) }
     MouseArea {
         id: mouse
         anchors.fill: parent
-        hoverEnabled: true
+        hoverEnabled: true; cursorShape: Qt.SizeVerCursor
         property real y0: 0
         property real v0: 0
         onPressed: (m) => { y0 = m.y; v0 = root.value }

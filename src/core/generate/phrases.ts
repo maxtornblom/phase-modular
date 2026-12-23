@@ -122,6 +122,9 @@ export function writeAcid(rng: Rng, pool: number[]): NotePattern {
     return { ...rest(), w: (turn ? rng.chance(0.85) : c.on) ? 1 : 0, deg: turn ? rng.pick(used) : c.n, oct: turn && rng.chance(0.35) ? 1 : c.oct, acc: c.acc || (s % 4 === 0 && rng.chance(0.2)), slide: c.slide };
   });
   steps[0].w = 1;
+  // a line that came out on one note jumps an octave on the way to the end
+  const on = steps.filter((x) => x.w > 0);
+  if (on.every((x) => x.deg === on[0].deg && x.oct === on[0].oct)) for (const x of on.slice(1).filter((_, i) => i % 3 === 1 || i === on.length - 2)) x.oct = 1;
   for (let s = 0; s < 16; s++) {
     const next = steps[(s + 1) % 16];
     if (steps[s].slide && (steps[s].w === 0 || next.w === 0)) steps[s].slide = false; // a slide needs a note to go to

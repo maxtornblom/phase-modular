@@ -123,10 +123,10 @@ function editClips(items: ClipRef[], fn: (clip: Clip, track: ModuleState) => { c
 
 /** Give each clip a new variation of its track's module (drums, bass, lead, pad). */
 export function addVariationToClips(items: ClipRef[], amount: VariationAmount) {
-  const genre = store.get().patch.genre;
+  const now = store.get().patch;
   editClips(items, (clip, mod) => {
     if (!isVariantModule(mod)) return null;
-    const variant = makeVariant(mod, genre, amount, `Var ${(mod.variants?.length ?? 0) + 1}`);
+    const variant = makeVariant(mod, now, amount, `Var ${(mod.variants?.length ?? 0) + 1}`);
     return { clip: { ...clip, variant: variant.id }, module: { ...mod, variants: [...(mod.variants ?? []), variant] } };
   });
 }

@@ -57,7 +57,7 @@ function notes(src: NotePattern, how: Development['how'], rng: Rng): NotePattern
     if (keep.length >= 2) for (const x of on) if (!keep.includes(x)) x.s.w = 0;
   } else if (how === 'lift') {
     // the end of the bar goes up an octave, and two gaps close
-    const from = Math.floor(p.length * 0.75);
+    const from = p.length > 16 ? p.length - 4 : Math.floor(p.length * 0.75);
     for (const x of on) if (x.i >= from && x.s.oct < 1) x.s.oct += 1;
     const gaps = p.steps.map((s, i) => ({ s, i })).filter((x) => x.i < p.length && x.i % 2 === 1 && x.s.w === 0);
     for (let k = 0; k < 2 && gaps.length; k++) {
@@ -67,7 +67,7 @@ function notes(src: NotePattern, how: Development['how'], rng: Rng): NotePattern
     }
   } else {
     // the same opening, another way home: the notes of the second half trade places
-    const late = on.filter((x) => x.i >= p.length / 2);
+    const late = on.filter((x) => x.i >= (p.length > 16 ? p.length - 8 : p.length / 2));
     const turned = late.map((x) => ({ deg: x.s.deg, oct: x.s.oct })).reverse();
     late.forEach((x, k) => Object.assign(x.s, turned[k]));
     const last = late[late.length - 1];

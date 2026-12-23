@@ -1,7 +1,9 @@
 // Engine wire protocol: JSON-serializable messages shared by every engine (Web Audio, native JUCE).
 import type { Cable, MasterState, ModuleType, ParamValue, Patch, Pattern, SongPart } from '../core/types';
 import { loopSong } from '../core/arrangement';
-import { VARIANT_TYPES, buildScenes, partWithScenes, type EnginePartScenes, type EngineScene } from './scenes';
+import { automationValueAt } from '../core/automation';
+import { desks } from '../core/parts';
+import { VARIANT_TYPES, buildScenes, fadeGain, partWithScenes, type EnginePartScenes, type EngineScene } from './scenes';
 
 export const PROTOCOL_VERSION = 1 as const;
 /** JS→native event name; payload is a JSON string of CommandEnvelope */
@@ -70,6 +72,38 @@ export function resolveMasterChain(p: Patch): { modules: Patch['modules']; cable
   };
 }
 
+/** The sections in which a part rests, or fades, as automation of its mixer's MASTER (the engine only silences the Bass and Lead modules
+ *  themselves). `drawn`: a lane the user drew for that knob, heard in between. Undefined when there is nothing to do. */
+function sectionLane(p: Patch, desk: string, tracks: string[], drawn?: EngineAutomation): EngineAutomation | undefined {
+  const { parts } = p.song;
+  const level = Number(p.modules.find((m) => m.id === desk)?.params.master ?? 0.8);
+  const rests = (x: SongPart) => tracks.every((id) => x.muted.includes(id));
+  const fadeOf = (x: SongPart) => (tracks.length === 1 ? x.fades?.[tracks[0]] : undefined);
+  if (!parts.some((x) => rests(x) || fadeOf(x))) return undefined;
+  const lane = drawn && { points: drawn.points.map((q) => ({ bar: q.step / 16, v: q.v, ...(q.hold ? { hold: true as const } : {}) })) };
+  const base = (step: number) => (lane ? automationValueAt(lane, step) : null) ?? level;
+  const points: EngineAutomation['points'] = [];
+  let at = 0;
+  parts.forEach((x, i) => {
+    const end = at + x.bars * 16;
+    const fade = fadeOf(x);
+    const from = i > 0 && rests(parts[i - 1]) ? Math.max(0, at - 0.25) : at; // open a moment early, for the first note
+    if (rests(x)) points.push({ step: at, v: 0, hold: true });
+    else if (fade) {
+      const total = Math.max(1, fade.total) * 16;
+      for (let s = at; s <= end; s += 4) points.push({ step: Math.min(s, end - 0.25), v: base(s) * fadeGain(fade.dir, fade.curve, Math.min(1, (fade.offset * 16 + s - at) / total)), hold: false });
+    } else {
+      points.push({ step: from, v: base(at), hold: !drawn });
+      if (drawn) {
+        points.push(...drawn.points.filter((q) => q.step > at && q.step < end - 0.25));
+        points.push({ step: end - 0.25, v: base(end - 0.25), hold: true });
+      }
+    }
+    at = end;
+  });
+  return { module: desk, param: 'master', points };
+}
+
 /** `held`: ids of automation lanes the user is dragging a knob of right now; they are left out so the engine does not fight the hand. */
 export function toEnginePatch(whole: Patch, held?: ReadonlySet<string>): EnginePatch {
   const p = whole.song.loop ? { ...whole, song: loopSong(whole.song) } : whole;
@@ -85,11 +119,21 @@ export function toEnginePatch(whole: Patch, held?: ReadonlySet<string>): EngineP
     return off.has(m.id) || off.has(r) || (solo.size > 0 && !solo.has(m.id) && !solo.has(r));
   };
   const quiet = <M extends EngineModuleState>(m: M): M => (silenced(m) ? { ...m, params: { ...m.params, level: 0 } } : m);
+  // the mixer of a part (core/parts.ts) is silent when all that play into it are
+  const owners = desks(p);
+  const byId = new Map(p.modules.map((m) => [m.id, m]));
+  const hush = <M extends EngineModuleState>(m: M): M => (owners.get(m.id)?.every((id) => silenced(byId.get(id)!)) ? { ...m, params: { ...m.params, master: 0 } } : quiet(m));
   const automation: EngineAutomation[] = !p.song.enabled
     ? []
     : (p.song.automation ?? [])
         .filter((l) => l.points.length > 0 && !held?.has(l.id))
         .map((l) => ({ module: l.module, param: l.param, points: l.points.map((pt) => ({ step: pt.bar * 16, v: pt.v, hold: pt.hold === true })) }));
+  if (p.song.enabled) for (const [desk, tracks] of owners) {
+    if (tracks.every((id) => silenced(byId.get(id)!))) continue;
+    const own = automation.findIndex((l) => l.module === desk && l.param === 'master');
+    const lane = sectionLane(p, desk, tracks, own >= 0 ? automation[own] : undefined);
+    if (lane) own >= 0 ? (automation[own] = lane) : automation.push(lane);
+  }
   return {
     version: 1,
     bpm: p.bpm,
@@ -100,9 +144,9 @@ export function toEnginePatch(whole: Patch, held?: ReadonlySet<string>): EngineP
     harmony: { progression: p.harmony.progression, barsPerChord: p.harmony.barsPerChord },
     master: p.master,
     song: { enabled: p.song.enabled, parts: p.song.parts.map((part) => partWithScenes(part, built.parts.get(part.id))), ...(automation.length ? { automation } : {}) },
-    ...(built.scenes.length ? { scenes: built.scenes.map((sc) => ({ modules: sc.modules.map(quiet) })) } : {}),
+    ...(built.scenes.length ? { scenes: built.scenes.map((sc) => ({ modules: sc.modules.map(hush) })) } : {}),
     cables: chain.cables,
-    modules: chain.modules.map((m) => quiet({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),
+    modules: chain.modules.map((m) => hush({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),
   };
 }
 

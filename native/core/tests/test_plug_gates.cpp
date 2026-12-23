@@ -297,10 +297,94 @@ TEST_CASE("Gate outputs: none after stop, and a new graph while gates are held i
     CHECK(ok);
 }
 
+namespace
+{
+struct Pulse { int port; double time, dur; };
+bool operator==(const Pulse& a, const Pulse& b) { return a.port == b.port && a.time == b.time && a.dur == b.dur; }
+std::vector<Pulse> pulses; // what the probe saw
+struct Probe
+{
+    Probe() { pulses.clear(), plugEventProbe = [](int port, const NoteEvent& e) { pulses.push_back({ port, e.time, e.dur }); }; }
+    ~Probe() { plugEventProbe = nullptr; }
+};
+/** What reaches CLK of a Send Steps from clock output `out` in 2 s (block 0: an export). */
+std::vector<Pulse> clocked(const char* out, double swing, int block, const std::string& rate = "1")
+{
+    auto s = patch({ mod("t", ModuleType::sendsteps), clockModule("clk", rate), mod("saw", ModuleType::vco), outputModule() },
+                   { cable("c", "clk", out, "t", "clk"), cable("i", "saw", "out", "t", "in"), cable("a", "t", "out", "out", "in") });
+    s.swing = swing;
+    const Probe probe;
+    if (block > 0) renderLive(s, 2, 9, block);
+    else OfflineRenderer::render(s, 2, kSr, 9);
+    return pulses;
+}
+} // namespace
+
+TEST_CASE("Clock inputs: one event per pulse, as long as the way to the next pulse, the same at every block size")
+{
+    const double step = 0.125, start = 0.08;
+    for (const double swing : { 0.0, 0.5 })
+        for (const char* out : { "s16", "s8", "s4", "t8", "out" })
+        {
+            CAPTURE(swing);
+            CAPTURE(std::string(out));
+            const std::string o = out;
+            const bool triplet = o == "t8";
+            const double gap = o == "s8" ? 2 * step : o == "s4" ? 4 * step : triplet ? step * 4 / 3 : step;
+            const auto ref = clocked(out, swing, 128);
+            REQUIRE((int) ref.size() >= (int) (1.9 / gap));
+            for (size_t i = 0; i < ref.size(); ++i)
+            {
+                CAPTURE(i);
+                const auto at = [&](size_t k) { return start + (double) k * gap + (gap == step && k % 2 == 1 ? swing * 0.42 * step : 0); };
+                CHECK(ref[i].port == 0);
+                CHECK(ref[i].time == doctest::Approx(at(i)).epsilon(1e-9));
+                CHECK(ref[i].dur == doctest::Approx(at(i + 1) - at(i)).epsilon(1e-9));
+            }
+            for (int b : { 32, 100, 512, 1000 })
+            {
+                CAPTURE(b);
+                const auto got = clocked(out, swing, b); // (a longer block may look a little further ahead at the end)
+                const size_t n = std::min(got.size(), ref.size());
+                REQUIRE(n + 1 >= ref.size());
+                CHECK(std::equal(ref.begin(), ref.begin() + (long) n, got.begin()));
+            }
+        }
+}
+
+TEST_CASE("Clock inputs: a double-rate clock with swing, and an export")
+{
+    const auto a = clocked("out", 0.5, 128, "2");
+    REQUIRE(a.size() > 20);
+    for (size_t i = 0; i + 1 < a.size(); ++i) CHECK(a[i].time + a[i].dur == doctest::Approx(a[i + 1].time).epsilon(1e-9));
+    CHECK(a[1].dur > a[0].dur + 0.02);
+    const auto live = clocked("s16", 0.5, 512), off = clocked("s16", 0.5, 0);
+    REQUIRE(off.size() >= 15);
+    const size_t n = std::min(live.size(), off.size());
+    for (size_t i = 0; i < n; ++i)
+    {
+        CHECK(off[i].time == doctest::Approx(live[i].time).epsilon(1e-9));
+        CHECK(off[i].dur == doctest::Approx(live[i].dur).epsilon(1e-9));
+    }
+}
+
+TEST_CASE("Clock inputs: numbered with the note and gate inputs in port order")
+{
+    // Send Steps: clk 0, rst 1
+    const auto s = patch({ modClock(), mod("t", ModuleType::sendsteps), mod("saw", ModuleType::vco), outputModule() },
+                         { cable("c", "clk", "s4", "t", "clk"), cable("r", "clk", "s8", "t", "rst"), cable("i", "saw", "out", "t", "in"), cable("a", "t", "out", "out", "in") });
+    const Probe probe;
+    renderLive(s, 1, 9, 128);
+    const auto count = [](int port) { return std::count_if(pulses.begin(), pulses.end(), [port](const Pulse& p) { return p.port == port; }); };
+    CHECK(count(0) == 2); // every 0.5 s from 0.08 s
+    CHECK(count(1) == 4); // every 0.25 s
+    CHECK(count(0) + count(1) == (long) pulses.size());
+}
+
 TEST_CASE("Stopped: free-running sources are silent before Play and after Stop, and sound in between")
 {
     for (ModuleType t : { ModuleType::noise, ModuleType::osc, ModuleType::drone, ModuleType::vco, ModuleType::swarm, ModuleType::waveshelf,
-                          ModuleType::choir, ModuleType::weather, ModuleType::gargle, ModuleType::foldpair })
+                          ModuleType::choir, ModuleType::weather, ModuleType::gargle, ModuleType::foldpair, ModuleType::howl })
         for (const char* port : { "out", "l", "white", "saw", "sub", "bout" })
         {
             if (!portDef(t, port, PortDir::out)) continue;

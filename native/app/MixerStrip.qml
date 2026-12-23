@@ -21,10 +21,12 @@ Rectangle {
 
     // the fader level is a knob value of the part
     property real level: 0.8
-    Component.onCompleted: { const v = engine.valuesOf(track.id).level; level = v !== undefined ? Number(v) : 0.8; const p = engine.valuesOf(track.id).pan; pan = p !== undefined ? Number(p) : 0 }
+    readonly property string faderId: track.fader ? track.fader.id : track.id // (a part of several modules has a mixer of its own)
+    readonly property string faderKnob: track.fader ? track.fader.param : "level"
+    Component.onCompleted: { const v = engine.valuesOf(faderId)[faderKnob]; level = v !== undefined ? Number(v) : 0.8; const p = engine.valuesOf(track.id).pan; pan = p !== undefined ? Number(p) : 0 }
     Connections {
         target: root.engine
-        function onParamChanged(id, key, value) { if (id !== root.track.id) return; if (key === "level") root.level = Number(value); else if (key === "pan") root.pan = Number(value) }
+        function onParamChanged(id, key, value) { if (id === root.faderId && key === root.faderKnob) root.level = Number(value); else if (id === root.track.id && key === "pan") root.pan = Number(value) }
         function onActivity(id, v) { if (id === root.track.id) root.kick = Math.max(root.kick, Math.min(1, 0.3 + Math.abs(v) * 0.35)) }
     }
     // the pan (-1..1), only on parts whose module has one
@@ -146,7 +148,7 @@ Rectangle {
                     width: parent.width; height: parent.height - 32 - (root.track.hasPan === true ? 28 : 0)
                     value: root.level; meterLevel: root.pan === 0 ? root.shown : Math.min(1, root.shown * Math.SQRT2 * Math.cos(root.theta))
                     meterLevelR: root.pan === 0 ? -1 : Math.min(1, root.shown * Math.SQRT2 * Math.sin(root.theta))
-                    onMoved: (g) => root.engine.setParam(root.track.id, "level", g)
+                    onMoved: (g) => root.engine.setParam(root.faderId, root.faderKnob, g)
                 }
             }
         }

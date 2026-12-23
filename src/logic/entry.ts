@@ -12,12 +12,14 @@ import { EFFECT_TYPES, SOURCE_TYPES, SPECS } from '../core/moduleSpecs';
 import { clipEnd, lanesOf, placeClip, splitAt } from '../core/arrangement';
 import { isVariantModule } from '../engine-client/scenes';
 import { automationValueAt } from '../core/automation';
+import { deskOf } from '../core/parts';
 import { songTotalBars, songTracks } from '../core/song';
 import * as songActions from '../state/songActions';
 import { parsePatch, serializePatch } from '../core/patch';
 import { toEnginePatch } from '../engine-client/protocol';
 import { VARIANT_TYPES } from '../engine-client/scenes';
 import * as actions from '../state/actions';
+import type { MixGains } from '../core/generate/mixdown';
 import { exportStyles, importStyles, initStyles, removeCustomStyle, saveCustomStyle, setStyleHidden, styleList } from '../state/styles';
 import { addNote, moveNote, removeNote, setNoteText } from '../state/notes';
 import { addRackFileText, addSnippet, listSnippets, rackFileText, removeSnippet, saveRack, savePart, saveSound } from '../state/snippets';
@@ -47,6 +49,8 @@ function mixerTracks(p: ReturnType<typeof store.get>['patch']) {
       off: off.indexOf(m.id) >= 0,
       solo: solo.indexOf(m.id) >= 0,
       hasPan: SPECS[m.type].params.some((d) => d.id === 'pan'),
+      // a part of several modules: the fader turns the MASTER of its mixer (core/parts.ts)
+      fader: { id: deskOf(p, m)?.id ?? m.id, param: deskOf(p, m) ? 'master' : 'level' },
       variants: (m.variants ?? []).map((v) => ({ id: v.id, name: v.name })),
     };
   });
@@ -99,7 +103,12 @@ const snapshotJson = (soloId?: string) => {
 };
 
 /** The engine's view of the rack a Random press with this seed would give (see actions.auditionKey). */
-const auditionJson = (seed: number, genre?: string) => JSON.stringify(patchView(actions.auditionPatch(seed, genre)));
+const auditionJson = (seed: number, genre?: string, gains?: MixGains) => JSON.stringify(patchView(actions.auditionPatch(seed, genre, gains)));
+/** The same rack, and how to hear its roles one by one (the auto-mix). */
+const auditionStemsJson = (seed: number, genre?: string) => {
+  const { patch, stems } = actions.auditionStems(seed, genre);
+  return JSON.stringify({ ...patchView(patch), stems });
+};
 
 /** What the Export dialog needs: bars of the song, the parts (stems), and a name for the files. */
 const exportInfo = () => {
@@ -205,6 +214,7 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   automationValueAt,
   snapshotJson,
   auditionJson,
+  auditionStemsJson,
   widths: Object.fromEntries(Object.entries(SPECS).map(([t, s]) => [t, s.width])),
   notes: { add: addNote, setText: setNoteText, move: moveNote, remove: removeNote },
   snippets: { list: () => listSnippets().map((s) => ({ name: s.name, kind: s.kind })), savePart: (id: string, name: string) => (savePart(id, name), undefined), saveRack: (name: string) => (saveRack(name), undefined), saveSound: (ids: string[], name: string) => (saveSound(ids, name), undefined), remove: (name: string) => (removeSnippet(name), undefined), add: addSnippet, rackFileText, addRackFileText },

@@ -1,12 +1,16 @@
 // All patch mutations. Pure functions of the current state; the engine follows via subscription.
 import { generateProgression } from '../core/generate/melodic';
-import { randomParams, randomizeModule as randomizeOne, regeneratePattern } from '../core/generate/params';
+import { finish, settle } from '../core/generate/finish';
+import { randomParams, randomizeModule as freshModule, regeneratePattern } from '../core/generate/params';
 import { addVoice, rhythmsOf, soloVoice, voiceOf, type VoicePart } from '../core/generate/voices';
-import { addPartSetup, buildSetup, factoryPreset } from '../core/generate/setup';
+import { applyMix, balance, mixStems, trim, type MixGains, type StemLevel } from '../core/generate/mixdown';
+import { addPartSetup, buildSetup, factoryPreset, rerollPart, tonalOf } from '../core/generate/setup';
+import { keepBody } from '../core/generate/sounds';
 import { GENRES, getGenre } from '../core/genres';
 import { SPECS, portDef } from '../core/moduleSpecs';
 import { clearBelow, freeSpot, overlapping, snap, tidy } from '../core/layout';
 import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
+import { canLead, deskOf, dissolvePart } from '../core/parts';
 import { Rng } from '../core/rng';
 import { pruneSong, remapSongIds } from '../core/song';
 import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Rack, Song, Variant, ViewState } from '../core/types';
@@ -23,8 +27,8 @@ const STRUCTURAL: Partial<Record<ModuleType, string[]>> = {
   sequencer: ['length', 'mode', 'range', 'rhythm', 'pulses'],
 };
 
-const mapModule = (id: string, fn: (m: ModuleState) => ModuleState, opts?: UpdateOpts) =>
-  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id ? fn(m) : m)) }), opts);
+const mapModule = (id: string, fn: (m: ModuleState, p: Patch) => ModuleState, opts?: UpdateOpts) =>
+  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id ? fn(m, p) : m)) }), opts);
 
 export function setGlobal(part: Partial<Pick<Patch, 'bpm' | 'swing' | 'groove' | 'key' | 'scale' | 'genre'>>) {
   store.updatePatch((p) => ({ ...p, ...part }));
@@ -89,6 +93,7 @@ export function removeModule(id: string) {
   store.updatePatch((p) => {
     const m = p.modules.find((x) => x.id === id);
     if (!m || m.type === 'output' || m.type === 'masterin' || m.type === 'masterout') return p;
+    if (canLead(m) && deskOf(p, m)) p = dissolvePart(p, m); // what it plays goes with it
     return {
       ...p,
       modules: p.modules.filter((x) => x.id !== id),
@@ -177,18 +182,28 @@ export function tidyRack() {
 }
 
 export function setParam(id: string, key: string, value: ParamValue) {
-  mapModule(id, (m) => {
+  mapModule(id, (m, p) => {
     const next = { ...m, params: { ...m.params, [key]: value } };
-    if (STRUCTURAL[m.type]?.includes(key)) next.pattern = regeneratePattern(next, new Rng());
+    if (STRUCTURAL[m.type]?.includes(key)) next.pattern = regeneratePattern(next, new Rng(), tonalOf(p));
     return next;
   }, { coalesce: `param:${id}:${key}` });
 }
 
 const isStructural = (m: ModuleState, key: string) => STRUCTURAL[m.type]?.includes(key) ?? false;
 
+/** A new sound and pattern for a module; its place in the mix stays. */
+function randomizeOne(m: ModuleState, p: Patch, rng: Rng): ModuleState {
+  if (m.locked) return m;
+  const g = getGenre(p.genre);
+  const next = freshModule(m, g, rng);
+  const params = keepBody(p, m, settle(m, next.params, g, rng));
+  return { ...next, params, ...(canLead(m) && next.pattern ? { pattern: regeneratePattern(next, rng, tonalOf(p)) } : {}) };
+}
+
 /** Re-roll a random share of the (non-structural, numeric) knobs; cables, pattern and discrete choices stay. */
-function nudgeKnobs(m: ModuleState, genreId: string, share: number, rng: Rng): ModuleState {
-  const fresh = randomParams(m, getGenre(genreId), rng);
+function nudgeKnobs(m: ModuleState, p: Patch, share: number, rng: Rng): ModuleState {
+  const g = getGenre(p.genre);
+  const fresh = keepBody(p, m, settle(m, randomParams(m, g, rng), g, rng));
   const params = { ...m.params };
   for (const [k, v] of Object.entries(fresh)) {
     if (typeof v === 'number' && typeof params[k] === 'number' && !isStructural(m, k) && rng.next() < share) params[k] = v;
@@ -204,9 +219,9 @@ const AMOUNT: Record<VariationAmount, { knobs: number; pattern: number }> = {
 };
 
 /** A stored alternative of one module: its knobs nudged and, often, a fresh pattern. */
-export function makeVariant(m: ModuleState, genreId: string, amount: VariationAmount, name: string, rng: Rng = new Rng()): Variant {
-  const nudged = nudgeKnobs(m, genreId, AMOUNT[amount].knobs, rng);
-  const pattern = m.pattern && rng.next() < AMOUNT[amount].pattern ? regeneratePattern(nudged, rng) : m.pattern;
+export function makeVariant(m: ModuleState, p: Patch, amount: VariationAmount, name: string, rng: Rng = new Rng()): Variant {
+  const nudged = nudgeKnobs(m, p, AMOUNT[amount].knobs, rng);
+  const pattern = m.pattern && rng.next() < AMOUNT[amount].pattern ? regeneratePattern(nudged, rng, tonalOf(p)) : m.pattern;
   return { id: newId('var'), name, params: nudged.params, ...(pattern ? { pattern } : {}) };
 }
 
@@ -217,8 +232,8 @@ export function variation() {
     const view = getRackView();
     const modules = p.modules.map((m) => {
       if (m.locked || rackOf(m) !== view) return m;
-      let next = nudgeKnobs(m, p.genre, 0.25, rng);
-      if (m.pattern && rng.next() < 0.7) next = { ...next, pattern: regeneratePattern(next, rng) };
+      let next = nudgeKnobs(m, p, 0.25, rng);
+      if (m.pattern && rng.next() < 0.7) next = { ...next, pattern: regeneratePattern(next, rng, tonalOf(p)) };
       return next;
     });
     return { ...p, modules };
@@ -230,7 +245,7 @@ export function randomKnobs() {
   store.updatePatch((p) => {
     const rng = new Rng();
     const view = getRackView();
-    return { ...p, modules: p.modules.map((m) => (m.locked || rackOf(m) !== view ? m : nudgeKnobs(m, p.genre, 1, rng))) };
+    return { ...p, modules: p.modules.map((m) => (m.locked || rackOf(m) !== view ? m : nudgeKnobs(m, p, 1, rng))) };
   });
 }
 
@@ -280,14 +295,21 @@ export function rollPart(type: ModuleType, mode: PartMode, rack: RackView = curr
       const own = existing.filter((m) => m.type === type);
       if (own.length === 0) return addPartSetup(base, type, rng);
       const src = own[own.length - 1];
-      const copy = randomizeOne({ ...src, id: newId(type), ...freeSpot(base.modules, src.type, src.x, src.y, src.rack), locked: false }, getGenre(base.genre), rng);
+      const copy = randomizeOne({ ...src, id: newId(type), ...freeSpot(base.modules, src.type, src.x, src.y, src.rack), locked: false }, base, rng);
+      const desk = canLead(src) ? deskOf(base, src) : undefined;
       const extra = base.cables
         .filter((c) => c.from.module === src.id || c.to.module === src.id)
-        .filter((c) => c.to.port !== 'note' && c.to.port !== 'trig')
+        .filter((c) => c.to.port !== 'note' && c.to.port !== 'trig' && !(desk && c.from.module === src.id))
         .map((c) => ({ ...c, id: newId('c'), from: c.from.module === src.id ? { ...c.from, module: copy.id } : c.from, to: c.to.module === src.id ? { ...c.to, module: copy.id } : c.to }));
+      // (beside a part of several modules the second one goes its own way, past the first one's mixer)
+      if (desk) extra.push(...base.cables.filter((c) => c.from.module === desk.id).map((c) => ({ ...c, id: newId('c'), from: { module: copy.id, port: 'out' } })));
       return { ...base, modules: [...base.modules, copy], cables: [...base.cables, ...extra] };
     }
-    return { ...base, modules: base.modules.map((m) => (partOf(m.type) === type ? randomizeOne(m, getGenre(base.genre), rng) : m)) };
+    const g = getGenre(base.genre);
+    let next: Patch = { ...base, modules: base.modules.map((m) => (partOf(m.type) === type && !canLead(m) ? randomizeOne(m, base, rng) : m)) };
+    // a bass or a lead may come back with other modules
+    for (const m of existing) if (canLead(m)) next = rerollPart(next, m.id, g, rng, (x) => randomizeOne(x, { ...next, cables: [] }, rng));
+    return next;
   }));
   requestFit();
 }
@@ -298,9 +320,9 @@ export function rollVoice(voice: VoicePart, mode: PartMode, rack: RackView = cur
     const rng = new Rng();
     const base = mode === 'solo' ? soloVoice(p, voice) : p;
     const own = base.modules.filter((m) => voiceOf(m.type) === voice);
-    if (own.length === 0 || mode === 'add') return addVoice(base, voice, rng);
+    if (own.length === 0 || mode === 'add') return finish(addVoice(base, voice, rng), base, getGenre(base.genre), rng, false);
     const again = new Set([...own, ...rhythmsOf(base, own)].map((m) => m.id));
-    return { ...base, modules: base.modules.map((m) => (again.has(m.id) ? randomizeOne(m, getGenre(base.genre), rng) : m)) };
+    return { ...base, modules: base.modules.map((m) => (again.has(m.id) ? randomizeOne(m, base, rng) : m)) };
   }));
   requestFit();
 }
@@ -323,7 +345,7 @@ export function toggleTrackSolo(id: string, add = false) {
 
 /** Right-click "Randomize knobs only": new knob values, pattern and cables stay. */
 export function randomizeKnobs(id: string) {
-  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id && !m.locked ? nudgeKnobs(m, p.genre, 1, new Rng()) : m)) }));
+  store.updatePatch((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id && !m.locked ? nudgeKnobs(m, p, 1, new Rng()) : m)) }));
 }
 
 /** Right-click "Pull out all cables". */
@@ -346,7 +368,7 @@ export function clearRack() {
 export function addVariant(id: string, amount: VariationAmount = 'medium') {
   store.updatePatch((p) => ({
     ...p,
-    modules: p.modules.map((m) => (m.id === id ? { ...m, variants: [...(m.variants ?? []), makeVariant(m, p.genre, amount, `Var ${(m.variants?.length ?? 0) + 1}`)] } : m)),
+    modules: p.modules.map((m) => (m.id === id ? { ...m, variants: [...(m.variants ?? []), makeVariant(m, p, amount, `Var ${(m.variants?.length ?? 0) + 1}`)] } : m)),
   }));
 }
 
@@ -367,12 +389,11 @@ export function toggleLock(id: string) {
 }
 
 export function randomizeModule(id: string) {
-  const p = store.get().patch;
-  mapModule(id, (m) => randomizeOne(m, getGenre(p.genre), new Rng()));
+  mapModule(id, (m, p) => randomizeOne(m, p, new Rng()));
 }
 
 export function newPattern(id: string) {
-  mapModule(id, (m) => (m.locked ? m : { ...m, pattern: regeneratePattern(m, new Rng()) }));
+  mapModule(id, (m, p) => (m.locked ? m : { ...m, pattern: regeneratePattern(m, new Rng(), tonalOf(p)) }));
 }
 
 export function toggleDrumStep(id: string, lane: DrumLane, step: number) {
@@ -508,11 +529,12 @@ export function requestFit() {
 
 const respectsHarmonyLock = (p: Patch) => (getSettings().randomizeRespectsHarmonyLock ? p.harmony.locked : false);
 
-/** The rack a Random press makes from `whole` with this seed (none = a fresh one). */
-function rolled(whole: Patch, genre: string | undefined, seed?: number): Patch {
+/** The rack a Random press makes from `whole` with this seed (none = a fresh one), its levels set by the auto-mix when there is one. */
+function rolled(whole: Patch, genre: string | undefined, seed?: number, gains?: MixGains): Patch {
   let made: Song | undefined;
   const next = inRack(whole, currentRack(), (p) => {
-    const r = buildSetup(p, genre ?? p.genre, new Rng(seed), [], respectsHarmonyLock(whole));
+    const rack = buildSetup(p, genre ?? p.genre, new Rng(seed), [], respectsHarmonyLock(whole));
+    const r = gains ? applyMix(rack, gains) : rack;
     made = r.song;
     return r;
   });
@@ -526,6 +548,8 @@ function rolled(whole: Patch, genre: string | undefined, seed?: number): Patch {
 interface NextRoll {
   key: string;
   seed?: number;
+  /** what the auto-mix does to that take's levels */
+  gains?: MixGains;
   /** all its candidates were heard */
   done: boolean;
 }
@@ -557,8 +581,8 @@ export function nextAudition(expected?: string): { genre: string; key: string; u
 }
 
 /** The rack that seed would give, on its own and with every part playing. */
-export function auditionPatch(seed: number, genre?: string): Patch {
-  const p = rolled(store.get().patch, genre, seed);
+export function auditionPatch(seed: number, genre?: string, gains?: MixGains): Patch {
+  const p = rolled(store.get().patch, genre, seed, gains);
   const rack = currentRack();
   const modules = p.modules.filter((m) => rackOf(m) === rack);
   const ids = new Set(modules.map((m) => m.id));
@@ -567,9 +591,20 @@ export function auditionPatch(seed: number, genre?: string): Patch {
 
 const genreOfKey = (key: string): string => String((JSON.parse(key) as unknown[])[0]);
 
-/** The best seed so far for the style this key belongs to. */
-export function setNextRoll(key: string, seed: number) {
-  if (key) nextRolls.set(genreOfKey(key), { key, seed, done: false });
+/** The auto-mix: the rack of that seed, and how to hear its roles one by one. */
+export function auditionStems(seed: number, genre?: string) {
+  const patch = auditionPatch(seed, genre);
+  return { patch, stems: mixStems(patch) };
+}
+
+/** The gains for a take of that style whose roles measured like this. */
+export const mixBalance = (levels: StemLevel[], genre?: string): MixGains => balance(levels, getGenre(genre ?? store.get().patch.genre));
+/** The same, corrected after the whole take was heard with them. */
+export const mixTrim = (gains: MixGains, lufs: number, levels: StemLevel[] = []): MixGains => trim(gains, lufs, levels.some((l) => l.locked));
+
+/** The best seed so far for the style this key belongs to (and the gains of its auto-mix). */
+export function setNextRoll(key: string, seed: number, gains?: MixGains) {
+  if (key) nextRolls.set(genreOfKey(key), { key, seed, done: false, ...(gains ? { gains } : {}) });
 }
 
 /** Every candidate for this key was heard. */
@@ -584,10 +619,10 @@ export function randomizeAll(genre?: string) {
   const first = store.get().patch.modules.length <= 1;
   const id = genre ?? store.get().patch.genre;
   const ready = nextRolls.get(id);
-  const seed = ready && ready.key === auditionKey(genre) ? ready.seed : undefined;
+  const take = ready && ready.key === auditionKey(genre) ? ready : undefined;
   nextRolls.delete(id);
   turns.set(id, (turns.get(id) ?? 0) + 1);
-  store.updatePatch((whole) => rolled(whole, genre, seed));
+  store.updatePatch((whole) => rolled(whole, genre, take?.seed, take?.gains));
   if (first || genre) requestFit();
 }
 
