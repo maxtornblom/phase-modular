@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PHASE: the free modular synth that patches itself</title>
+<meta name="description" content="PHASE is a free modular synth for Linux, and it is coming to Windows. One button picks the modules, runs the cables and plays a track. Then you take it apart. No account, no trial, nothing to pay.">
+<meta property="og:title" content="PHASE: the free modular synth that patches itself">
+<meta property="og:description" content="Free for Linux, coming to Windows. No account, no trial, nothing to pay.">
+<link rel="icon" href="media/icon.svg">
+<link rel="preload" href="media/familjen.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Familjen;src:url(media/familjen.woff2) format("woff2");font-weight:400 700;font-display:swap}
+:root{--orange:#F2541B;--ink:#141519;--white:#F0F0EE;--silver:#D3D4D8;--black:#1A1B1F;--grey:#5B5D64;--edge:clamp(20px,5vw,84px)}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{font:400 19px/1.5 Familjen,system-ui,sans-serif;color:var(--ink);background:var(--orange);overflow-x:hidden}
+img{display:block;max-width:100%;height:auto}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:.08em}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:3px solid currentColor;outline-offset:4px;border-radius:4px}
+h1,h2,h3{font-weight:700;letter-spacing:-.025em;line-height:1.02;text-wrap:balance}
+h1{font-size:clamp(46px,8.2vw,128px);letter-spacing:-.045em;line-height:.92}
+h2{font-size:clamp(36px,5.2vw,76px);letter-spacing:-.035em}
+h3{font-size:26px}
+p{text-wrap:pretty;max-width:34em}
+section{position:relative;padding:clamp(88px,11vw,168px) var(--edge)}
+.white{background:var(--white)}.silver{background:var(--silver)}.black{background:var(--black);color:#ECECEE}.orange{background:var(--orange)}
+.lead{font-size:clamp(20px,1.7vw,25px);line-height:1.42;margin-top:24px}
+
+/* top */
+nav{display:flex;align-items:center;gap:32px;padding:22px var(--edge);font-weight:500;font-size:18px}
+nav .mark{display:flex;align-items:center;gap:12px;font-weight:700;font-size:23px;letter-spacing:-.02em;text-decoration:none;margin-right:auto}
+nav .mark svg{width:46px;height:25px}
+nav a:not(.mark){text-decoration:none}nav a:not(.mark):hover{text-decoration:underline}
+nav a.free{background:var(--ink);color:var(--white);font-weight:700;padding:10px 22px;border-radius:99px}
+#top{padding:0;background:var(--orange);min-height:max(600px,100svh);display:flex;flex-direction:column;overflow:hidden}
+#top>*{position:relative}
+#sea{position:absolute!important;inset:0;width:100%;height:100%}
+.hero{flex:1;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,4.5vw,84px);align-items:center;padding:12px var(--edge) clamp(72px,9vh,110px)}
+.hero h1{font-size:clamp(44px,min(5.7vw,11vh),104px)}.hero h1 em{font-style:normal;color:var(--white);display:block}
+.hero .lead{margin-top:clamp(18px,3vh,30px);max-width:25em}
+.offer{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:clamp(22px,3.6vh,38px)}.offer .dl{margin:0;font-size:20px;padding:16px 26px}
+@media(min-width:861px) and (max-width:1439px),(min-width:861px) and (max-height:760px){.offer{gap:10px}.offer .dl{font-size:clamp(16px,1.33vw,18px);padding:14px 20px}.offer .dl.line{padding:14px 18px}}
+@media(min-width:861px) and (max-height:760px){.hero{padding-bottom:56px}}
+.small{margin-top:16px;font-weight:500;font-size:18px}
+#rackbox img{display:block;width:100%;height:auto;max-height:66svh;object-fit:contain;filter:drop-shadow(0 18px 26px rgba(90,20,0,.28))}
+#rackbox img.in{animation:drop .55s cubic-bezier(.2,.9,.25,1)}
+@keyframes drop{from{opacity:0;transform:translateY(-24px)}}
+.facts{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 24px;margin-top:20px;font-size:18px;font-weight:500}
+.facts b{font-weight:700}
+
+/* styles */
+.styles{display:flex;flex-wrap:wrap;gap:2px clamp(20px,2.4vw,40px);margin-top:clamp(36px,4vw,64px);padding:0;list-style:none}
+.styles button{position:relative;font-weight:600;font-size:clamp(32px,4.6vw,68px);letter-spacing:-.035em;line-height:1.3}
+.styles button::after{content:"";position:absolute;left:0;bottom:.06em;height:.1em;width:.7em;border-radius:.1em;background:var(--c);transition:width .25s}
+.styles button:hover::after,.styles button[aria-pressed=true]::after{width:100%}
+
+.others{margin-top:clamp(32px,3.6vw,56px);max-width:44em;color:var(--grey)}.others b{color:var(--ink);font-weight:600}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(12,1fr);gap:clamp(56px,6vw,104px) 32px;margin-top:clamp(48px,6vw,96px)}
+.step p{margin-top:12px;color:#BFC0C6}
+.step img{border-radius:12px;width:100%;margin-bottom:26px;background:#0D0E10}
+.s1{grid-column:1/8}.s2{grid-column:9/13}.s3{grid-column:1/8}.s4{grid-column:8/13}
+.steps{align-items:end}.s2 img{border-radius:3px}
+
+/* shelf */
+.kinds{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:40px;font-weight:600;font-size:21px}
+.kinds button{padding:4px 0;border-bottom:4px solid transparent;color:var(--grey)}
+.kinds button:hover{color:var(--ink)}.kinds button[aria-pressed=true]{color:var(--ink);border-color:var(--orange)}
+.shelf{margin:26px calc(var(--edge)*-1) 0;background:#2A2B2F;position:relative}
+.shelf::before,.shelf::after{content:"";display:block;height:26px;background:radial-gradient(circle at 13px 13px,#24252a 0 4px,transparent 4.6px) 0 0/26px 26px,linear-gradient(#dcdde0,#a4a6ab)}
+.row{display:flex;overflow-x:auto;padding:0 var(--edge);scrollbar-width:thin;scrollbar-color:#8b8d93 #2A2B2F;height:clamp(300px,34vw,470px)}
+.row img{height:100%;width:auto;max-width:none;flex:none;cursor:grab;user-select:none}
+.row.drag{cursor:grabbing}.row.drag img{pointer-events:none}
+
+/* app */
+.appshot{position:relative;margin-top:clamp(40px,5vw,72px)}
+.appshot img{width:100%;border-radius:14px}
+.appshot img+img{position:absolute;inset:0;opacity:0;transition:opacity .3s}
+.appshot.day img+img{opacity:1}
+.sw{display:inline-flex;margin-top:28px;background:var(--silver);border-radius:99px;padding:5px;font-weight:600;font-size:18px}
+.sw button{padding:9px 22px;border-radius:99px;color:var(--grey)}.sw button[aria-pressed=true]{background:var(--ink);color:var(--white)}
+
+/* get */
+.get{display:grid;grid-template-columns:repeat(12,1fr);gap:48px 32px}
+.get>div:first-child{grid-column:1/8}.get>div:nth-child(2){grid-column:8/13;align-self:end}
+.dl{display:inline-block;margin-top:36px;background:var(--ink);color:var(--white);text-decoration:none;font-weight:700;font-size:24px;padding:20px 34px;border-radius:99px}
+.dl:hover{background:#000}
+pre{font:500 16px/1.7 ui-monospace,"JetBrains Mono",Consolas,monospace;background:var(--ink);color:#ECECEE;padding:22px 24px;border-radius:12px;overflow-x:auto}
+.copy{margin-top:12px;font-weight:600;font-size:18px;text-decoration:underline;text-underline-offset:.2em}
+.dl.line{background:none;color:var(--ink);box-shadow:inset 0 0 0 3px var(--ink)}.dl.line:hover{background:var(--ink);color:var(--white)}
+.win{grid-column:1/-1;display:grid;grid-template-columns:subgrid;border-top:3px solid var(--ink);padding-top:clamp(36px,4vw,60px);margin-top:clamp(16px,2vw,32px)}.win>div:first-child{grid-column:1/8}.win>div:last-child{grid-column:8/13;align-self:end}.win h3{font-size:clamp(28px,3.2vw,46px)}
+.price{font-size:clamp(120px,24vw,380px);letter-spacing:-.06em;line-height:.78;color:var(--white);margin:0 0 clamp(36px,4vw,64px) -.04em}
+.faq{display:grid;grid-template-columns:repeat(2,1fr);gap:44px 64px;margin-top:clamp(40px,5vw,72px)}
+.faq p{margin-top:8px;color:#3c3e44}
+footer{background:var(--black);color:#ECECEE;padding:64px var(--edge) 120px;display:flex;flex-wrap:wrap;gap:20px 40px;align-items:baseline}
+footer p{margin-right:auto}
+
+/* cables between the sections */
+#cables{position:absolute;left:0;top:0;width:100%;pointer-events:none;z-index:4;overflow:visible}
+#cables .case{stroke:rgba(0,0,0,.42);stroke-width:12;fill:none;stroke-linecap:round}
+#cables .wire{stroke-width:8;fill:none;stroke-linecap:round}
+#cables .sig{stroke:#fff;stroke-width:3;fill:none;stroke-linecap:round;stroke-dasharray:3 46;opacity:0;transition:opacity .4s}
+.playing #cables .sig{opacity:.95;animation:run 1.1s linear infinite}
+@keyframes run{to{stroke-dashoffset:-49}}
+
+/* player */
+#dock{position:fixed;z-index:9;left:50%;bottom:18px;transform:translate(-50%,130%);width:min(680px,calc(100vw - 24px));background:var(--ink);color:#fff;border-radius:99px;padding:9px 26px 9px 9px;display:flex;align-items:center;gap:16px;transition:transform .35s cubic-bezier(.2,.9,.25,1);box-shadow:0 0 0 2px rgba(255,255,255,.14)}
+.started #dock{transform:translate(-50%,0)}
+#dock button{flex:none;width:50px;height:50px;border-radius:50%;background:var(--orange);display:grid;place-items:center}
+#dock button+button{background:#33343A}
+#dock svg{width:24px;height:24px;fill:#fff}
+#dock .n{min-width:0;font-weight:600;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dock .n span{display:block;overflow:hidden;text-overflow:ellipsis;font-weight:400;font-size:15px;color:#B9BBC1}
+#dock canvas{flex:1;min-width:60px;height:34px}
+
+@media(max-width:860px){
+ body{font-size:18px}
+ nav{gap:20px}nav a.x{display:none}
+ #dock .n{flex:1}#dock canvas{flex:0 0 72px}
+ .steps,.get,.faq,.win{display:block}.win>div+div{margin-top:32px}.step+.step,.faq>div+div,.get>div+div{margin-top:56px}.faq>div+div{margin-top:32px}
+ #top{min-height:0}.hero{display:block;padding-top:24px;padding-bottom:84px}#rackbox{margin:40px calc(14px - var(--edge)) 0}#rackbox img{max-height:none}.facts{justify-content:flex-start;padding:0 6px}
+}
+/* scrolling: parts come up as they are reached (the script adds these classes, so nothing is hidden without it) */
+.rv{opacity:0;transform:translateY(44px);transition:opacity .7s var(--d,0s),transform .9s var(--d,0s) cubic-bezier(.16,.9,.25,1)}
+h2.rv{transform:translateY(70px)}
+.rv.on{opacity:1;transform:none}
+#rackbox,.appshot,.price{will-change:transform}.price{transform-origin:0 100%}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<section id="top">
+  <canvas id="sea" aria-hidden="true"></canvas>
+  <nav aria-label="Main">
+    <a class="mark" href="#top"><svg viewBox="0 0 48 26" fill="none" stroke-width="5" stroke-linecap="round" aria-hidden="true"><path d="M4 13C9-1 17-1 24 13s15 14 20 0" stroke="#F0F0EE"/><path d="M4 13c5 14 13 14 20 0S39-1 44 13" stroke="#141519"/></svg>PHASE</a>
+    <a class="x" href="#styles">Styles</a><a class="x" href="#modules">Modules</a><a class="x" href="#questions">Questions</a><a class="free" href="#get">Get it free</a>
+  </nav>
+  <div class="hero">
+    <div>
+      <h1>One button patches the whole rack. <em>And it’s free.</em></h1>
+      <p class="lead">PHASE picks the modules, runs the cables and starts playing. After that it is yours: every knob turns, every cable comes out.</p>
+      <div class="offer"><a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/latest">Download free for Linux</a><a class="dl line" href="#windows">Windows is coming</a></div>
+      <p class="small">No account. No trial. Nothing to pay.</p>
+    </div>
+    <div id="rackbox"><img id="rack" alt=""><p class="facts" id="facts" aria-live="polite" style="max-width:none"></p></div>
+  </div>
+</section>
+
+<section id="styles" class="white">
+  <h2>Hear what it makes</h2>
+  <p class="lead">A style decides which modules turn up, how they are patched and how fast it goes. Press one and hear a rack PHASE made in it, cut to half a minute with a fade at the end.</p>
+  <ul class="styles" id="stylelist"></ul>
+  <p class="others"><b>Nineteen more in the app:</b> <span id="others"></span></p>
+</section>
+
+<section class="black" id="track">
+  <h2>Then take it apart</h2>
+  <div class="steps">
+    <div class="step s1"><img src="media/step-parts.webp" alt="The parts strip with drums, bass, lead and pad" loading="lazy" width="1180" height="168"><h3>Swap one part</h3><p>Not sure about the bass? Click Bass and only the bass is made again. The rest of the rack keeps playing.</p></div>
+    <div class="step s2"><img src="media/step-lock.webp" alt="The Acid Synth panel with its lock button" loading="lazy" width="652" height="330"><h3>Lock a module</h3><p>Found the sound? Lock it, and the next press of Random builds a new rack around it.</p></div>
+    <div class="step s3"><img src="media/step-arrange.webp" alt="The arrange view with intro, build, drop and breakdown" loading="lazy" width="1680" height="445"><h3>Make it a track</h3><p>Auto-arrange lays out an intro, a build, a drop and a way out. Move the blocks, and draw how a knob turns over time.</p></div>
+    <div class="step s4"><img src="media/step-export.webp" alt="The export window" loading="lazy" width="799" height="506"><h3>Take it with you</h3><p>Export the mix, a file per part, or MIDI. 16 or 24 bit WAV, as long as you like.</p></div>
+  </div>
+</section>
+
+<section id="modules" class="silver">
+  <h2>A hundred modules on the shelf</h2>
+  <p class="lead">Drag along the shelf. There are no samples in there: every kick, choir and vinyl crackle is synthesized while you listen.</p>
+  <div class="kinds" id="kinds"></div>
+  <div class="shelf"><div class="row" id="row" tabindex="0" aria-label="Module panels"></div></div>
+</section>
+
+<section id="app" class="white">
+  <h2>All of it in one window</h2>
+  <p class="lead">Racks, mixer and arrangement sit side by side, in the dark or in daylight.</p>
+  <div class="sw" id="sw"><button aria-pressed="true">Dark</button><button aria-pressed="false">Light</button></div>
+  <div class="appshot" id="shot"><img src="media/app-dark.webp" alt="PHASE with a deep house rack, dark theme" loading="lazy" width="1900" height="1145"><img src="media/app-light.webp" alt="PHASE with a melodic techno rack, light theme" loading="lazy" width="1900" height="1145"></div>
+</section>
+
+<section id="get" class="orange">
+  <h2 class="price">Free.</h2>
+  <div class="get">
+    <div>
+      <h3 style="font-size:clamp(28px,3.2vw,46px)">The whole thing, not a demo</h3>
+      <p class="lead">Every module, every style and every export is in it. No account, no trial, no paid version. The source is on GitHub, so you can read it, change it and build it yourself.</p>
+      <a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/latest">Download free for Linux</a>
+    </div>
+    <div>
+      <p style="margin-bottom:16px">Needs Qt 6.8 or newer. Unpack it and run:</p>
+      <pre id="cmd">tar xf phase-linux.tar.gz
+./phase-linux/bin/phase</pre>
+      <button class="copy" id="copy">Copy the commands</button>
+    </div>
+    <div class="win" id="windows">
+      <div>
+        <h3>Windows is coming</h3>
+        <p class="lead">A ready-made Windows version is on its way, and it will be free too. For now you have to build PHASE from the source yourself.</p>
+      </div>
+      <div>
+        <p style="margin-bottom:16px">Needs Visual Studio 2022 with C++, CMake, Ninja, Node 20 and Qt 6.8. In the x64 Native Tools prompt:</p>
+        <pre>git clone https://github.com/maxtornblom/phase-modular.git
+cd phase-modular
+npm install
+npm run start</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="questions" class="white">
+  <h2>Questions</h2>
+  <div class="faq">
+    <div><h3>Is it really free?</h3><p>Yes, all of it. There is no paid version, no trial that runs out and nothing locked inside the app.</p></div>
+    <div><h3>Can I release what I make?</h3><p>Yes. The tracks you make and export are yours, and PHASE takes no cut.</p></div>
+    <div><h3>Do I need to know modular synths?</h3><p>No. Pressing Random and swapping parts is enough to make a track. But the racks are real patches, so if you follow the cables you learn how it was done.</p></div>
+    <div><h3>Can I change PHASE itself?</h3><p>Yes. It is open source under the AGPL, version 3. The <a href="https://github.com/maxtornblom/phase-modular">code</a> is there to read, change and build.</p></div>
+    <div><h3>Does it run on Windows or Mac?</h3><p>Windows is coming. Until there is a download you can <a href="#windows">build it from the source</a>. A Mac version does not exist yet. New versions turn up on the <a href="https://github.com/maxtornblom/phase-modular/releases">releases page</a>.</p></div>
+    <div><h3>Does it work with my DAW?</h3><p>PHASE is its own app and not a plugin. Export a file per part, or MIDI, and drop those in.</p></div>
+  </div>
+</section>
+
+<footer><p>PHASE is free, and made by Max Törnblom.</p><a href="https://github.com/maxtornblom/phase-modular">Source code</a><a href="https://github.com/maxtornblom/phase-modular/releases">Releases</a><a href="https://github.com/maxtornblom/phase-modular/issues">Report a problem</a></footer>
+
+<svg id="cables" aria-hidden="true"></svg>
+<div id="dock" role="group" aria-label="Player"><button id="pp" aria-label="Pause"><svg viewBox="0 0 24 24"><path d=""/></svg></button><button id="again" aria-label="Play another rack"><svg viewBox="0 0 24 24"><path d="M5 4.500L15.500 12 5 19.500zM16.500 4.500H19.500v15H16.500z"/></svg></button><div class="n" id="now"></div><canvas id="waves"></canvas></div>
+
+<script>
+const DATA={"racks":[{"id":"minimal","name":"Minimal Techno","color":"#8fc7c9","bpm":128,"key":"G# minor pent.","mods":29,"cables":41,"w":1528,"h":907},{"id":"detroit","name":"Detroit Techno","color":"#4a76c9","bpm":133,"key":"F dorian","mods":19,"cables":31,"w":1800,"h":610},{"id":"melodic","name":"Melodic Techno","color":"#8f78f0","bpm":125,"key":"A phrygian","mods":30,"cables":40,"w":1654,"h":907},{"id":"industrial","name":"Industrial Techno","color":"#b03a30","bpm":140,"key":"G minor","mods":28,"cables":43,"w":1800,"h":904},{"id":"acid","name":"Acid Techno","color":"#f0c808","bpm":137,"key":"A# minor","mods":25,"cables":38,"w":1636,"h":907},{"id":"deephouse","name":"Deep House","color":"#ff9a3d","bpm":119,"key":"F minor","mods":22,"cables":29,"w":1256,"h":907},{"id":"proghouse","name":"Progressive House","color":"#ffb84d","bpm":126,"key":"C major","mods":34,"cables":50,"w":1672,"h":907},{"id":"trance","name":"Trance","color":"#4cc4f5","bpm":139,"key":"G# minor","mods":28,"cables":40,"w":1740,"h":885},{"id":"ambient","name":"Ambient","color":"#8fb0c4","bpm":83,"key":"F# minor","mods":27,"cables":37,"w":1570,"h":907},{"id":"synthpop","name":"Synth Pop","color":"#ff6fb5","bpm":114,"key":"A mixolydian","mods":23,"cables":37,"w":1472,"h":907},{"id":"electro","name":"Electro","color":"#ff5cc8","bpm":124,"key":"G# dorian","mods":34,"cables":53,"w":1800,"h":904},{"id":"motorik","name":"Motorik","color":"#62b36b","bpm":124,"key":"D# mixolydian","mods":26,"cables":36,"w":1496,"h":882},{"id":"italo","name":"Italo Disco","color":"#ff5f8a","bpm":124,"key":"E dorian","mods":29,"cables":46,"w":1648,"h":907},{"id":"minimalwave","name":"Minimal Wave","color":"#9aa4b0","bpm":117,"key":"D minor","mods":22,"cables":30,"w":1310,"h":907},{"id":"dnb","name":"Drum & Bass","color":"#7ddb1f","bpm":169,"key":"B minor","mods":26,"cables":39,"w":1728,"h":880},{"id":"ukg","name":"UK Garage","color":"#c07af5","bpm":134,"key":"G mixolydian","mods":34,"cables":53,"w":1794,"h":907},{"id":"ebm","name":"EBM","color":"#e0342b","bpm":141,"key":"C# minor","mods":28,"cables":45,"w":1800,"h":904},{"id":"bigbeat","name":"Big Beat","color":"#d6b24a","bpm":116,"key":"B minor","mods":25,"cables":34,"w":1470,"h":883},{"id":"krautrock","name":"Krautrock","color":"#46a4c0","bpm":109,"key":"E minor","mods":33,"cables":51,"w":1798,"h":907},{"id":"dub","name":"Dub","color":"#2d95f5","bpm":72,"key":"G# dorian","mods":25,"cables":40,"w":1538,"h":907},{"id":"berlin","name":"Berlin Techno","color":"#f0452c","bpm":138,"key":"G# minor","mods":29,"cables":42,"w":1466,"h":907},{"id":"chaos","name":"Chaos","color":"#e24fd0","bpm":108,"key":"F minor pent.","mods":32,"cables":50,"w":1800,"h":882},{"id":"any","name":"Any (no rules)","color":"#8a8a90","bpm":172,"key":"C# harm. minor","mods":15,"cables":23,"w":1800,"h":766},{"id":"modular","name":"Modular","color":"#7fcfa8","bpm":133,"key":"C phrygian","mods":12,"cables":18,"w":1594,"h":894}],"kinds":[{"label":"Sequencers","list":[["drumseq","Drum Sequencer",680],["multiseq","Quad Seq",680],["acidseq","Acid Seq",640],["sequencer","Sequencer",320],["stepseq","Step Seq",560],["seq16","Seq 16",500],["sliderseq","Fader Seq",300],["metroseq","Stage Seq",320],["euclid","Euclid",200],["chanceseq","Maybe Seq",260],["chordarp","Chord Arp",620],["harmony","Harmony",560],["randmem","Memory Dice",440],["random","Random",200],["coin","Either Or",80],["quantizer","Quantizer",160]]},{"label":"Drums","list":[["drums","Drum Machine",800],["kick","Kick",260],["deepkick","Deep Kick",160],["hardkick","Hard Kick",260],["snare","Snare",160],["asnare","Analog Snare",160],["clap","Clap",80],["aclap","Analog Clap",160],["hat","Hi-Hat",160],["metal","Metal",220],["perc","Perc",160],["perc4","Perc Quad",320],["fmdrum","FM Drum",160],["twindrum","Duo Drum",320]]},{"label":"Sound sources","list":[["osc","Oscillator",160],["vco","VCO",320],["acid","Acid Synth",560],["bass","Bass",320],["lead","Lead Synth",380],["pad","Pad",320],["drone","Drone",200],["noise","Noise",200],["resonator","Resonator",260],["fracture","Shards",260],["swarm","Swarm",320],["waveshelf","Wave Shelf",260],["choir","Slow Choir",260],["weather","Weather",260],["gargle","Gargle",260],["foldpair","Fold Pair",260],["howl","Howl",260],["chimebox","Chime Box",320]]},{"label":"Filters","list":[["lowpass","Low-pass",220],["highpass","High-pass",220],["rawvcf","Dirty Filter",220],["dualfilter","Dual Filter",380],["morphfilter","Peak Filter",240],["morphxy","XY Filter",320],["lpg","LPG",160],["sieve","Notch Bank",320],["carve","Strike Filter",320],["eq","EQ",260]]},{"label":"Modulation","list":[["clock","Clock",260],["lfo","LFO",160],["adsr","ADSR",240],["risefall","Rise Fall",160],["roamer","Roamer",160],["funnel","Funnel",200],["gaterule","Gate Rule",200],["fourhills","Four Hills",260],["stagepath","Stage Path",320],["threemoons","Three Moons",260]]},{"label":"Effects","list":[["reverb","Reverb",160],["delay","Delay",260],["chorus","Chorus",160],["flanger","Flanger",160],["tremolo","Tremolo",160],["ringmod","Ring Mod",80],["xmod","Cross Mod",320],["distortion","Distortion",320],["fold","Wavefolder",160],["multifold","Twin Fold",160],["bitcrusher","Bitcrusher",160],["width","Width",200],["fourheads","Four Heads",320],["graincloud","Grain Cloud",260],["hertz","Hertz Shift",320],["voiceprint","Voice Print",200],["stairwell","Stairwell",260],["frost","Frost",200],["bigair","Big Air",260],["pitchdust","Pitch Dust",200],["warmwash","Warm Wash",260],["roundtape","Round Tape",260],["cloudlab","Cloud Lab",440],["stumble","Stumble",200],["sendsteps","Send Steps",420]]},{"label":"Mix and dynamics","list":[["mixer","Mixer",380],["vca","VCA",80],["compressor","Compressor",320],["duck","Duck",260],["transient","Transient",160],["ceiling","Ceiling",160],["binder","Binder",160]]}]};
+/* the styles you can hear here; the others are named under them */
+const HEARD=["melodic","industrial","trance","ambient","any"];
+const $=id=>document.getElementById(id),R=HEARD.map(id=>DATA.racks.find(r=>r.id===id)),root=document.documentElement;
+const audio=new Audio();audio.loop=true;audio.preload="none";
+let cur=null;
+
+/* ---- show and play a rack ---- */
+function show(r,play){
+  cur=r;const img=$("rack"),src="media/racks/"+r.id+".webp",next=new Image();
+  next.onload=()=>{if(cur!==r)return;img.width=r.w;img.height=r.h;img.src=src;img.alt="A "+r.name+" rack patched by PHASE";img.classList.remove("in");void img.offsetWidth;img.classList.add("in");requestAnimationFrame(patch)};
+  next.src=src;
+  $("facts").innerHTML="<b>"+r.name.replace("&","&amp;")+"</b>"+["<span>"+r.bpm+" bpm</span>","<span>"+r.key+"</span>","<span>"+r.mods+" modules</span>","<span>"+r.cables+" cables</span>"].join("");
+  $("now").innerHTML=r.name.replace("&","&amp;")+"<span>"+r.bpm+" bpm, "+r.mods+" modules</span>";
+  for(const b of document.querySelectorAll(".styles button"))b.setAttribute("aria-pressed",b.dataset.id===r.id);
+  if(play){audio.src="media/loops/"+r.id+".mp3";audio.play().catch(()=>{});root.classList.add("started")}
+}
+let bag=[];
+function another(){if(!bag.length)bag=R.filter(r=>r!==cur).sort(()=>Math.random()-.5);show(bag.pop(),true);}
+$("again").onclick=another;
+$("stylelist").innerHTML=R.map(r=>'<li><button data-id="'+r.id+'" aria-pressed="false" style="--c:'+r.color+'">'+r.name.replace("&","&amp;")+"</button></li>").join("");
+$("others").textContent=DATA.racks.filter(r=>!HEARD.includes(r.id)).map(r=>r.name).join(", ")+".";
+$("stylelist").onclick=e=>{const b=e.target.closest("button");if(!b)return;const r=R.find(x=>x.id===b.dataset.id);if(r===cur&&!audio.paused)audio.pause();else if(r===cur&&audio.src)audio.play();else show(r,true)};
+const PLAY="M6.500 4L20 12 6.500 20z",PAUSE="M6 4.500h4.500v15H6zM13.500 4.500H18v15h-4.500z";
+function state(){const on=!audio.paused;root.classList.toggle("playing",on);$("pp").querySelector("path").setAttribute("d",on?PAUSE:PLAY);$("pp").setAttribute("aria-label",on?"Pause":"Play");if(on)requestAnimationFrame(waves)}
+audio.onplay=audio.onpause=state;$("pp").onclick=()=>audio.paused?audio.play():audio.pause();state();
+
+/* the place in the loop, drawn as the two waves of the mark */
+function waves(){
+  const c=$("waves"),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+  const g=c.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.lineCap=g.lineJoin="round";
+  const n=Math.max(2,Math.round(w/70)),W=w-8,y=(x,s)=>h/2-s*(h/2-5)*Math.sin(x/W*Math.PI*n),line=(to,s,col,t)=>{g.strokeStyle=col;g.lineWidth=t;g.beginPath();for(let x=0;x<=to;x+=2)g.lineTo(4+x,y(x,s));g.stroke()};
+  const to=W*((audio.currentTime/audio.duration)||0);
+  line(W,-1,"#3A3B41",2);line(W,1,"#5A3020",2);line(to,-1,"#A9ABB1",2);line(to,1,"#FF5A1F",3);
+  g.fillStyle="#fff";g.beginPath();g.arc(4+to,y(to,1),4,0,7);g.fill();
+  if(!audio.paused)requestAnimationFrame(waves);
+}
+
+/* ---- the shelf ---- */
+const row=$("row");
+$("kinds").innerHTML=DATA.kinds.map((k,i)=>'<button aria-pressed="'+(i===0)+'">'+k.label+"</button>").join("");
+function fill(i){row.innerHTML=DATA.kinds[i].list.map(m=>'<img loading="lazy" draggable="false" src="media/panels/'+m[0]+'.jpg" alt="'+m[1]+'" title="'+m[1]+'" width="'+m[2]+'" height="504">').join("");row.scrollLeft=0}
+$("kinds").onclick=e=>{const b=e.target.closest("button");if(!b)return;[...$("kinds").children].forEach((x,i)=>{x.setAttribute("aria-pressed",x===b);if(x===b)fill(i)})};fill(0);
+let px=null,sl=0;
+row.onpointerdown=e=>{if(e.pointerType==="mouse"){px=e.clientX;sl=row.scrollLeft;row.setPointerCapture(e.pointerId);row.classList.add("drag")}};
+row.onpointermove=e=>{if(px!==null)row.scrollLeft=sl-(e.clientX-px)};
+row.onpointerup=row.onpointercancel=()=>{px=null;row.classList.remove("drag")};
+
+$("sw").onclick=e=>{const b=e.target.closest("button");if(!b)return;for(const x of $("sw").children)x.setAttribute("aria-pressed",x===b);$("shot").classList.toggle("day",b===$("sw").lastElementChild)};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("cmd").textContent);$("copy").textContent="Copied"}catch{$("copy").textContent="Select the text above to copy it"}setTimeout(()=>$("copy").textContent="Copy the commands",2200)};
+
+/* ---- cables that run from section to section ---- */
+const RUN=[["styles",.93,.70,"#EE6F9A"],["track",.60,.92,"#5AAEE6"],["modules",.90,.66,"#62C27C"],["app",.62,.94,"#A88BEA"],["get",.95,.72,"#F2C14E"]];
+let runs=[];
+const jack=(x,y)=>'<g transform="translate('+x+' '+y+')"><path d="M-10-17.300h20l10 17.300-10 17.300h-20l-10-17.300z" fill="#C9CBCF" stroke="#7d8086" stroke-width="1.500"/><circle r="11.500" fill="#8f9298"/><circle r="8.500" fill="#141519"/></g>';
+const calm=matchMedia("(prefers-reduced-motion:reduce)"),part=(v,a,b)=>Math.min(1,Math.max(0,(v-a)/(b-a))),ease=t=>1-Math.pow(1-t,3);
+/* everything that follows the scroll position, once per frame at most */
+let asked=false,shelfFree=true;
+function moved(){
+  asked=false;const y=scrollY,h=innerHeight,q=calm.matches,wide=innerWidth>860;
+  for(const c of runs){
+    // the cable leaves its jack when that is in sight, and is plugged in well before the middle of the window
+    const t=q?1:ease(part(y+h,c.y+10,c.y+h*.42)),at=c.len*t,end=t>=1;
+    c.w.style.strokeDasharray=c.k.style.strokeDasharray=end?"none":at+" "+c.len*2;c.sig.style.display=end?"":"none";
+    const p=c.w.getPointAtLength(at);c.tip.setAttribute("transform","translate("+p.x+" "+p.y+") scale("+(end?1:1.18)+")");
+  }
+  if(q)return;
+  // the opening: the rack leaves faster than the words
+  const top=Math.min(y,h);
+  $("rackbox").style.transform=wide&&top?"translateY("+(-top*.14)+"px) rotate("+(-top/h*2.2)+"deg)":"";
+  const seenAt=e=>{let o=0;for(let n=e;n;n=n.offsetParent)o+=n.offsetTop;return o};
+  const shot=$("shot"),a=ease(part(y+h,seenAt(shot),seenAt(shot)+h*.75));shot.style.transform=a<1?"scale("+(.86+.14*a)+")":"";
+  const big=document.querySelector(".price"),b=ease(part(y+h,seenAt(big),seenAt(big)+h*.6));big.style.transform=b<1?"scale("+(.35+.65*b)+")":"";
+  // the shelf slides past until somebody takes hold of it
+  const shelf=$("row"),z=part(y+h,seenAt(shelf),seenAt(shelf)+h+shelf.clientHeight);if(shelfFree&&z>0&&z<1)shelf.scrollLeft=z*Math.min(620,shelf.scrollWidth-shelf.clientWidth);
+}
+addEventListener("scroll",()=>{if(!asked){asked=true;requestAnimationFrame(moved)}},{passive:true});
+for(const k of["pointerdown","wheel","touchstart","keydown"])$("row").addEventListener(k,e=>{if(k!=="wheel"||Math.abs(e.deltaX)>Math.abs(e.deltaY))shelfFree=false},{passive:true});
+$("kinds").addEventListener("click",()=>shelfFree=false);
+if(!calm.matches&&"IntersectionObserver"in window){
+  const io=new IntersectionObserver(l=>{for(const e of l)if(e.isIntersecting||e.boundingClientRect.top<0){e.target.classList.add("on");io.unobserve(e.target)}},{rootMargin:"0px 0px -9% 0px"});
+  const up=(sel,gap)=>document.querySelectorAll(sel).forEach((e,i)=>{e.classList.add("rv");e.style.setProperty("--d",(gap?i%8*gap:0)+"s");io.observe(e)});
+  up("section:not(#top) h2:not(.price)");up("section:not(#top) .lead");up(".step",0);up(".styles li",.07);up(".others");up(".kinds,.sw,.get pre,.get .dl",0);up(".faq>div",.07);
+}
+function patch(){
+  const W=document.body.clientWidth,H=document.body.scrollHeight,s=$("cables"),small=W<860;s.setAttribute("height",H);let o="";
+  for(const[id,a,b,col]of RUN){
+    const y=$(id).offsetTop,x1=W*a,x2=W*b,y1=y-(small?34:52),y2=y+(small?38:58),sag=small?46:92,d="M"+x1+" "+y1+"C"+x1+" "+(y1+sag+60)+" "+x2+" "+(y2+sag)+" "+x2+" "+y2;
+    o+=jack(x1,y1)+jack(x2,y2)+'<g class="cable" data-y="'+y+'"><path class="case" d="'+d+'"/><path class="wire" stroke="'+col+'" d="'+d+'"/><path class="sig" d="'+d+'"/>';
+    for(const[x,yy]of[[x1,y1],[x2,y2]])o+='<g class="plug" transform="translate('+x+' '+yy+')"><circle r="11" fill="'+col+'" stroke="rgba(0,0,0,.45)" stroke-width="2"/><circle r="4.500" fill="#141519"/></g>';
+    o+='</g>';
+  }
+  s.innerHTML=o;
+  runs=[...s.querySelectorAll(".cable")].map(g=>{const w=g.querySelector(".wire");return{w,k:g.querySelector(".case"),sig:g.querySelector(".sig"),tip:g.querySelectorAll(".plug")[1],y:+g.dataset.y,len:w.getTotalLength()}});
+  moved();
+}
+addEventListener("resize",patch);addEventListener("load",patch);new ResizeObserver(patch).observe(document.body);
+
+/* ---- the two waves of the mark behind the opening: they drift in and out of phase, faster while a rack plays ---- */
+const still=matchMedia("(prefers-reduced-motion:reduce)");let sea=0,seen=true,last=0,busy=false;
+function drawSea(now){
+  busy=false;const c=$("sea"),w=c.clientWidth,h=c.clientHeight,d=Math.min(2,devicePixelRatio||1);
+  if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+  sea+=Math.min(60,now-last)/1000*(audio.paused?.12:.5);last=now;
+  const g=c.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.lineWidth=Math.max(56,Math.min(w,h)*.15);g.lineJoin="round";
+  const len=Math.max(720,w*.92),mid=h*.56,amp=h*.36;
+  for(const[col,way,off]of[["#DE4811",1,.4],["#F7652F",-1,3.3]]){g.strokeStyle=col;g.beginPath();for(let x=-80;x<=w+80;x+=8)g.lineTo(x,mid+amp*Math.sin(x/len*Math.PI*2+off+way*(sea+scrollY*.0016)));g.stroke()}
+  drift();
+}
+function drift(){if(seen&&!still.matches&&!busy){busy=true;requestAnimationFrame(drawSea)}}
+new IntersectionObserver(e=>{seen=e[0].isIntersecting;drift()}).observe($("top"));
+new ResizeObserver(()=>{if(!busy)drawSea(performance.now())}).observe($("top"));
+show(R[0],false);
+</script>
+</body>
+</html>
