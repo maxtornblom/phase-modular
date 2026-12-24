@@ -1,5 +1,7 @@
 # PHASE modular
 
+**[Visit the PHASE site](https://maxtornblom.github.io/phase-modular/)** to hear it and download it free.
+
 ![A random acid techno rack playing in PHASE](docs/screenshot.png)
 
 PHASE is a free random rack generator for modular music. Pick a style, press Random, and PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine and a Qt Quick (QML) interface that draws on the GPU. The musical logic (generators, genres, arrangement, undo) is TypeScript, run inside the app by Qt's JavaScript engine.
@@ -121,7 +123,7 @@ PHASE is an independent project, inspired by hardware modular synths.
 
 ## Getting started
 
-PHASE runs on Linux. There is no packaged download right now, so build it from the source:
+PHASE runs on Linux: [download the latest version](https://github.com/maxtornblom/phase-modular/releases/latest) (needs Qt 6.8 or newer), or build it from the source. A Windows version is coming.
 
 Requires Node 20+, CMake 3.22+, Ninja, a C++20 compiler (GCC 12+/Clang 15+) and Qt 6.7+ with the Quick and Quick Controls modules (`qt6-declarative`, `qt6-base`, `qt6-svg`, `qt6-shadertools` on Arch; Qt installer or `aqtinstall` elsewhere). The first build fetches JUCE (used for the audio device only).
 
