@@ -32,7 +32,11 @@
 #include <cmath>
 #include <QFileInfo>
 #include <QElapsedTimer>
+#ifdef _WIN32
+#include <ctime>
+#else
 #include <sys/resource.h>
+#endif
 #include <QTimer>
 
 // Finds an item by objectName through the visual tree (QML-created items are not always QObject children of their visual parent).
@@ -1245,7 +1249,11 @@ int main(int argc, char* argv[])
                 w->update(); // keep rendering: a frame every vsync, whether or not anything changed
             });
             w->update();
+#ifdef _WIN32
+            auto cpu = [] { return (double) std::clock() / CLOCKS_PER_SEC; };
+#else
             auto cpu = [] { rusage u {}; getrusage(RUSAGE_SELF, &u); return u.ru_utime.tv_sec + u.ru_utime.tv_usec * 1e-6 + u.ru_stime.tv_sec + u.ru_stime.tv_usec * 1e-6; };
+#endif
             auto* tick = new QTimer(&app);
             tick->setInterval(1000);
             auto cpu0 = std::make_shared<double>(0);

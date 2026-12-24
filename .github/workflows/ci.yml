@@ -60,6 +60,24 @@ jobs:
           name: phase-linux
           path: dist/phase-linux.tar.gz
 
+  windows:
+    name: Qt app (Windows, does it build)
+    runs-on: windows-latest
+    needs: logic
+    continue-on-error: true # no Windows release yet: this shows whether the source builds there
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: jurplel/install-qt-action@v4
+        with: { version: '6.8.*', arch: win64_msvc2022_64, cache: true }
+      - run: npm ci --ignore-scripts
+      - run: node scripts/native.mjs build
+      - name: Engine, files and export (headless)
+        shell: bash
+        run: QT_QPA_PLATFORM=offscreen ./native/build/app/phase.exe --logic=native/app/data/logic.js --check
+
   release:
     name: Attach builds to the release
     if: startsWith(github.ref, 'refs/tags/v')

@@ -17,7 +17,12 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../build/juce-src/CMakeLists.txt")
 endif()
 FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.18-security GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(juce)
-add_compile_definitions(JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_JACK=1 JUCE_ALSA=1 JUCE_REPORT_APP_USAGE=0 JUCE_STANDALONE_APPLICATION=1)
+add_compile_definitions(JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_REPORT_APP_USAGE=0 JUCE_STANDALONE_APPLICATION=1
+    $<$<PLATFORM_ID:Linux>:JUCE_JACK=1> $<$<PLATFORM_ID:Linux>:JUCE_ALSA=1>)   # (Windows: JUCE's own WASAPI and DirectSound)
+if(MSVC)
+    add_compile_options(/utf-8 /bigobj)
+    add_compile_definitions(_USE_MATH_DEFINES NOMINMAX)
+endif()
 
 # The engine is plain C++ with no JUCE: it links straight into the Qt app.
 set(PHASE_CORE_TESTS OFF CACHE BOOL "" FORCE)
