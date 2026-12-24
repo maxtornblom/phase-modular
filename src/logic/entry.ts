@@ -99,7 +99,7 @@ const snapshotJson = (soloId?: string) => {
   const off = p.mixer?.off ?? [];
   const solo = p.mixer?.solo ?? [];
   const racks = [{ id: 'main', name: 'Rack 1' }, ...(p.racks ?? [])].map((r) => ({ ...r, off: off.indexOf(`rack:${r.id}`) >= 0, solo: solo.indexOf(`rack:${r.id}`) >= 0 }));
-  return JSON.stringify({ ...patchView(p, store.get().heldLanes), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, notes: (p.notes ?? []).filter((n) => (n.rack ?? 'main') === getRackView()), globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
+  return JSON.stringify({ ...patchView(p, store.get().heldLanes), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, notes: (p.notes ?? []).filter((n) => (n.rack ?? 'main') === getRackView()), globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { progression: p.harmony.progression, labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
 };
 
 /** The engine's view of the rack a Random press with this seed would give (see actions.auditionKey). */
