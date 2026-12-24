@@ -302,7 +302,11 @@ export function rerollPart(p: Patch, id: string, g: Genre, rng: Rng, fresh: (m: 
   const bare = dissolvePart(p, was);
   const next = fresh(was);
   const low = p.modules.find((m) => m.type === 'bass' && m.id !== id && (m.rack ?? '') === (was.rack ?? ''))?.pattern;
-  const pattern = was.type === 'lead' ? writeOver(next, low?.kind === 'notes' ? low : undefined, tonalOf(p), rng) : regeneratePattern(next, rng, tonalOf(p));
+  const write = () => (was.type === 'lead' ? writeOver(next, low?.kind === 'notes' ? low : undefined, tonalOf(p), rng) : regeneratePattern(next, rng, tonalOf(p)));
+  // (a short bass figure can come out the same twice: the button must give another line)
+  const same = JSON.stringify(was.pattern);
+  let pattern = write();
+  for (let i = 0; i < 12 && JSON.stringify(pattern) === same; i++) pattern = write();
   const q = dress({ ...bare, modules: bare.modules.map((m) => (m.id === id ? { ...next, pattern } : m)) }, { ...next, pattern }, g, rng);
   const now = levelOf(q);
   // (a mixer's MASTER and a module's LEVEL have their usual places apart)
