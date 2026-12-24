@@ -19,7 +19,7 @@ PHASE is a free random rack generator for modular music. Pick a style, press Ran
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
 - **Cables** — each in its own colour (or coloured by signal), hanging or tidied into lanes between the rows
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
-- **Genres** — 24 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
+- **Genres** — 25 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
 - **Export** — mix, per-part stems, per-rack stems or MIDI; 16 or 24 bit WAV, rendered faster than real time in the background
 - **Arrange** — build a track from parts (name, bars) with per-part mutes for drums, bass, lead and pad; Auto-arrange builds one from the rack; recording can capture the whole arrangement
 - **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on Random), interface (knob sensitivity, cable style, meters, sound display), light and dark theme, autosave
@@ -64,6 +64,7 @@ PHASE is a free random rack generator for modular music. Pick a style, press Ran
 | Deep House | 118–124 | Heavily swung house drums, chord stabs, chorus and reverb |
 | Progressive House | 122–128 | Rolling and pulsing bass, arpeggios, filter sweeps on the bass |
 | Trance | 136–142 | Offbeat open hats, pulsing bass, arpeggios, harmonic minor |
+| Hardstyle | 150–160 | Distorted kicks with a tuned tail that follows the chords, reverse bass, supersaw anthems |
 | Ambient | 80–100 | Sparse drums in half the patches, sub bass, swelling pads, lots of reverb |
 | Synth Pop | 110–124 | Pop drum machine, octave and 8th-note bass, melodic leads |
 | Electro | 120–132 | Syncopated 808-style kicks, arpeggiated bass |

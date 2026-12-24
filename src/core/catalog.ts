@@ -21,7 +21,7 @@ export const CATEGORIES: Category[] = [
 
 const COLORS: Record<string, string> = {
   any: '#8a8a90', chaos: '#e24fd0', modular: '#7fcfa8', berlin: '#f0452c', dnb: '#7ddb1f', bigbeat: '#d6b24a', krautrock: '#46a4c0', minimalwave: '#9aa4b0', minimal: '#8fc7c9', detroit: '#4a76c9', melodic: '#8f78f0', industrial: '#b03a30', acid: '#f0c808', deephouse: '#ff9a3d',
-  proghouse: '#ffb84d', trance: '#4cc4f5', ambient: '#8fb0c4', synthpop: '#ff6fb5', electro: '#ff5cc8', motorik: '#62b36b', italo: '#ff5f8a',
+  proghouse: '#ffb84d', trance: '#4cc4f5', hardstyle: '#ff2e63', ambient: '#8fb0c4', synthpop: '#ff6fb5', electro: '#ff5cc8', motorik: '#62b36b', italo: '#ff5f8a',
   dub: '#2d95f5', ukg: '#c07af5', ebm: '#e0342b',
 };
 const SPARE = ['#3fd39a', '#ff7a3d', '#e24fd0', '#a4e04a', '#5c8df6', '#f05c4f', '#d6b24a', '#46c4c0'];

@@ -296,7 +296,15 @@ function robot(rng: Rng): Bar[] {
   return rng.chance(0.4) ? [make(one), make(one), make(one), make(two)] : [make(one), make(two)];
 }
 
-const BASS: Record<string, (rng: Rng) => Bar[]> = { rolling, pulse, offbeat, sub, dub, house, octave, eighths, arpbass, minimal, reese, stepbass, robot };
+function reverse(rng: Rng): Bar[] {
+  // the reverse bass: the kick has the beat, the bass everything behind it, on the root; it moves only to turn the phrase round
+  const beat = rng.pick<[number, number, string][]>([[[2, 2, 'a']], [[2, 2, 'a']], [[1, 1, 'g'], [2, 2, 'a']], [[1, 1, ''], [2, 1, 'a'], [3, 1, '']], [[2, 1, 'a'], [3, 1, '']]]);
+  const make = (path: number[]): Bar => path.flatMap((d, b) => beat.map(([o, len, marks]) => ({ ...n(b * 4 + o, d, len, marks), w: 1 })));
+  const a = make([0, 0, 0, 0]);
+  return phrase(rng, 0.7, a, () => make([0, 0, 0, rng.pick([7, 4, -1])]), () => make(rng.pick([[0, 0, 2, 4], [0, 0, 6, 4], [0, 7, 0, -1], [0, 0, -3, -1], [0, 2, 4, 6]])));
+}
+
+const BASS: Record<string, (rng: Rng) => Bar[]> = { reverse, rolling, pulse, offbeat, sub, dub, house, octave, eighths, arpbass, minimal, reese, stepbass, robot };
 
 /** Where the chord changes behind the last note of a bar, that note leads there: a step under or over the coming root if it is always
  *  the same way off, else the fifth, which goes anywhere. */
@@ -414,11 +422,58 @@ function arp(rng: Rng): Bar[] {
   return [make(mask), make([...mask, 12, 13, 14].slice(0, mask.length + rng.pick([0, 1, 3])))];
 }
 
-const LEAD: Record<string, (rng: Rng) => Bar[]> = { riff, melody, stab, cell, arp };
+/** Rhythms of an anthem: they push over the beat, and every note rings until the next one. */
+const ANTHEM: number[][] = [[0, 3, 6, 8, 11, 14], [0, 3, 6, 8, 12, 14], [0, 4, 6, 8, 11, 14], [0, 3, 6, 10, 12, 14], [0, 6, 8, 11, 14], [0, 3, 6, 8, 12]];
+/** The figure of an anthem, a word per note: a number is a step on the ladder of the chord's notes (0 where the bar sits), + and - lean on
+ *  the scale step beside the note before. The leaps of the chord make it a hook, the leaning notes make it sing. */
+const HOOK: (number | '+' | '-')[][] = [
+  [0, 0, 1, 0, '-', 0], [0, 1, '-', 0, 0, '+'], [1, 0, 0, 1, '+', 1], [0, '+', 1, 1, '-', 0], [1, '-', 0, 1, 1, 0], [0, 1, 1, 0, '+', 0], [0, -1, 0, 1, '-', 0], [1, 1, 0, '-', 0, 1], [0, 0, '+', 1, 0, '-'], [1, 0, 1, 2, 1, '-'],
+];
+/** The last bar: a long way home, or a climb back to the start. */
+const TURN: [number[], (number | '+' | '-')[]][] = [
+  [[0, 3, 6, 8], [1, 0, '-', 0]], [[0, 4, 8, 12], [1, 1, 0, 1]], [[0, 3, 6, 8, 11, 14], [0, 1, '+', 1, '-', 0]], [[0, 6, 8, 12], [1, '-', 0, 0]], [[0, 2, 4, 6, 8, 12], [1, 1, 0, 0, '-', 0]], [[0, 3, 6, 10, 12, 14], [1, 0, 0, 1, '-', 0]],
+];
+/** Where the bars sit: the third is the high point. */
+const ARCHES = [[2, 2, 4, 2], [3, 2, 5, 3], [4, 3, 5, 2], [2, 4, 5, 3], [4, 4, 6, 4], [3, 4, 5, 4]];
+
+/** A tune for thousands of people. It is written over the chords as one melody, not as a figure that is moved along with each of them: the
+ *  hook of the first bar comes back on the notes of every chord, near where it was, and the last bar brings it home. */
+function anthem(rng: Rng, t?: Tonal): Bar[] {
+  const progression = t?.harmony.progression.length ? t.harmony.progression : [0];
+  const per = Math.max(1, t?.harmony.barsPerChord ?? 1);
+  /** the root as the engine plays it: chords above the fifth lie under the key */
+  const root = (b: number) => { const r = progression[Math.floor(b / per) % progression.length]; return r > 4 ? r - 7 : r; };
+  const write = (): Bar[] => {
+    const rhythm = rng.pick(ANTHEM);
+    const hook = rng.pick(HOOK);
+    const [turn, home] = rng.pick(TURN);
+    return rng.pick(ARCHES).map((sits, b) => {
+      const ladder = Array.from({ length: 22 }, (_, i) => i - 7).filter((d) => [0, 2, 4].includes((((d - root(b)) % 7) + 7) % 7));
+      const at = ladder.reduce((best, d, i) => (Math.abs(d - sits) < Math.abs(ladder[best] - sits) ? i : best), 0);
+      const [places, words] = b === 3 ? [turn, home] : [rhythm, hook];
+      let d = sits;
+      return places.map((s, k) => {
+        const word = words[k % words.length];
+        d = word === '+' ? d + 1 : word === '-' ? d - 1 : ladder[at + word];
+        return { s, d, len: (places[k + 1] ?? 16) - s, w: 1, acc: s === 0 || s === 8, slide: false };
+      });
+    });
+  };
+  const bars = bestOf(24, write, (b) => {
+    const tune = b.flat().map((h) => h.d);
+    const moves = tune.map((d, i) => Math.abs(tune[(i + 1) % tune.length] - d));
+    const [low, high] = [Math.min(...tune), Math.max(...tune)];
+    const leaps = moves.filter((x) => x === 2 || x === 3).length / moves.length;
+    return -2 * moves.filter((x) => x > 4).length - 3 * Math.abs(leaps - 0.4) - 0.7 * Math.max(0, high - low - 8) - 0.7 * Math.max(0, 5 - (high - low)) - Math.max(0, -low) - (Math.max(...b[2].map((h) => h.d)) < high ? 1 : 0);
+  });
+  return bars.map((b, i) => b.map((h) => ({ ...h, d: h.d - root(i) })));
+}
+
+const LEAD: Record<string, (rng: Rng, t?: Tonal) => Bar[]> = { anthem, riff, melody, stab, cell, arp };
 
 /** A line for one of the modes of the Lead module. */
 export function writeLead(rng: Rng, mode: string, t?: Tonal): NotePattern {
-  const make = () => (LEAD[mode] ?? melody)(rng);
+  const make = () => (LEAD[mode] ?? melody)(rng, t);
   if (mode === 'melody' || mode === 'riff') return lay(bestOf(6, make, (b) => musicality(lay(b))), t);
   return lay(make(), t);
 }

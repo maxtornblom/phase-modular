@@ -5,7 +5,8 @@
 //    for the breaks; a 303 gets its resonance and envelope turned with it;
 //  - throws: the echo opens for the last beats of a phrase.
 // Everything is an automation lane or a cable: what it does can be seen, moved and switched off in the rack.
-import type { Genre } from '../genres';
+import { getGenre, type Genre } from '../genres';
+import { isHardstyle } from './hardstyle';
 import { alongside, deskOf, voiceOfPart } from '../parts';
 import { createModule, estimateHeight, newId } from '../patch';
 import type { Rng } from '../rng';
@@ -13,7 +14,7 @@ import type { AutoLane, AutoPoint, Cable, ModuleState, ModuleType, Patch, SongPa
 import { MOTION_PORT } from './sounds';
 
 /** Styles whose brightness changed least from bar to bar. */
-const STILL = ['acid', 'berlin', 'detroit', 'electro', 'trance', 'dnb', 'ukg'];
+const STILL = ['acid', 'berlin', 'detroit', 'electro', 'trance', 'dnb', 'ukg', 'hardstyle'];
 /** Does this style get the slow movement? (The others move as much as they should.) */
 export const moves = (g: Genre): boolean => STILL.includes(g.family ?? g.id);
 
@@ -29,9 +30,10 @@ const ORDER: ModuleType[] = ['howl', 'foldpair', 'waveshelf', 'gargle', 'acid', 
 export function wander(p: Patch, rng: Rng): Patch {
   const fed = new Set(p.cables.filter((c) => c.to.port === 'cut' || Object.values(MOTION_PORT).includes(c.to.port)).map((c) => c.to.module));
   const along = alongside(p);
+  const inTune = isHardstyle(getGenre(p.genre)); // (what moves a Swarm is its detune: not under an anthem)
   const targets = p.modules
     .flatMap((m) => {
-      if (m.rack === 'master' || m.locked || fed.has(m.id) || !ORDER.includes(m.type) || deskOf(p, m)) return [];
+      if (m.rack === 'master' || m.locked || (m.type === 'swarm' && inTune) || fed.has(m.id) || !ORDER.includes(m.type) || deskOf(p, m)) return [];
       const port = along.has(m.id) ? MOTION_PORT[m.type] : ['lead', 'pad', 'bass', 'lowpass', 'drone', 'acid'].includes(m.type) ? 'cut' : undefined;
       return port ? [{ m, port }] : [];
     })

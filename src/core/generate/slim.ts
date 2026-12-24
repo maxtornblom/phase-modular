@@ -23,7 +23,8 @@ function take(p: Patch, gone: string[], through = false): Patch {
 
 const COLOURS: ModuleType[] = ['bitcrusher', 'flanger', 'chorus'];
 
-export function slim(p: Patch, fresh: (m: ModuleState) => boolean, most = MOST_MODULES): Patch {
+/** `pumps`: the ducks are part of the style and stay. */
+export function slim(p: Patch, fresh: (m: ModuleState) => boolean, most = MOST_MODULES, pumps = false): Patch {
   let q = p;
   const own = (...t: ModuleType[]) => q.modules.filter((m) => t.includes(m.type) && fresh(m));
   /** what plays these modules, or what they play into, and nothing else */
@@ -50,7 +51,7 @@ export function slim(p: Patch, fresh: (m: ModuleState) => boolean, most = MOST_M
   ];
   // still too many: effects in the lines, one at a time
   const inline = (t: ModuleType) => own(t).find((x) => q.cables.filter((c) => c.to.module === x.id && c.to.port === 'in').length === 1 && q.cables.some((c) => c.from.module === x.id && c.from.port === 'out') && !alongside(q).has(x.id));
-  for (const t of [...COLOURS, 'compressor', 'duck', 'duck', 'duck'] as ModuleType[]) steps.push(() => { const m = inline(t); return m && [[m.id], true]; });
+  for (const t of [...COLOURS, 'compressor', ...(pumps ? ['delay'] : ['duck', 'duck', 'duck'])] as ModuleType[]) steps.push(() => { const m = inline(t); return m && [[m.id], true]; });
   for (const step of steps) {
     if (q.modules.length <= most) break;
     const x = step();

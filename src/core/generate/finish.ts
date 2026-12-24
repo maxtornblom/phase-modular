@@ -16,13 +16,13 @@ import { createEmptyPatch, createModule, newId } from '../patch';
 import type { Rng } from '../rng';
 import type { AutoLane, Cable, MasterState, ModuleState, ModuleType, Patch } from '../types';
 import { moves, rides } from './movement';
-import { slim } from './slim';
+import { MOST_MODULES, slim } from './slim';
 import { fader, mixKnobs, roleOffset, turnKnobs, type MixRole } from './mixdown';
 
-const HARD = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat'];
+const HARD = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'hardstyle'];
 const SOFT = ['dub', 'ambient', 'deephouse', 'krautrock'];
 /** Styles whose kick marks every beat: a clocked duck lands with it. */
-const FOUR = ['minimal', 'detroit', 'melodic', 'industrial', 'acid', 'deephouse', 'proghouse', 'trance', 'italo', 'berlin'];
+const FOUR = ['minimal', 'detroit', 'melodic', 'industrial', 'acid', 'deephouse', 'proghouse', 'trance', 'italo', 'berlin', 'hardstyle'];
 
 type P = ModuleState['params'];
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -45,7 +45,7 @@ function shape(m: ModuleState, fam: string): P | null {
     case 'drums': return { kickDecay: short('kickDecay', 0.45), kickDrive: r3(val(m, 'kickDrive', 0.2) * dirt), hatTone: bright('hatTone'), hatDecay: r3(Math.min(0.7, val(m, 'hatDecay', 0.3) * 1.2)) };
     case 'kick': return { decay: short('decay', 0.45), drive: r3(val(m, 'drive', 0.2) * dirt) };
     case 'deepkick': return { decay: short('decay', 0.6), drive: r3(val(m, 'drive', 0.2) * dirt) };
-    case 'hardkick': return { decay: short('decay', 0.6), dist: r3(val(m, 'dist', 0.4) * dirt), clip: r3(val(m, 'clip', 0.3) * dirt) };
+    case 'hardkick': return fam === 'hardstyle' ? null : { decay: short('decay', 0.6), dist: r3(val(m, 'dist', 0.4) * dirt), clip: r3(val(m, 'clip', 0.3) * dirt) };
     case 'hat':
     case 'metal': return { tone: bright('tone'), decay: r3(Math.min(0.75, val(m, 'decay', 0.3) * 1.25)) };
     case 'bass': return m.params.style === 'acid' || m.params.octave === 0 ? null : { sub: r3(Math.min(0.95, val(m, 'sub', 0.6) + 0.18)) };
@@ -130,9 +130,9 @@ function pump(p: Patch, fam: string, fresh: (m: ModuleState) => boolean, rng: Rn
   let q = p;
   for (const m of p.modules) {
     if (!fresh(m)) continue;
-    const held = m.type === 'pad' ? (m.params.movement === 'stab' ? 0.35 : 0.85) : m.type === 'drone' ? 0.8 : m.type === 'bass' ? 0.5 : 0;
+    const held = m.type === 'pad' ? (m.params.movement === 'stab' ? 0.35 : 0.85) : m.type === 'drone' ? 0.8 : m.type === 'bass' ? 0.5 : m.type === 'lead' && fam === 'hardstyle' ? 1 : 0;
     if (!held || !rng.chance(held) || runsThrough(q, m.id, 'duck')) continue;
-    const deep = m.type === 'bass' ? rng.range(0.35, 0.6) : rng.range(0.5, 0.8);
+    const deep = m.type === 'bass' ? rng.range(0.35, 0.6) : m.type === 'lead' ? rng.range(0.3, 0.45) : rng.range(0.5, 0.8);
     q = insertAfter(q, fader(q, m), 'duck', { depth: r2(deep), release: r2(rng.range(0.14, 0.28)), every: '1', shape: r2(rng.range(0.4, 0.7)) });
   }
   return q;
@@ -224,13 +224,15 @@ export function finishFree(p: Patch, before: Patch, g: Genre, rng: Rng): Patch {
 export const FINISH_MASTER: Partial<MasterState> = { volume: 0.95, glue: 0.45, drive: 0.05 };
 /** A free-form rack can be anything: it gets the room a rack without a mix needs. */
 const FREE_MASTER: Partial<MasterState> = { volume: 0.8, glue: 0.2, drive: 0.1 };
+/** Hardstyle is one loud block: the master holds it together and adds an edge of its own. */
+const HARDSTYLE_MASTER: Partial<MasterState> = { volume: 0.95, glue: 0.8, drive: 0.35 };
 const same = (a: MasterState, b: Partial<MasterState>) => (Object.keys(b) as (keyof MasterState)[]).every((k) => a[k] === b[k]);
 /** True for a master nobody has touched: the app's default, or what a Random press left there (now or in earlier versions). */
 export function masterUntouched(m: MasterState): boolean {
   const d = createEmptyPatch().master;
-  return same(m, d) || same(m, { ...d, ...FREE_MASTER }) || same(m, { ...d, ...FINISH_MASTER });
+  return same(m, d) || same(m, { ...d, ...FREE_MASTER }) || same(m, { ...d, ...FINISH_MASTER }) || same(m, { ...d, ...HARDSTYLE_MASTER });
 }
-const finishedMaster = (m: MasterState): MasterState => (masterUntouched(m) ? { ...m, ...FINISH_MASTER } : m);
+const finishedMaster = (m: MasterState, fam: string): MasterState => (masterUntouched(m) ? { ...m, ...(fam === 'hardstyle' ? HARDSTYLE_MASTER : FINISH_MASTER) } : m);
 
 // ---------- the song ----------
 
@@ -297,8 +299,8 @@ export function finish(p: Patch, before: Patch, g: Genre, rng: Rng, whole = true
   q = stir(q, fresh);
   q = pump(q, fam, fresh, rng.fork(0x90b9a3c5));
   q = room(q, fam, fresh, rng.fork(0x2007be11));
-  q = slim(q, fresh);
+  q = slim(q, fresh, MOST_MODULES, fam === 'hardstyle');
   q = openUp(q, fam, fresh, rng.fork(0x0be4a9c7));
   if (moves(g)) q = rides(q, fresh, rng.fork(0x51de5a1e));
-  return { ...q, master: finishedMaster(before.master) };
+  return { ...q, master: finishedMaster(before.master, fam) };
 }

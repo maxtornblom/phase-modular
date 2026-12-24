@@ -56,7 +56,7 @@ describe('new effects in generation', () => {
 });
 
 describe('new styles', () => {
-  const ids = ['dub', 'berlin', 'chaos', 'any', 'modular'];
+  const ids = ['dub', 'berlin', 'hardstyle', 'chaos', 'any', 'modular'];
   const audioCycle = (p: ReturnType<typeof buildSetup>) => {
     const adj = new Map<string, string[]>();
     for (const c of p.cables) {
@@ -77,7 +77,7 @@ describe('new styles', () => {
   };
 
   it('are listed', () => {
-    expect(BUILTIN_GENRES).toHaveLength(24);
+    expect(BUILTIN_GENRES).toHaveLength(25);
     for (const id of ids) expect(GENRES.some((g) => g.id === id)).toBe(true);
   });
 

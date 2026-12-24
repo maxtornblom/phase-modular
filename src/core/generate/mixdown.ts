@@ -149,6 +149,7 @@ const BALANCE: Record<string, Partial<Balance>> = {
   melodic: { lead: -7, pad: -8 },
   proghouse: { lead: -7, pad: -9 },
   trance: { lead: -6, pad: -8 },
+  hardstyle: { snare: -6.5, hats: -8, perc: -15, bass: -5, lead: -3.5, pad: -10 },
   deephouse: { hats: -8.5, pad: -8 },
   electro: { snare: -5, bass: -4, lead: -9, pad: -14 },
   synthpop: { snare: -5, lead: -6, pad: -9 },

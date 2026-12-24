@@ -10,6 +10,7 @@ import { Rng } from '../rng';
 import type { Cable, ModuleState, ModuleType, NotePattern, Patch } from '../types';
 import { generateProgression } from './melodic';
 import { crowding, type Tonal } from './lines';
+import { hardKick, isHardstyle, kickChain, kickTune } from './hardstyle';
 import { bestOf, musicality } from './phrases';
 import { generateAcidLine, randomizeModule, regeneratePattern } from './params';
 import { addBreak, breaks } from './breaks';
@@ -245,7 +246,7 @@ function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: Modul
   const rumble = !g.free && wantsRumble(g, rumbleRng);
   const built = placeInStereo(splitAcid(splitKit(g.free ? rack : fitLines(rack, tuneRng), g, kitRng, rumble ? 0.5 : 1), acidRng), mixRng);
   if (g.free) return finishFree(built, patch, g, finishRng);
-  const crowded = rumble || built.modules.length > (breaks(g) ? 17 : 22); // (a break and a rumble come on top)
+  const crowded = !isHardstyle(g) && (rumble || built.modules.length > (breaks(g) ? 17 : 22)); // (a break and a rumble come on top)
   const dressed = dressRack(built, g, soundRng, crowded);
   // movement over time: slow cutoff sweeps and a looping arrangement
   const filled = addLayers(addMotion(dressed, g, motionRng), g, layerRng, rumble || dressed.modules.length > 22);
@@ -270,7 +271,7 @@ function fitLines(p: Patch, rng: Rng): Patch {
 }
 
 /** Styles that live on the bottom octave. */
-const DEEP = ['detroit', 'berlin', 'industrial', 'electro', 'trance', 'minimal', 'melodic', 'proghouse', 'dnb', 'ukg'];
+const DEEP = ['detroit', 'berlin', 'industrial', 'electro', 'trance', 'minimal', 'melodic', 'proghouse', 'dnb', 'ukg', 'hardstyle'];
 /** Puts the root of a bass where a sub sits, 41 to 78 Hz: the upper keys go down an octave, and their octave-below oscillator with them
  *  nearly out, which would only be felt as mud there. */
 function depth(p: Patch, m: ModuleState): ModuleState['params'] {
@@ -283,6 +284,7 @@ function writeOver(lead: ModuleState, low: NotePattern | undefined, t: Tonal, rn
   const mode = String(lead.params.mode);
   const write = () => regeneratePattern(lead, rng, t) as NotePattern;
   if (!low) return write();
+  if (mode === 'anthem') return write(); // (written over the chords as a whole, the best of several already)
   return bestOf(8, write, (x) => (mode === 'melody' || mode === 'riff' ? 0.6 * musicality(x) : 0) - crowding(low, x, t.scale, mode === 'stab'));
 }
 
@@ -364,7 +366,7 @@ function splitAcid(p: Patch, rng: Rng): Patch {
   return { ...p, modules: all, cables };
 }
 
-const HARD_KITS = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat'];
+const HARD_KITS = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'hardstyle'];
 const DEEP_KITS = ['dub', 'minimal', 'deephouse', 'ambient', 'krautrock'];
 const KIT_PORT: Record<string, string> = { kick: 'bd', snare: 'sd', clap: 'cp', chh: 'ch', ohh: 'oh', perc: 'pc' };
 
@@ -374,7 +376,7 @@ const KIT_PORT: Record<string, string> = { kick: 'bd', snare: 'sd', clap: 'cp', 
  *  and minimal ones. Draws only from its own forked Rng; racks it leaves alone come out exactly as before. */
 function splitKit(p: Patch, g: Genre, rng: Rng, often = 1): Patch {
   const fam = g.family ?? g.id;
-  const chance = HARD_KITS.includes(fam) ? 0.6 : DEEP_KITS.includes(fam) ? 0.5 : 0.35;
+  const chance = isHardstyle(g) ? 1 : HARD_KITS.includes(fam) ? 0.6 : DEEP_KITS.includes(fam) ? 0.5 : 0.35;
   const drums = p.modules.find((m) => m.type === 'drums' && !m.locked && m.rack !== 'master');
   if (!drums || !rng.chance(chance * often)) return p; // (`often`: less in a rack that gets a rumble too, which is large enough)
   const R = (a: number, b: number) => Math.round(rng.range(a, b) * 1000) / 1000;
@@ -386,9 +388,11 @@ function splitKit(p: Patch, g: Genre, rng: Rng, often = 1): Patch {
   const kickType: ModuleType = HARD_KITS.includes(fam) ? 'hardkick' : DEEP_KITS.includes(fam) ? 'deepkick' : rng.chance(0.5) ? 'deepkick' : 'kick';
   const tune = num('kickTune', 46), kdec = num('kickDecay', 0.5), kdrv = num('kickDrive', 0.2);
   const hatTune = R(0.3, 0.7);
+  const chain = isHardstyle(g) ? kickChain(p, rng) : undefined;
   const voice = (lane: string): [ModuleType, Record<string, number | string>] => {
     switch (lane) {
       case 'kick':
+        if (chain) return ['hardkick', hardKick(rng, kickTune(p, chain)) as Record<string, number>];
         if (kickType === 'hardkick') return ['hardkick', { pitch: clamp(tune, 35, 80), punch: R(0.4, 0.8), ptime: R(0.015, 0.05), decay: clamp(kdec * 1.1, 0.2, 2), dist: fam === 'industrial' ? R(0.5, 0.9) : R(0.2, 0.6), tailAt: R(0.012, 0.03), tailTone: R(400, 1500), clip: R(0.1, 0.5), level: 1 }];
         if (kickType === 'deepkick') return ['deepkick', { tune: clamp(tune, 30, 70), sweep: R(0.3, 0.7), pdecay: R(0.03, 0.1), decay: clamp(kdec * 1.3, 0.15, 2.5), click: R(0.1, 0.5), drive: clamp(kdrv * 0.6, 0, 1), level: 1 }];
         return ['kick', { tune: clamp(tune, 35, 80), decay: clamp(kdec, 0.1, 1.2), drive: kdrv, level: 1 }];
@@ -434,14 +438,20 @@ function splitKit(p: Patch, g: Genre, rng: Rng, often = 1): Patch {
     } else if (c.from.module === drums.id) cables.push({ ...c, from: { module: mixer.id, port: 'out' } });
     else cables.push(c);
   }
+  const extra = chain ? [chain.eq, chain.drive, ...(chain.roots ? [chain.roots] : [])].map((m, i) => at({ ...m, x: x + 260 * (i + 1), y: row })) : [];
   voices.forEach(({ lane, m }, i) => {
     cables.push(cable(seq.id, KIT_PORT[lane], m.id, 'trig'));
-    cables.push(cable(m.id, 'out', mixer.id, `in${i + 1}`));
+    const [eq, drive, roots] = lane === 'kick' ? extra : [];
+    if (eq) cables.push(cable(m.id, 'out', eq.id, 'in'), cable(eq.id, 'out', drive.id, 'in'));
+    cables.push(cable(drive?.id ?? m.id, 'out', mixer.id, `in${i + 1}`));
+    const clk = roots && cables.find((c) => c.to.module === seq.id && c.to.port === 'clk');
+    if (clk) cables.unshift(cable(clk.from.module, clk.from.port, roots.id, 'clk'), cable(roots.id, 'hroot', m.id, 'voct')); // (first: the clock reaches it before the drums)
   });
   // the kit is stereo now: effects it feeds that have a stereo mode switch to it (a mono effect would fold it back)
   const fed = new Set(cables.filter((c) => c.from.module === mixer.id).map((c) => c.to.module));
   const modules = p.modules.filter((m) => m !== drums).map((m) => (fed.has(m.id) && !m.locked && SPECS[m.type].params.some((d) => d.id === 'stereo') ? { ...m, params: { ...m.params, stereo: 'stereo' } } : { ...m }));
-  const all = [...modules, seq, ...voices.map((v) => v.m), mixer];
+  // (what tunes the kick comes before what plays it: the first hit is in tune too)
+  const all = [...modules, ...extra.slice(2), seq, ...voices.map((v) => v.m), ...extra.slice(0, 2), mixer];
   unstack(all.filter((m) => !m.locked));
   return { ...p, modules: all, cables };
 }
@@ -474,7 +484,7 @@ function placeInStereo(p: Patch, rng: Rng): Patch {
 
 /** Styles that are mostly sub are written where the root of the bass is one: E and up (41 Hz). From C to D sharp it would lie an octave
  *  higher, beside the kick instead of under it. */
-const keyFor = (g: Genre, key: number): number => (['detroit', 'berlin'].includes(g.family ?? g.id) && key < 4 ? key + 4 : key);
+const keyFor = (g: Genre, key: number): number => (isHardstyle(g) ? 5 + (key % 7) : ['detroit', 'berlin'].includes(g.family ?? g.id) && key < 4 ? key + 4 : key);
 
 function buildRack(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean): Patch {
   const g = getGenre(genreId);

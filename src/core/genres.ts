@@ -118,6 +118,14 @@ export const BUILTIN_GENRES: Genre[] = [
     leadWaves: ['saw', 'square'], padMoves: ['sustain', 'pulse', 'swell'], kickDecay: [0.35, 0.55], sweep: 0.4,
   },
   {
+    id: 'hardstyle', label: 'Hardstyle', bpm: [150, 160], swing: [0, 0], groove: [0, 0.03],
+    scales: ['minor', 'minor', 'harmonicMinor', 'phrygian'], drumStyles: ['hardstyle'], bassStyles: ['reverse', 'reverse', 'reverse', 'rolling'],
+    leadModes: ['anthem'], progressions: [[0, 5, 2, 6], [0, 5, 6, 4], [5, 6, 0, 0], [0, 3, 5, 6], [0, 0, 5, 6], [0, 5, 3, 4], [5, 2, 6, 0]], barsPerChord: [1],
+    parts: { lead: 1, pad: 0.75, sequencer: 0, lfo: 0.4 }, fx: { distortion: 1, reverb: 1, delay: 0.7, compressor: 0.5, duck: 1 },
+    density: [0.75, 0.9], bassWaves: ['saw', 'square'], bassCutoff: [600, 1800], bassRes: [2, 7], bassDrive: [0.7, 1],
+    leadWaves: ['saw'], padMoves: ['sustain', 'swell', 'pulse'], kickDecay: [0.5, 0.7], sweep: 0.2,
+  },
+  {
     id: 'ambient', label: 'Ambient', bpm: [80, 100], swing: [0, 0.2], groove: [0.2, 0.5],
     scales: ['major', 'lydian', 'majorPent', 'dorian', ...minorish.slice(0, 1)], drumStyles: ['sparse'], bassStyles: ['sub', 'minimal'],
     leadModes: ['melody', 'arp'], progressions: [[0, 5, 2, 3], [0, 3], [0, 4, 5, 3], [3, 0]], barsPerChord: [4, 8],

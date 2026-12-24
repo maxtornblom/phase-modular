@@ -3,6 +3,7 @@ import type { Genre } from '../genres';
 import { Rng } from '../rng';
 import { DRUM_LANES, type DrumPattern, type ModuleState, type NotePattern, type ParamValue } from '../types';
 import { generateDrums } from './drums';
+import { hardKick, isHardstyle } from './hardstyle';
 import type { Tonal } from './lines';
 import { bestOf, musicality, writeAcid, writeAcidPhrase } from './phrases';
 import { bassTone } from './sounds';
@@ -157,6 +158,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
         arp: [0.002, R(0.08, 0.25), R(0.1, 0.3), R(0.08, 0.3)],
         riff: [0.003, R(0.1, 0.3), R(0.1, 0.4), R(0.1, 0.3)],
         cell: [0.003, R(0.1, 0.25), R(0.2, 0.4), R(0.1, 0.25)],
+        anthem: [0.003, 0.25, 0.7, 0.14],
       };
       const [a, d, s, rl] = env[mode];
       Object.assign(p, {
@@ -271,6 +273,17 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     if (m.type === 'lead') p.cutoff = R(3500, 9000);
     // the chords stay out of the way of the bass: an octave up, and open
     if (m.type === 'pad') Object.assign(p, { cutoff: R(3500, 8000), octave: 4, wave: rng.pick(['saw', 'square']) });
+  }
+  if (isHardstyle(g)) {
+    // everything at full weight, every time: nothing is dropped, nothing is polite
+    if (m.type === 'hardkick') Object.assign(p, hardKick(rng, Number(p.pitch)));
+    if (m.type === 'drums') Object.assign(p, { prob: 0, variation: R(0.05, 0.15), density: 0.95, kickTune: R(44, 52), kickDecay: R(0.6, 0.8), kickDrive: 1, hatTone: R(0.4, 0.7) });
+    if (m.type === 'drumseq') Object.assign(p, { prob: 0, variation: R(0.05, 0.15), density: 0.95 });
+    if (m.type === 'bass') Object.assign(p, { prob: 0, density: 0.95, cutoff: R(g.bassCutoff[0], g.bassCutoff[1]), drive: R(g.bassDrive[0], g.bassDrive[1]), decay: R(0.25, 0.45) });
+    if (m.type === 'lead') Object.assign(p, { prob: 0, density: 0.95, variation: 0, octave: 4, wave2: 'saw', detune: R(6, 11), cutoff: R(4500, 9000), res: R(0, 2), modDepth: 0, fmAmt: 0 });
+    if (m.type === 'pad') Object.assign(p, { wave: 'saw', octave: 3, cutoff: R(2000, 4500), voicing: 'triad' });
+    if (m.type === 'distortion') Object.assign(p, { mode: rng.pick(['hard', 'fuzz', 'tube']), drive: R(0.55, 0.9), tone: R(3500, 7000), mix: R(0.75, 1) });
+    if (m.type === 'duck') Object.assign(p, { depth: R(0.85, 1), release: R(0.13, 0.2) });
   }
   if ((g.family ?? g.id) === 'chaos') {
     // random note dropping everywhere, wild fast modulation

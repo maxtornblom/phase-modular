@@ -269,6 +269,17 @@ export function generateDrums(rng: Rng, style: string): DrumPattern {
       if (rng.chance(0.6)) set('ohh', rng.pick([14, 6, 10]), 0.8, 0.65);
       for (const s of rng.pick([[3, 6, 11], [7, 10, 14], [5, 13], [11, 14]])) set('perc', s, 0.75, rng.range(0.45, 0.7));
       break;
+    case 'hardstyle':
+      // the kick is the track: every beat at full weight, the clap on it, open hats against it and little else in the way
+      four();
+      if (rng.chance(0.3)) for (const s of rng.pick([[15], [14], [14, 15], [7, 15]])) set('kick', s, 0.9, 0.9);
+      backbeat('clap', 1);
+      if (rng.chance(0.6)) backbeat('snare', 1);
+      offHats('ohh', 1);
+      if (rng.chance(0.5)) for (let s = 0; s < len; s++) { if (s % 4 !== 0) set('chh', s, 0.9, s % 4 === 2 ? 0.85 : 0.5); }
+      else offHats('chh', 1);
+      if (rng.chance(0.4)) for (const s of rng.pick([[3, 11], [7, 15], [6, 14], [3, 6, 11, 14]])) set('perc', s, 0.8, 0.7);
+      break;
     case 'sparse':
       set('kick', 0, rng.range(0.6, 1), 0.8);
       set('kick', rng.pick([10, 11]), rng.range(0.2, 0.45), 0.6);
