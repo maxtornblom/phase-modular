@@ -149,7 +149,7 @@ Useful flags for the app: `--logic=<file>` (another logic bundle), `--fresh` (st
 
 Headless renders for comparing generator changes: `phase --render=<dir> --logic=native/build/app/logic.js --genres=acid,dub --takes=6 --bars=16 --seed=1` writes `<genre>-<n>.wav` and the rack as `<genre>-<n>.json`; the same seed gives the same racks and audio every run. `--js=<code>` runs after each randomise (for experiments). Render mode never autosaves.
 
-CI (`.github/workflows/ci.yml`) runs the unit tests and the engine tests, and builds the app. Windows and macOS builds are not set up yet.
+CI (`.github/workflows/ci.yml`) runs the unit tests and the engine tests, and builds the app. It also builds the Windows version from the source; there is no Windows download yet, and macOS is not set up.
 
 ## Architecture
 

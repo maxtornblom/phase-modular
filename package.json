@@ -1,7 +1,7 @@
 {
   "name": "phase-modular",
   "productName": "PHASE",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Random rack generator for modular music (native C++20 engine + Qt Quick UI)",
   "author": "PHASE",
   "license": "AGPL-3.0-only",
