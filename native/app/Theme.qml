@@ -6,16 +6,16 @@ import QtQuick
 QtObject {
     property bool light: false
 
-    readonly property color bg: light ? "#f5f5f7" : "#121214"
-    readonly property color topbar: light ? "#ffffff" : "#1b1b1e"
-    readonly property color panel: light ? "#ffffff" : "#1b1b1e"
+    readonly property color bg: light ? "#E9EAEE" : "#0D0E10"
+    readonly property color topbar: light ? "#F8F8FA" : "#17181B"
+    readonly property color panel: light ? "#F8F8FA" : "#17181B"
     readonly property color well: light ? "#e9e9ec" : "#161618"
-    readonly property color surface: light ? "#eeeeef" : "#29292d"      // buttons and fields (--panel-2)
-    readonly property color surface2: light ? "#eeeeef" : "#29292d"
-    readonly property color selected: light ? "#d5d5d8" : "#46464c"
-    readonly property color hover: light ? "#e3e3e6" : "#333338"
-    readonly property color pressed: light ? "#d0d0d4" : "#404046"
-    readonly property color line: light ? "#e5e5e8" : "#29292d"
+    readonly property color surface: light ? "#E7E8EC" : "#2A2B30"      // buttons and fields (--panel-2)
+    readonly property color surface2: light ? "#E7E8EC" : "#2A2B30"
+    readonly property color selected: light ? "#CFD0D7" : "#46474E"
+    readonly property color hover: light ? "#DBDCE2" : "#3A3B41"
+    readonly property color pressed: light ? "#C9CAD2" : "#222327"
+    readonly property color line: light ? "#E3E4E8" : "#222327"
     readonly property color border: light ? "#c4c4c9" : "#4a4a51"       // --line-2
     readonly property color text: light ? "#19191b" : "#ececee"
     readonly property color text2: light ? "#2e2e32" : "#d2d2d6"
@@ -23,8 +23,10 @@ QtObject {
     readonly property color faint: light ? "#98989f" : "#6c6c74"        // --dim
     readonly property color gridDot: light ? "#dde0e5" : "#1f2126"     // minor rack grid lines
     readonly property color gridMajor: light ? "#c9cdd3" : "#2a2d33"   // every fourth line
-    readonly property color group: light ? "#e6e7ee" : "#26262c"       // headings of the module browser
+    readonly property color group: light ? "#D9DAE0" : "#26272C"       // headings of the module browser
     readonly property color accent: "#ff5a1f"
+    readonly property color screen: light ? "#FFFFFF" : "#0D0E10"     // the glass of displays and fields that show something
+    readonly property color ringOff: light ? "#D3D4DA" : "#33343A"    // the empty part of a ring knob
     // module panels: black caps with a value ring, white step cells that fill in, the outputs on a plate
     readonly property color cap: light ? "#151517" : "#0b0c0e"
     readonly property color ring: light ? "#a9a9a6" : "#4a4d55"

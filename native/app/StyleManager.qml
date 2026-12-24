@@ -45,7 +45,7 @@ Sheet {
     }
 
     Rectangle { // the list, on a card
-        x: 16; y: 16; width: parent.width - 32; height: parent.height - 32 - (edit.visible ? edit.height + 10 : 0); radius: 7; color: Theme.panel
+        x: 16; y: 16; width: parent.width - 32; height: parent.height - 32 - (edit.visible ? edit.height + 10 : 0); radius: 12; color: Theme.panel
         ListView {
             id: list
             anchors.fill: parent; anchors.margins: 6
@@ -54,7 +54,7 @@ Sheet {
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             delegate: Rectangle {
                 required property var modelData
-                width: list.width - 10; height: 32; radius: 5
+                width: list.width - 10; height: 32; radius: 8
                 color: root.selected === modelData.id ? Theme.selected : rowMouse.containsMouse ? Theme.hover : "transparent"
                 MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.selected = modelData.id }
                 Tick { x: 8; anchors.verticalCenter: parent.verticalCenter; on: !modelData.hidden; onToggled: root.call("setHidden", [modelData.id, !modelData.hidden]) }
@@ -67,11 +67,11 @@ Sheet {
     Rectangle { // the selected style, when it is your own
         id: edit
         visible: root.sel !== null && root.sel.custom
-        x: 16; anchors.bottom: parent.bottom; anchors.bottomMargin: 16; width: parent.width - 32; height: 88; radius: 7; color: Theme.panel
+        x: 16; anchors.bottom: parent.bottom; anchors.bottomMargin: 16; width: parent.width - 32; height: 88; radius: 12; color: Theme.panel
         Row {
             x: 12; y: 10; spacing: 6
             Rectangle {
-                width: 220; height: 28; radius: 5; color: Theme.surface; border.width: nameIn.activeFocus ? 1 : 0; border.color: Theme.border
+                width: 220; height: 28; radius: 8; color: Theme.surface; border.width: nameIn.activeFocus ? 1 : 0; border.color: Theme.border
                 TextInput {
                     id: nameIn
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; verticalAlignment: TextInput.AlignVCenter

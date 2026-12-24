@@ -9,7 +9,7 @@ Rectangle {
     signal picked(var value)
     readonly property string shown: { for (const o of options) if (o.value === current) return o.label; return "" }
 
-    width: Math.min(280, Math.max(110, txt.implicitWidth + 36)); height: 28; radius: 5
+    width: Math.min(280, Math.max(110, txt.implicitWidth + 36)); height: 28; radius: 8
     color: mouse.containsMouse ? Theme.hover : Theme.surface
 
     Text { id: txt; x: 10; anchors.verticalCenter: parent.verticalCenter; width: root.width - 34; elide: Text.ElideRight; text: root.shown; color: Theme.text; font.pixelSize: 12; font.weight: Font.Medium }

@@ -12,6 +12,7 @@ import { generateProgression } from './melodic';
 import { crowding, type Tonal } from './lines';
 import { bestOf, musicality } from './phrases';
 import { generateAcidLine, randomizeModule, regeneratePattern } from './params';
+import { addBreak, breaks } from './breaks';
 import { addRumble, wantsRumble } from './rumble';
 import { dress, dressRack } from './sounds';
 
@@ -237,17 +238,18 @@ function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: Modul
   const finishRng = rng.fork(0x7f1a15e5);
   const soundRng = rng.fork(0x50bad0e5 ^ salt);
   const rumbleRng = rng.fork(0x2b0bb1e5 ^ salt);
+  const breakRng = rng.fork(0x0b4eab17 ^ salt);
   const rack = buildRack(patch, genreId, rng, forceParts, keepHarmony);
   const g = getGenre(genreId);
   if (forceParts.length) return finish(dressRack(placeInStereo(g.free ? rack : fitLines(rack, tuneRng), mixRng), g, soundRng, false), patch, g, finishRng, false);
   const rumble = !g.free && wantsRumble(g, rumbleRng);
   const built = placeInStereo(splitAcid(splitKit(g.free ? rack : fitLines(rack, tuneRng), g, kitRng, rumble ? 0.5 : 1), acidRng), mixRng);
   if (g.free) return finishFree(built, patch, g, finishRng);
-  const crowded = rumble || built.modules.length > 22;
+  const crowded = rumble || built.modules.length > (breaks(g) ? 17 : 22); // (a break and a rumble come on top)
   const dressed = dressRack(built, g, soundRng, crowded);
   // movement over time: slow cutoff sweeps and a looping arrangement
   const filled = addLayers(addMotion(dressed, g, motionRng), g, layerRng, rumble || dressed.modules.length > 22);
-  const moving = rumble && filled.modules.length < 34 ? addRumble(filled, rumbleRng) : filled;
+  const moving = rumble && filled.modules.length < 34 ? addRumble(filled, rumbleRng) : breaks(g) ? addBreak(filled, g, breakRng) : filled;
   return finish(addTransitions(addSong(moving, g, songRng), songRng.fork(0x7215e)), patch, g, finishRng);
 }
 
@@ -304,7 +306,21 @@ export function rerollPart(p: Patch, id: string, g: Genre, rng: Rng, fresh: (m: 
   // (a mixer's MASTER and a module's LEVEL have their usual places apart)
   const usual = (knob: string) => (knob === 'master' ? 0.8 : was.type === 'bass' ? 0.76 * 0.4 : 0.45);
   const to = Math.round(Math.min(1, (level / usual(old.knob)) * usual(now.knob)) * 1000) / 1000;
-  return { ...q, modules: q.modules.map((m) => (m.id === now.m.id ? { ...m, params: { ...m.params, [now.knob]: to } } : m)) };
+  return withLanes({ ...q, modules: q.modules.map((m) => (m.id === now.m.id ? { ...m, params: { ...m.params, [now.knob]: to } } : m)) }, was);
+}
+
+/** The rides on a part that got a new sound: those on modules that are gone go with them, the ones on its own knobs move to where the new
+ *  sound has the knob. */
+function withLanes(p: Patch, was: ModuleState): Patch {
+  if (!p.song.automation) return p;
+  const now = p.modules.find((m) => m.id === was.id)!;
+  const ids = new Set(p.modules.map((m) => m.id));
+  const automation = p.song.automation.filter((l) => ids.has(l.module)).map((l) => {
+    const [a, b, d] = [was.params[l.param], now.params[l.param], SPECS[now.type].params.find((x) => x.id === l.param)];
+    if (l.module !== was.id || typeof a !== 'number' || typeof b !== 'number' || a <= 0 || !d || d.min === undefined || d.max === undefined) return l;
+    return { ...l, points: l.points.map((pt) => ({ ...pt, v: Math.round(Math.min(d.max!, Math.max(d.min!, (pt.v * b) / a)) * 1000) / 1000 })) };
+  });
+  return { ...p, song: { ...p.song, automation } };
 }
 
 /** Sometimes plays a generated acid bass the modular way: an Acid Seq (a fresh 303 line with accents and slides)
@@ -316,7 +332,7 @@ function splitAcid(p: Patch, rng: Rng): Patch {
   const bp = bass.params as Record<string, number | string | boolean>;
   const num = (k: string, d: number) => (typeof bp[k] === 'number' ? (bp[k] as number) : d);
   const at = (m: ModuleState) => (bass.rack ? { ...m, rack: bass.rack } : m);
-  const seq = at({ ...createModule('acidseq', bass.x, bass.y), params: { ...createModule('acidseq', 0, 0).params, octave: Math.max(1, Math.min(4, Math.round(num('octave', 1) + 1))) }, pattern: generateAcidLine(rng) });
+  const seq = at({ ...createModule('acidseq', bass.x, bass.y), params: { ...createModule('acidseq', 0, 0).params, length: 64, octave: Math.max(1, Math.min(4, Math.round(num('octave', 1) + 1))) }, pattern: generateAcidLine(rng, 4) });
   const acid = at({
     ...createModule('acid', bass.x, bass.y + estimateHeight('acidseq') + 40),
     params: {
@@ -456,6 +472,10 @@ function placeInStereo(p: Patch, rng: Rng): Patch {
   return { ...p, modules };
 }
 
+/** Styles that are mostly sub are written where the root of the bass is one: E and up (41 Hz). From C to D sharp it would lie an octave
+ *  higher, beside the kick instead of under it. */
+const keyFor = (g: Genre, key: number): number => (['detroit', 'berlin'].includes(g.family ?? g.id) && key < 4 ? key + 4 : key);
+
 function buildRack(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean): Patch {
   const g = getGenre(genreId);
   // free-form styles build their own rack; adding one part (forceParts) falls back to the standard wiring
@@ -559,7 +579,7 @@ function buildRack(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleTy
     bpm,
     swing: Math.round(rng.range(g.swing[0], g.swing[1]) * 100) / 100,
     groove: Math.round(rng.range(g.groove[0], g.groove[1]) * 100) / 100,
-    key: keepHarmony ? patch.key : rng.int(0, 11),
+    key: keepHarmony ? patch.key : keyFor(g, rng.int(0, 11)),
     scale: keepHarmony ? patch.scale : rng.pick(g.scales),
     harmony: keepHarmony ? patch.harmony : { progression: generateProgression(rng, g.progressions), barsPerChord: rng.pick(g.barsPerChord), locked: patch.harmony.locked },
     modules: b.modules,

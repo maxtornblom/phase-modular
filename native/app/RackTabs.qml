@@ -1,25 +1,37 @@
 import QtQuick
 
-// The strip of folder tabs above the rack: Rack 1, extra racks, "+", and the Master chain at the right end. The tab in
+// The strip of folder tabs above the rack: Rack 1, extra racks, "+", and the tools and the Master chain at the right end. The tab in
 // front has the colour of the canvas under it. Each rack has an on/off and a solo button.
 Rectangle {
     id: root
     property var engine
+    property var rack
     signal menuRequested(var items, real sx, real sy)
-    height: 34
+    height: 38
     color: Theme.group
-    topLeftRadius: 7; topRightRadius: 7
+    topLeftRadius: 12; topRightRadius: 12
 
     component Tab: Rectangle {
         property bool current: false
         property bool hovered: false
-        y: 5; height: 29; topLeftRadius: 6; topRightRadius: 6
+        y: 5; height: 33; topLeftRadius: 6; topRightRadius: 6
         color: current ? Theme.panel : hovered ? Theme.hover : "transparent"
     }
 
+    Flickable { // the racks scroll sideways when there are many
+        id: strip
+        x: 6; width: Math.min(tabs.width, right.x - 14); height: parent.height
+        contentWidth: tabs.width; clip: true; boundsBehavior: Flickable.StopAtBounds; interactive: contentWidth > width
+        function reveal() { // the rack in front stays in sight, with a bit of its neighbour (or the + after the last)
+            for (const t of tabs.children) if (t.current === true) contentX = Math.max(0, Math.min(contentWidth - width, Math.max(t.x + t.width + 34 - width, Math.min(contentX, t.x - 30))))
+        }
+        onWidthChanged: Qt.callLater(reveal)
+        onContentWidthChanged: Qt.callLater(reveal)
+        Connections { target: root.engine; function onStructureChanged() { Qt.callLater(strip.reveal) } }
+        WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: (e) => strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX - e.angleDelta.y - e.angleDelta.x)) }
     Row {
         id: tabs
-        x: 6; spacing: 2
+        spacing: 2
         Repeater {
             model: root.engine ? root.engine.racks : []
             Tab {
@@ -34,7 +46,7 @@ Rectangle {
                 property real kick: 0
                 Connections { target: root.engine; enabled: Prefs.showMeters; function onActivity(id, v) { if (tab.mine[id] && !tab.modelData.off) tab.kick = Math.max(tab.kick, Math.min(1, 0.3 + Math.abs(v) * 0.4)) } }
                 FrameAnimation { running: tab.kick > 0; onTriggered: tab.kick = tab.kick < 0.02 ? 0 : tab.kick * 0.9 }
-                Rectangle { x: 12; y: 24; width: 52; height: 2; radius: 1; color: Theme.line; Rectangle { width: parent.width * tab.kick; height: 2; radius: 1; color: "#3fc25a" } }
+                Rectangle { x: 12; y: 27; width: 52; height: 2; radius: 1; color: Theme.line; Rectangle { width: parent.width * tab.kick; height: 2; radius: 1; color: "#3fc25a" } }
 
                 Row {
                     id: row
@@ -42,7 +54,7 @@ Rectangle {
                     Text { anchors.verticalCenter: parent.verticalCenter; rightPadding: 5; text: tab.modelData.name; color: tab.modelData.off ? Theme.faint : tab.current ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: Font.DemiBold }
                     Rectangle { // on / off
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 20; height: 19; radius: 4
+                        width: 20; height: 19; radius: 6
                         color: tab.modelData.off ? (hOff.hovered ? Theme.pressed : Theme.surface) : hOff.hovered ? Qt.lighter(Theme.accent, 1.12) : Theme.accent
                         HoverHandler { id: hOff }
                         Icon { anchors.centerIn: parent; name: "power"; size: 13; color: tab.modelData.off ? Theme.dim : "#1b1b1e" }
@@ -50,7 +62,7 @@ Rectangle {
                     }
                     Rectangle { // solo
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 20; height: 19; radius: 4
+                        width: 20; height: 19; radius: 6
                         color: tab.modelData.solo ? Theme.accent : hSo.hovered ? Theme.pressed : Theme.surface
                         HoverHandler { id: hSo }
                         Text { anchors.centerIn: parent; text: "S"; color: tab.modelData.solo ? "white" : Theme.text; font.pixelSize: 10; font.weight: Font.DemiBold }
@@ -73,18 +85,22 @@ Rectangle {
             }
         }
         Rectangle { // add a rack
-            y: 6; width: 26; height: 24; radius: 5; color: hPlus.containsMouse ? Theme.hover : "transparent"
+            y: 7; width: 26; height: 26; radius: 8; color: hPlus.containsMouse ? Theme.hover : "transparent"
             Icon { anchors.centerIn: parent; name: "plus"; size: 15; color: Theme.dim }
             Tip { text: "Another rack"; shown: hPlus.containsMouse }
             MouseArea { id: hPlus; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("addRack", []) }
         }
     }
+    }
 
     Row {
+        id: right
         anchors.right: parent.right; anchors.rightMargin: 6; spacing: 2
+        RackTools { y: 8; visible: !!root.rack; rack: root.rack; tight: root.width < 860 }
+        Item { width: 13; height: 38; Rectangle { anchors.centerIn: parent; width: 1; height: 18; color: Theme.border } }
         Rectangle { // remove the master chain again
             visible: root.engine && root.engine.rackView === "master" && root.engine.hasChain
-            y: 6; width: rmLabel.width + 20; height: 23; radius: 5; color: hR.containsMouse ? Theme.hover : "transparent"
+            y: 7; width: rmLabel.width + 20; height: 26; radius: 8; color: hR.containsMouse ? Theme.hover : "transparent"
             Text { id: rmLabel; anchors.centerIn: parent; text: "Remove chain"; color: "#e5484d"; font.pixelSize: 12; font.weight: Font.Medium }
             MouseArea { id: hR; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("closeMasterChain", []) }
         }

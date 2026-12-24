@@ -1,12 +1,13 @@
 // Movement for a generated rack, so it does not sit on one bar forever:
 //  - addMotion: slow LFOs (4 or 8 bars a cycle) on the filter cutoffs of the melodic parts, so the sound opens and
-//    closes over a phrase instead of standing still;
+//    closes over a phrase instead of standing still (one shared modulator in the styles of movement.ts);
 //  - arrangeSong: a looping song of sections (groove, full, break, drop, strip ...) that drop parts out and bring them
 //    back, sized per genre. It starts with the groove playing, so Randomize + Play is never an empty intro.
 // Both draw from their own forked Rng (buildSetup), so the rack itself is the one the generator built.
 import { createModule, estimateHeight, newId } from '../patch';
 import { Rng } from '../rng';
 import { alongside, deskOf } from '../parts';
+import { moves, wander } from './movement';
 import { MOTION_PORT } from './sounds';
 import { createSongPart, songRole, songTracks } from '../song';
 import { generateArpGrid } from './params';
@@ -21,6 +22,7 @@ const MOTION: Record<string, number> = {
 const CUT_TARGETS: ModuleType[] = ['bass', 'acid', 'lead', 'pad', 'lowpass', 'highpass', 'drone', 'noise'];
 
 export function addMotion(p: Patch, g: Genre, rng: Rng): Patch {
+  if (moves(g)) return wander(p, rng);
   const chance = MOTION[g.family ?? g.id] ?? 0.55;
   const fed = new Set(p.cables.filter((c) => c.to.port === 'cut').map((c) => c.to.module));
   const along = alongside(p);
@@ -208,15 +210,17 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
   const row = (types: ModuleType[]) => (y += Math.max(...types.map((t) => estimateHeight(t))) + 50);
   const side = rng.chance(0.5) ? 1 : -1;
   const dub = fam === 'dub';
-  const broken = fam === 'dnb' || fam === 'ukg'; // their tops sit lower, where a break has its crack
+  const broken = fam === 'dnb' || fam === 'ukg'; // (their chords sit higher, out of the way of the bass)
 
   if (beat) {
-    const shaker = add('euclid', 250, { steps: 16, pulses: dub ? rng.int(5, 7) : rng.int(9, 13), rotate: rng.int(0, 3), prob: R(0.85, 1) });
-    const sh = add('metal', 620, { metalMode: 'closed', tune: broken ? R(0.35, 0.6) : R(0.6, 0.9), decay: R(0.06, 0.18), tone: broken ? R(0.25, 0.5) : R(0.65, 0.9), grit: R(0.1, 0.5), level: R(0.34, 0.46), pan: side * R(0.45, 0.75) });
-    wire(clock, 's16', shaker, 'clk');
-    wire(shaker, 'hit', sh, 'trig');
-    wire(sh, 'out', out, 'in');
-    row(['euclid', 'metal']);
+    if (!broken) { // (a broken beat has the pulse of its second drummer: breaks.ts)
+      const shaker = add('euclid', 250, { steps: 16, pulses: dub ? rng.int(5, 7) : rng.int(9, 13), rotate: rng.int(0, 3), prob: R(0.85, 1) });
+      const sh = add('metal', 620, { metalMode: 'closed', tune: R(0.6, 0.9), decay: R(0.06, 0.18), tone: R(0.65, 0.9), grit: R(0.1, 0.5), level: R(0.34, 0.46), pan: side * R(0.45, 0.75) });
+      wire(clock, 's16', shaker, 'clk');
+      wire(shaker, 'hit', sh, 'trig');
+      wire(sh, 'out', out, 'in');
+      row(['euclid', 'metal']);
+    }
     const full = lean && mod.length > 28;
     if (!has('drums', 'drumseq') || (rng.chance(0.3) && !full)) {
       const off = add('euclid', 250, { steps: 4, pulses: 1, rotate: 2, prob: 1 });
@@ -240,7 +244,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
 
   if (!has('pad')) {
     const movement = STABS.includes(fam) ? 'stab' : PULSES.includes(fam) ? 'pulse' : 'swell';
-    const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(dub ? rng.range(1800, 3800) : broken ? rng.range(2200, 5000) : rng.range(900, 2600)), level: dub ? R(0.34, 0.44) : R(0.22, 0.32) });
+    const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: broken ? 4 : rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(dub ? rng.range(1800, 3800) : broken ? rng.range(3500, 7500) : rng.range(900, 2600)), level: dub ? R(0.34, 0.44) : R(0.22, 0.32) });
     const rv = add('reverb', 960, { size: R(2, 4.5), mix: R(0.3, 0.45), stereo: 'stereo' });
     wire(clock, 'out', pad, 'clk');
     if (movement === 'stab') {

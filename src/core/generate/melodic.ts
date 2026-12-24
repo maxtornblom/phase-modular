@@ -1,7 +1,7 @@
 // Melodic pattern generators for bass, lead and sequencer. Degrees are relative to chord root.
 import { Rng } from '../rng';
 import { toScale, writeBass, writeLead, type Tonal } from './lines';
-import { writeAcid } from './phrases';
+import { writeAcidPhrase } from './phrases';
 import type { NotePattern, Step } from '../types';
 
 const rest = (): Step => ({ w: 0, deg: 0, oct: 0, len: 1, acc: false, slide: false });
@@ -17,13 +17,9 @@ function put(steps: Step[], s: number, st: Partial<Step>) {
 /** A bass line for one of the styles of the Bass module: a phrase of two or four bars (lines.ts). */
 export function generateBass(rng: Rng, style: string, tonal?: Tonal): NotePattern {
   if (style !== 'acid') return writeBass(rng, style, tonal);
-  // a 303 loops a bar; its second one keeps the opening and turns
+  // a 303 loops a bar; over four of them its accents, slides and octaves move, and the last one turns
   const pool = rng.pick([[0, 7, 2, 4, 6], [0, 2, 3, 7], [0, 4, 6, 7, 2], [0, 1, 7, 4], [0, 6, 7, 3]]).map((d) => (tonal ? toScale(d, tonal.scale) : d));
-  const a = writeAcid(rng, pool);
-  const b = writeAcid(rng, pool);
-  const steps = [...a.steps, ...a.steps.slice(0, 10).map((x) => ({ ...x })), ...b.steps.slice(10)];
-  if (steps[25].slide && steps[26].w === 0) steps[25].slide = false;
-  return { kind: 'notes', length: 32, steps };
+  return writeAcidPhrase(rng, pool);
 }
 
 /** A line for one of the modes of the Lead module: two or four bars. */

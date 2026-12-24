@@ -6,13 +6,17 @@
 //  - room: one short reverb behind the dry parts, each sent to it by its own amount (a mixer as the send desk);
 //  - stir: the slow filter sweeps on tune and chords swing further;
 //  - setLevels: the starting balance per role; the app's auto-mix (mixdown.ts) corrects it for the take it has heard;
-//  - openUp: the hats and the tune get brighter through the song's sections.
+//  - slim: a rack that came out too large loses its least important layers (slim.ts);
+//  - openUp: the hats and the tune get brighter through the song's sections;
+//  - rides: the filter of the bass line and the echo, played by hand (movement.ts).
 // Draws from its own forked Rngs only. Locked modules, the parts already there and a master the user changed stay as they are.
 import type { Genre } from '../genres';
 import { alongside } from '../parts';
 import { createEmptyPatch, createModule, newId } from '../patch';
 import type { Rng } from '../rng';
 import type { AutoLane, Cable, MasterState, ModuleState, ModuleType, Patch } from '../types';
+import { moves, rides } from './movement';
+import { slim } from './slim';
 import { fader, mixKnobs, roleOffset, turnKnobs, type MixRole } from './mixdown';
 
 const HARD = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat'];
@@ -35,7 +39,7 @@ function shape(m: ModuleState, fam: string): P | null {
   const [lo, hi] = hard ? [0.32, 0.75] : fam === 'ambient' ? [0.3, 0.9] : [0.32, 0.7];
   const dirt = hard ? 0.55 : 0.35;
   const short = (k: string, d: number) => r3(clamp(val(m, k, d) * len, lo, hi));
-  const air = fam === 'dub' || fam === 'ambient' ? 0 : SOFT.includes(fam) ? 0.12 : 0.2;
+  const air = ['dub', 'ambient', 'dnb', 'ukg'].includes(fam) ? 0 : SOFT.includes(fam) ? 0.12 : 0.2;
   const bright = (k: string) => r3(Math.min(0.9, val(m, k, 0.5) + air));
   switch (m.type) {
     case 'drums': return { kickDecay: short('kickDecay', 0.45), kickDrive: r3(val(m, 'kickDrive', 0.2) * dirt), hatTone: bright('hatTone'), hatDecay: r3(Math.min(0.7, val(m, 'hatDecay', 0.3) * 1.2)) };
@@ -293,6 +297,8 @@ export function finish(p: Patch, before: Patch, g: Genre, rng: Rng, whole = true
   q = stir(q, fresh);
   q = pump(q, fam, fresh, rng.fork(0x90b9a3c5));
   q = room(q, fam, fresh, rng.fork(0x2007be11));
+  q = slim(q, fresh);
   q = openUp(q, fam, fresh, rng.fork(0x0be4a9c7));
+  if (moves(g)) q = rides(q, fresh, rng.fork(0x51de5a1e));
   return { ...q, master: finishedMaster(before.master) };
 }

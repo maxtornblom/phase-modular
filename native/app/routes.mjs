@@ -63,6 +63,12 @@ export function routeCables(modules, cables) {
     return out
 }
 
+/** A hanging cable: the two control points of its curve, straight under the jacks; the longer the cable, the deeper it sags. */
+export function hang(x1, y1, x2, y2) {
+    const sag = 18 + Math.min(130, Math.hypot(x2 - x1, y2 - y1) * 0.2), dx = (x2 - x1) * 0.12
+    return [x1 + dx, y1 + sag + Math.max(0, y2 - y1) * 0.35, x2 - dx, y2 + sag + Math.max(0, y1 - y2) * 0.35]
+}
+
 /** An SVG path along the points with round corners. */
 export function rounded(pts) {
     let d = "M" + pts[0][0] + " " + pts[0][1]

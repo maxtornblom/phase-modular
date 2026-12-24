@@ -3,7 +3,7 @@
 # Usage: scripts/qt-tests.sh   (build first: see NATIVE_UI_PLAN.md)
 set -u
 cd "$(dirname "$0")/.."
-BIN=native/build/app/phase
+BIN=${BIN:-native/build/app/phase}
 LOGIC=--logic=native/app/data/logic.js
 export QT_QPA_PLATFORM=offscreen
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -20,7 +20,7 @@ run() { # three at a time, reported in order at the end
   check "$(printf %02d $n)" "$@" &
 }
 run "engine, files, autosave, export, notes, saved racks" "saved rack added" --check
-run "rack: drag, zoom, cables, menus, list" "wheel on empty rack" --drag-test --fresh
+run "rack: drag, zoom, cables, menus, list" "wheel on empty rack" --drag-test --fresh --sidebar=open
 run "rack: marquee, multi-select, group drag, delete, duplicate" "multiselect: all ok" --multiselect-test --fresh
 run "rack: hovering a cable lights both jacks" "cable hover: all ok" --cable-hover-test --fresh
 run "dialog open: wheel does not zoom the rack" "(unchanged)" --dialog-wheel-test --fresh --dialog=settings
@@ -29,7 +29,8 @@ run "arrange: move, delete, loop, draw" "draw tool at the end of lane 0: clips (
 run "automation: knob menu, lane click / drag / double-click / marquee" "automation: all ok" --automation-test --fresh --panels=racks,arrange
 run "acid panel: dial, switches, wave" "acid panel: all ok" --acid-test --fresh
 run "module panels: knob, slider, switch, selector, step cells" "panels: all ok" --panel-test --fresh
-run "window: sound display switch, left column, views, voice buttons" "gui: all ok" --gui-test --fresh
+run "top bar, random panel, module groups: clicks" "topbar: all ok" --topbar-test --fresh --size=1400x860
+run "window: sound display switch, left column, views, voice buttons" "gui: all ok" --gui-test --fresh --sidebar=open
 export PHASE_AUDITION_LOG=1 QT_ASSUME_STDERR_HAS_CONSOLE=1
 run "random: candidates heard, their roles mixed to about -14 LUFS" "mix kick .* hats .* bass .*whole -1[345]" "--render=$TMP/takes" --genres=minimal --takes=1 --bars=1 --seed=5 --audition=2
 wait

@@ -18,7 +18,7 @@ type Mix = Partial<Record<VoiceName, number>>;
 
 const BASS_MIX: Record<string, Mix> = {
   minimal: { solo: 4, shelf: 2, fm: 2, string: 2, acid: 1 },
-  detroit: { solo: 3, fm: 3, acid: 2, howl: 1, shelf: 2 },
+  detroit: { solo: 4, fm: 3, acid: 1, howl: 1, shelf: 2 },
   melodic: { solo: 4, shelf: 2, swarm: 2, fm: 2, acid: 1 },
   industrial: { solo: 2, howl: 4, acid: 2, fm: 2, gargle: 1 },
   berlin: { solo: 3, howl: 3, acid: 2, fm: 2 },
@@ -32,8 +32,8 @@ const BASS_MIX: Record<string, Mix> = {
   krautrock: { solo: 4, fm: 2, shelf: 1 },
   italo: { solo: 3, fm: 2, swarm: 2, acid: 1 },
   minimalwave: { solo: 3, fm: 2, acid: 2, shelf: 1 },
-  dnb: { swarm: 4, gargle: 3, howl: 2, solo: 2 },
-  ukg: { solo: 3, fm: 3, gargle: 2, string: 1 },
+  dnb: { swarm: 5, gargle: 3, howl: 3, solo: 1 },
+  ukg: { solo: 2, fm: 4, gargle: 2, swarm: 2 },
   ebm: { acid: 3, howl: 2, fm: 2, solo: 2 },
   bigbeat: { gargle: 2, howl: 2, acid: 2, solo: 2 },
   dub: { solo: 6, string: 1 },
@@ -74,9 +74,9 @@ const TONES: Record<string, (R: (a: number, b: number) => number, rng: Rng) => P
   dirty: (R, rng) => ({ wave: rng.pick(['saw', 'square']), cutoff: R(260, 750), res: R(3, 8), envAmt: R(0.3, 0.7), decay: R(0.1, 0.25), drive: R(0.6, 0.95) }),
 };
 const TONE_MIX: Record<string, string[]> = {
-  minimal: ['round', 'round', 'pluck', 'rubber'], detroit: ['pluck', 'rubber', 'open'], melodic: ['pluck', 'open', 'round'], industrial: ['dirty', 'dirty', 'pluck'], berlin: ['pluck', 'dirty', 'rubber'],
+  minimal: ['round', 'round', 'pluck', 'rubber'], detroit: ['pluck', 'pluck', 'rubber', 'round'], melodic: ['pluck', 'open', 'round'], industrial: ['dirty', 'dirty', 'pluck'], berlin: ['pluck', 'dirty', 'rubber'],
   deephouse: ['round', 'round', 'rubber', 'pluck'], proghouse: ['pluck', 'open', 'rubber'], trance: ['pluck', 'open'], ambient: ['round'], synthpop: ['open', 'pluck', 'rubber'], electro: ['pluck', 'rubber', 'open'],
-  motorik: ['open', 'pluck'], krautrock: ['open', 'open', 'pluck'], italo: ['open', 'pluck'], minimalwave: ['pluck', 'rubber', 'dirty'], dnb: ['dirty', 'open', 'round'], ukg: ['round', 'rubber', 'pluck'], ebm: ['dirty', 'pluck'],
+  motorik: ['open', 'pluck'], krautrock: ['open', 'open', 'pluck'], italo: ['open', 'pluck'], minimalwave: ['pluck', 'rubber', 'dirty'], dnb: ['dirty', 'open'], ukg: ['open', 'rubber', 'pluck'], ebm: ['dirty', 'pluck'],
   bigbeat: ['dirty', 'rubber'], chaos: ['dirty', 'rubber', 'open', 'pluck'],
 };
 /** One of the tones a style's plain bass has (none: the style sets its own, as dub does). */
@@ -107,6 +107,8 @@ const OVER_SUB: Record<Exclude<VoiceName, 'solo'>, number> = { fm: 1, shelf: 0.8
 const OVER_BODY: Record<Exclude<VoiceName, 'solo'>, number> = { fm: 0.85, shelf: 0.45, string: 0.65, howl: 0.48, gargle: 0.4, swarm: 0.55, acid: 0.3, bell: 0.65 };
 /** Styles whose bass is heard in the middle as much as at the bottom. */
 const MID_BASS = ['dnb', 'ukg', 'bigbeat', 'ebm', 'chaos'];
+/** Styles that are mostly kick and sub: what plays over the sub is a shade, not a second lead. */
+const LOW_END = ['detroit', 'berlin'];
 /** A part's mixer: level of the sub, and its MASTER. */
 const SUB_LEVEL = 0.42;
 
@@ -118,7 +120,8 @@ function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: 
   };
   const hard = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'dnb'].includes(fam);
   const mid = MID_BASS.includes(fam);
-  const level = low ? r2(Math.min(1, OVER_SUB[name] * (mid ? 1.45 : 1))) : OVER_BODY[name];
+  const growls = low && ['dnb', 'ukg'].includes(fam);
+  const level = low ? r2(Math.min(1, OVER_SUB[name] * (mid ? 1.45 : LOW_END.includes(fam) ? 0.6 : 1))) : OVER_BODY[name];
   /** Behind a low pass gate that each note plucks. */
   const plucked = (src: ModuleState, resp: number): Made => {
     const gate = mod('lpg', { resp, mode: 'both' });
@@ -126,10 +129,20 @@ function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: 
   };
   /** A bass source that has its own bottom loses it: the sub is the Bass module's. */
   const lean = (x: Made, cutoff: number): Made => {
-    if (!low) return x;
+    if (!low || growls) return x;
     const hp = mod('highpass', { cutoff: Math.round(cutoff), res: 0 });
     return { ...x, modules: [...x.modules, hp], wires: [...x.wires, [x.out, 'out', hp, 'in']], out: hp };
   };
+  /** The growl: what the note is made of, overdriven above the clean sub. */
+  const growl = (x: Made): Made => {
+    if (!growls) return x;
+    const dirt = mod('distortion', { mode: rng.pick(['hard', 'fold', 'tube']), drive: fam === 'dnb' ? R(0.5, 0.75) : R(0.35, 0.6), tone: Math.round(rng.range(4000, 7500)), mix: R(0.7, 1), level: 0.7 });
+    const hp = mod('highpass', { cutoff: Math.round(rng.range(300, 420)), res: 0 });
+    return { ...x, modules: [...x.modules, dirt, hp], wires: [...x.wires, [x.out, 'out', dirt, 'in'], [dirt, 'out', hp, 'in']], out: hp, level: r2(x.level * 0.45) };
+  };
+  return growl(source());
+
+  function source(): Made {
   switch (name) {
     case 'fm': return plucked(mod('foldpair', { coarse: low ? rng.pick([0, 12, 12]) : 0, ratiob: rng.pick([12, 0, 19, 24]), fmamt: R(0.12, hard ? 0.55 : 0.4), foldamt: R(0.1, hard ? 0.6 : 0.45), shapeb: R(0, 0.3), age: R(0, 0.2) }), low ? R(0.2, 0.5) : R(0.3, 0.7));
     case 'shelf': return plucked(mod('waveshelf', { shelf: rng.int(0, 15), wavepos: R(0.1, 0.8), coarse: low ? 12 : 0, crush: rng.chance(0.2) ? R(0.1, 0.3) : 0, age: R(0, 0.2), level: 0.8 }), low ? R(0.25, 0.5) : R(0.35, 0.75));
@@ -159,6 +172,7 @@ function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: 
       const s = mod('acid', { wave: rng.pick(['saw', 'saw', 'square']), cutoff: Math.round(rng.range(280, 900)), res: R(5, 13), envAmt: R(0.45, 0.9), decay: R(0.1, 0.3), drive: R(0.25, 0.7), glide: R(0.04, 0.08), level: 0.8 });
       return lean({ modules: [s], wires: [], notes: [[s, 'cv']], out: s, level }, rng.range(110, 150));
     }
+  }
   }
 }
 

@@ -74,8 +74,8 @@ Item {
         function onPositionChanged(id, x, y) { root.pos[id] = { x: x, y: y }; root.posChanged() }
     }
 
-    readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55", gate: "#e0507a" })
-    readonly property real zMin: 0.25
+    readonly property var signalColors: ({ audio: "#F59B42", note: "#5AAEE6", mod: "#A88BEA", clock: "#62C27C", gate: "#EE6F9A" })
+    readonly property real zMin: 0.18
     readonly property real zMax: 1.6
 
     property real topInset: 46   // room for the rack tabs above the rack
@@ -188,9 +188,7 @@ Item {
         const a = jack(c.from.module, c.from.port), b = jack(c.to.module, c.to.port)
         if (!a || !b) return null
         if (Prefs.straightCables) return [[a.x, a.y], [b.x, b.y]]
-        const sag = Math.min(170, Math.hypot(b.x - a.x, b.y - a.y) * 0.3) + 30
-        const dx = (b.x - a.x) * 0.25
-        const x1 = a.x + dx, y1 = a.y + sag, x2 = b.x - dx, y2 = b.y + sag
+        const [x1, y1, x2, y2] = Routes.hang(a.x, a.y, b.x, b.y)
         const pts = []
         for (let i = 0; i <= 24; ++i) {
             const t = i / 24, u = 1 - t
@@ -333,16 +331,16 @@ Item {
     function addNote() { const c = centre(); engine.act("notes.add", [c.x - 90, c.y - 40]) }
     function centre() { return { x: (width / 2 - panX) / zoom, y: (height / 2 - panY) / zoom } }
 
-    function fit(minZoom) {   // minZoom: how far it may zoom out (default 0.25: the whole rack)
+    function fit(minZoom) {   // minZoom: how far it may zoom out (default 0.18: the whole rack)
         if (!layout || layout.length === 0 || width <= 0 || height <= 0) return
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
         for (const m of layout) {
             x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y)
             x1 = Math.max(x1, m.x + m.w); y1 = Math.max(y1, m.y + m.h)
         }
-        x0 -= 60; y0 -= 40; x1 += 60; y1 += 40
-        const h = height - topInset - 70   // (keeps the rack clear of the floating toolbar at the bottom)
-        const z = Math.max(minZoom === undefined ? 0.25 : minZoom, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
+        x0 -= 40; y0 -= 40; x1 += 40; y1 += 60   // (and the cables hanging from the last row)
+        const h = height - topInset
+        const z = Math.max(minZoom === undefined ? 0.18 : minZoom, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
         zoom = z
         panX = (width - (x1 - x0) * z) / 2 - x0 * z
         panY = topInset + (h - (y1 - y0) * z) / 2 - y0 * z
@@ -360,8 +358,10 @@ Item {
         userMoved = true
     }
 
+
     Item { // dotted grid, panned and zoomed with the world (24 unit spacing like the web canvas)
         id: grid
+        objectName: "rack-grid"
         readonly property real tile: 96 * root.zoom   // one major square of four minor ones
         clip: true; anchors.fill: parent
         Image {
@@ -394,6 +394,17 @@ Item {
             ModuleBox { required property var modelData; info: modelData; engine: root.engine; rack: root; pos: root.pos[modelData.id] }
         }
 
+        Repeater { // the outlines of the selected modules, over their neighbours and under the cables
+            model: root.layout.filter(m => root.selection[m.id] === true)
+            Rectangle {
+                required property var modelData
+                readonly property var q: root.pos[modelData.id] || modelData
+                readonly property real w: Math.max(3, 2 / root.zoom)
+                x: q.x - w; y: q.y - w; width: modelData.w + 2 * w; height: modelData.h + 2 * w
+                radius: 3; color: "transparent"; border.width: w + 1; border.color: Skin.familyOf[modelData.type] === "filter" ? "#FFFFFF" : Skin.accent
+            }
+        }
+
         CableLine { // the cable in the hand
             visible: root.pending !== null
             readonly property var a: root.pending ? root.jack(root.pending.module, root.pending.port) : null
@@ -411,7 +422,7 @@ Item {
             readonly property var q: m ? root.pos[m.id] || m : null
             visible: m !== null && opacity > 0
             x: q ? q.x - 7 : 0; y: q ? q.y - 7 : 0; width: m ? m.w + 14 : 0; height: m ? m.h + 14 : 0
-            radius: 8; color: "transparent"; border.width: 4; border.color: Theme.accent; opacity: 0
+            radius: 4; color: "transparent"; border.width: Math.max(6, 3 / root.zoom); border.color: Skin.canvasInk; opacity: 0
             SequentialAnimation on opacity {
                 id: litAnim
                 running: false
@@ -513,7 +524,7 @@ Item {
         x: root.marquee ? root.marquee.x : 0; y: root.marquee ? root.marquee.y : 0
         width: root.marquee ? root.marquee.w : 0; height: root.marquee ? root.marquee.h : 0
         z: 50
-        color: Qt.rgba(1, 0.35, 0.12, 0.10); border.width: 1; border.color: Qt.rgba(1, 0.35, 0.12, 0.8)
+        radius: 4; color: Qt.rgba(Skin.canvasInk.r, Skin.canvasInk.g, Skin.canvasInk.b, 0.12); border.width: 2; border.color: Skin.canvasInk
     }
 
     WheelHandler {
@@ -544,51 +555,5 @@ Item {
         else if (e.key === Qt.Key_D && (e.modifiers & Qt.ControlModifier) && selectionCount > 0) duplicateSelection()
         else return
         e.accepted = true
-    }
-
-    Rectangle { // the floating toolbar at the bottom: master chain, zoom, fit, note, cable opacity
-        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 12 }
-        height: 40; width: tb.width + 12; radius: 8
-        color: Theme.panel; border.width: 1; border.color: Theme.line
-        Row {
-            id: tb
-            x: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            component TbBtn: Rectangle {
-                id: tbb
-                property string text: ""
-                property string icon: ""
-                property bool on: false
-                signal clicked
-                width: Math.max(30, tl.implicitWidth + 16); height: 28; radius: 5
-                color: on ? Theme.accent : tm.containsMouse ? Theme.surface : "transparent"
-                Text { id: tl; visible: tbb.icon === ""; anchors.centerIn: parent; text: tbb.text; color: tbb.on ? "white" : Theme.text; font.pixelSize: 13 }
-                Icon { visible: tbb.icon !== ""; anchors.centerIn: parent; name: tbb.icon; size: 16; color: tbb.on ? "white" : Theme.text }
-                readonly property bool hovered: tm.containsMouse
-                MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; onClicked: tbb.clicked() }
-            }
-            TbBtn { text: "Master"; on: root.rackView === "master"; onClicked: root.engine.act(root.rackView === "master" ? "showRack" : "openMasterChain", root.rackView === "master" ? ["main"] : []) }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
-            TbBtn { icon: "cursor"; on: root.tool === "select"; onClicked: root.tool = "select"; ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Select: drag on empty canvas to select several (V)" }
-            TbBtn { icon: "hand"; on: root.tool === "hand"; onClicked: root.tool = "hand"; ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Hand: drag to pan (H). Middle button or Alt+drag always pans" }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
-            TbBtn { text: "−"; onClicked: root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom / 1.2) }
-            Text { anchors.verticalCenter: parent.verticalCenter; width: 44; horizontalAlignment: Text.AlignHCenter; text: Math.round(root.zoom * 100) + "%"; color: Theme.dim; font.pixelSize: 11 }
-            TbBtn { text: "+"; onClicked: root.zoomAt(Qt.point(root.width / 2, root.height / 2), root.zoom * 1.2) }
-            TbBtn { icon: "fit"; onClicked: { root.userMoved = false; root.fit() } }
-            TbBtn { icon: "tidy"; onClicked: root.tidy(); ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: "Tidy: lay the modules out in rows (T)" }
-            TbBtn { icon: Prefs.tidyCables ? "lanes" : "hang"; onClicked: root.engine.setSetting("cableStyle", Prefs.tidyCables ? "curved" : "tidy"); ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: Prefs.tidyCables ? "Let the cables hang (L)" : "Tidy cables: each in its own lane between the rows (L)" }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 20; color: Theme.line }
-            TbBtn { icon: "file"; onClicked: root.addNote() }
-            Item { // cable opacity
-                anchors.verticalCenter: parent.verticalCenter; width: 134; height: 30
-                Text { x: 2; anchors.verticalCenter: parent.verticalCenter; text: "~"; color: Theme.dim; font.pixelSize: 16 }
-                Rectangle { x: 22; anchors.verticalCenter: parent.verticalCenter; width: 70; height: 3; radius: 2; color: Theme.pressed
-                    Rectangle { width: parent.width * ((Prefs.cableAlpha - 0.2) / 0.8); height: parent.height; radius: 2; color: Theme.text }
-                    Rectangle { x: parent.width * ((Prefs.cableAlpha - 0.2) / 0.8) - 6; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: Theme.text }
-                    MouseArea { anchors.fill: parent; anchors.margins: -8; function set(m) { Prefs.cableAlpha = 0.2 + 0.8 * Math.max(0, Math.min(1, m.x / width)) } onPressed: (m) => set(m); onPositionChanged: (m) => { if (pressed) set(m) } }
-                }
-                Text { x: 100; anchors.verticalCenter: parent.verticalCenter; text: Math.round(Prefs.cableAlpha * 100) + "%"; color: Theme.dim; font.pixelSize: 11 }
-            }
-        }
     }
 }

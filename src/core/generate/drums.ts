@@ -174,27 +174,26 @@ export function generateDrums(rng: Rng, style: string): DrumPattern {
       rng.pick([[13, 14, 15], [10, 11, 14, 15], [7, 15], [3, 6, 11, 14], [12, 13, 14, 15], [5, 6, 13, 14]]).forEach((s, k) => set('perc', s, rng.range(0.55, 0.8), 0.5 + k * 0.12));
       break;
     case 'jungle':
-      // broken amen-style: displaced kick, ghost snares, busy 16th hats
+      // after the great breaks: a kick that answers itself around the snares, ghost strokes, hats that push
       set('kick', 0, 1, 1);
-      set('kick', rng.pick([10, 11]), rng.range(0.8, 1), 0.9);
-      if (rng.chance(0.5)) set('kick', rng.pick([6, 7]), rng.range(0.5, 0.75), 0.75);
+      for (const s of rng.pick([[10], [2, 10], [10, 11], [6, 10], [3, 10], [2, 10, 11], [10, 13], [7, 10]])) set('kick', s, s === 10 ? 1 : rng.range(0.7, 0.95), s === 10 ? 0.95 : 0.78);
       backbeat('snare', 1);
-      sprinkle('snare', 3, 0.2, 0.55, [4, 12]);
-      sixteenths('chh', 0.6, 0.25);
-      sprinkle('ohh', 2, 0.4, 0.75);
-      sprinkle('perc', 3, 0.35, 0.8, [0, 8]);
+      for (const s of rng.pick([[7, 9], [7, 9, 15], [9, 14], [7, 15], [9], [6, 9, 15]])) set('snare', s, rng.range(0.6, 0.85), rng.range(0.3, 0.45));
+      if (rng.chance(0.5)) for (let s = 0; s < len; s++) set('chh', s, s % 2 === 0 ? 1 : rng.range(0.4, 0.75), s % 4 === 2 ? 0.85 : s % 2 === 0 ? 0.65 : 0.35);
+      else for (const s of rng.pick([[0, 2, 4, 6, 7, 8, 10, 12, 14, 15], [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], [2, 3, 6, 7, 10, 11, 14, 15]])) set('chh', s, 0.95, s % 2 ? 0.4 : s % 4 === 2 ? 0.85 : 0.6);
+      for (const s of rng.pick([[14], [10], [6, 14], [2], [7]])) set('ohh', s, 0.75, 0.7);
+      for (const s of rng.pick([[3, 11], [5, 13], [6, 11, 14], [2, 9], [7, 10, 15]])) set('perc', s, rng.range(0.55, 0.85), rng.range(0.45, 0.75));
       break;
     case 'ukg':
-      // 2-step garage: displaced kick, snap clap, syncopated hats
+      // 2-step: nothing where the third kick should be, the hats skip into the claps, a rim or wood block in the gaps
       set('kick', 0, 1, 1);
-      set('kick', 10, rng.range(0.85, 1), 0.9);
-      if (rng.chance(0.5)) set('kick', rng.pick([3, 6]), rng.range(0.4, 0.7), 0.7);
+      for (const s of rng.pick([[10], [10], [7, 10], [10, 15], [3, 10], [6, 10], [10, 13]])) set('kick', s, s === 10 ? 1 : rng.range(0.6, 0.85), s === 10 ? 0.92 : 0.68);
       backbeat('clap', 1);
-      if (rng.chance(0.4)) set('snare', rng.pick([9, 13]), rng.range(0.4, 0.7), 0.7);
-      offHats('ohh', rng.range(0.7, 1));
-      for (let s = 0; s < len; s += 2) set('chh', s, rng.range(0.5, 0.9), 0.65);
-      sprinkle('chh', 3, 0.25, 0.55);
-      sprinkle('perc', 2, 0.4, 0.75, [0, 10]);
+      if (rng.chance(0.5)) backbeat('snare', 0.85);
+      for (const s of rng.pick([[7], [15], [9, 15], [7, 11], [13]])) set('snare', s, rng.range(0.6, 0.85), rng.range(0.35, 0.5));
+      for (const s of rng.pick([[2, 3, 6, 7, 10, 13, 14, 15], [1, 2, 5, 6, 9, 10, 14, 15], [2, 6, 7, 10, 11, 14], [0, 2, 3, 6, 8, 10, 11, 14], [2, 3, 5, 6, 10, 11, 13, 14]])) set('chh', s, 0.95, s % 4 === 2 ? 0.85 : 0.5);
+      for (const s of rng.pick([[2, 6, 10, 14], [2, 10], [6, 14], [14], [10]])) set('ohh', s, 0.85, 0.72);
+      for (const s of rng.pick([[3, 6, 11], [1, 7, 9, 14], [5, 11, 13], [3, 9], [7, 15], [6, 11, 14]])) set('perc', s, rng.range(0.7, 0.95), rng.range(0.45, 0.75));
       break;
     case 'ebm':
       // marching EBM: kick on 1 and 3 with pickups, hard snare

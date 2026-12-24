@@ -143,6 +143,8 @@ const BALANCE: Record<string, Partial<Balance>> = {
   dub: { snare: -9, hats: -15, bass: -2, lead: -7.5, pad: -9.5, atmos: -20 },
   acid: { bass: -2.5, lead: -12, rumble: -12 },
   industrial: { bass: -4.5, rumble: -14 },
+  detroit: { bass: -2.2, lead: -12, pad: -15, perc: -15 },
+  berlin: { bass: -2.8, pad: -14, perc: -15 },
   minimal: { lead: -11, pad: -14, atmos: -18 },
   melodic: { lead: -7, pad: -8 },
   proghouse: { lead: -7, pad: -9 },
@@ -151,8 +153,8 @@ const BALANCE: Record<string, Partial<Balance>> = {
   electro: { snare: -5, bass: -4, lead: -9, pad: -14 },
   synthpop: { snare: -5, lead: -6, pad: -9 },
   italo: { snare: -6, lead: -7, pad: -9 },
-  dnb: { snare: 0, hats: -6.5, perc: -10.5, bass: -3.5, lead: -5.5, pad: -8.5 },
-  ukg: { snare: -2, hats: -6.5, perc: -10.5, bass: -4, lead: -6, pad: -7.5 },
+  dnb: { snare: -2.5, hats: -6.5, perc: -8.5, bass: -0.5, lead: -4, pad: -10.5 },
+  ukg: { snare: -2.5, hats: -6.5, perc: -8.5, bass: -1.5, lead: -4.5, pad: -9 },
 };
 export const roleTarget = (role: MixRole, family: string): number => BALANCE[family]?.[role] ?? CLUB[role];
 /** How far the style wants a role from where most club tracks have it. */

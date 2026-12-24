@@ -10,7 +10,7 @@ Item {
     property int playing: -1
     function v(id, d) { return vals[id] !== undefined ? Number(vals[id]) : d }
 
-    Rectangle { anchors.fill: parent; radius: 3; color: Theme.display; border.width: 1; border.color: Theme.displayLine }
+    PanelPlate { anchors.fill: parent }
 
     readonly property real lo: 20
     readonly property real hi: 20000
@@ -54,13 +54,13 @@ Item {
     }
     Repeater { // 100, 1k, 10k
         model: root.curve ? [100, 1000, 10000] : []
-        Rectangle { required property real modelData; x: root.fx(modelData); y: 4; width: 1; height: root.height - 8; color: Theme.displayLine }
+        Rectangle { required property real modelData; x: root.fx(modelData); y: 4; width: 1; height: root.height - 8; color: Skin.cell }
     }
     Shape {
         visible: root.points.length > 0
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
-        ShapePath { strokeColor: Theme.ringOn; strokeWidth: 1.8; fillColor: "transparent"; joinStyle: ShapePath.RoundJoin; PathPolyline { path: root.points } }
+        ShapePath { strokeColor: Skin.led; strokeWidth: 2; fillColor: "transparent"; joinStyle: ShapePath.RoundJoin; PathPolyline { path: root.points } }
     }
     Flow { // Euclid: one cell a step, filled where it plays
         visible: root.kind === "euclid"
@@ -73,9 +73,9 @@ Item {
             Rectangle {
                 required property int index
                 readonly property int j: (((index + Math.round(root.v("rotate", 0))) % parent.n) + parent.n) % parent.n
-                width: parent.cw; height: 13; radius: 1.5
-                color: (j * parent.k) % parent.n < parent.k ? Theme.cellOn : Theme.cell
-                border.width: root.playing === index ? 2 : 1; border.color: root.playing === index ? Theme.accent : Theme.cellLine
+                width: parent.cw; height: 13; radius: 2.5
+                color: (j * parent.k) % parent.n < parent.k ? Skin.cellOn : Skin.cell
+                border.width: root.playing === index ? 2 : 0; border.color: Skin.lit
             }
         }
     }

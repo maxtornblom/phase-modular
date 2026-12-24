@@ -26,7 +26,7 @@ Item {
     Rectangle {
         x: root.mx; y: root.my
         width: 220; height: Math.min(col.height + 12, root.height - root.my - 8)
-        radius: 7
+        radius: 12
         color: Theme.panel
         border.width: 1; border.color: Theme.border
 
@@ -50,7 +50,7 @@ Item {
                     Text { visible: row.modelData.heading !== undefined; x: 8; y: 6; text: row.modelData.heading || ""; color: Theme.dim; font.pixelSize: 11; font.weight: Font.DemiBold }
                     Rectangle {
                         visible: row.modelData.label !== undefined
-                        anchors.fill: parent; radius: 5
+                        anchors.fill: parent; radius: 8
                         color: mouse.containsMouse && !row.modelData.disabled ? Theme.hover : "transparent"
                         Text {
                             x: 8; anchors.verticalCenter: parent.verticalCenter

@@ -25,12 +25,12 @@ Sheet {
 
         Rectangle { // what's new
             id: news
-            x: 16; y: 16; width: 210; height: parent.height - 32; radius: 7; color: Theme.panel
+            x: 16; y: 16; width: 210; height: parent.height - 32; radius: 12; color: Theme.panel
             Column {
                 x: 16; y: 16; width: parent.width - 32; spacing: 10
                 Text { text: "What's new"; color: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.text2; font.pixelSize: 13; text: "A hundred modules. New ones shape gates and envelopes, talk, stutter, freeze and loop: look for Gargle, Stairwell, Frost, Big Air and Round Tape in the left column." }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 12; text: "Click beside the search field and Space plays again. Noise and drones now wait for Play.\n\nTip: pick a style, press Random, then use the part buttons to change one part at a time." }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.text2; font.pixelSize: 13; text: "A new look. Every module is a metal front panel now, the list on the left shows pictures of them, and the mixer and the Arrange view are redrawn to match." }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: 12; text: "Drum & Bass and UK Garage have livelier drums, and acid lines run over four bars.\n\nTip: pick a style, press Random, then click a part to change only that one." }
             }
         }
 
@@ -44,7 +44,7 @@ Sheet {
                     Rectangle {
                         required property var modelData
                         required property int index
-                        width: (starts.width - 20) / 3; height: 60; radius: 7
+                        width: (starts.width - 20) / 3; height: 60; radius: 12
                         color: modelData.primary ? "#ff5a1f" : am.containsMouse ? Theme.hover : Theme.panel
                         Column {
                             x: 14; anchors.verticalCenter: parent.verticalCenter
@@ -69,7 +69,7 @@ Sheet {
                     model: [{ id: "recent", l: "Recent" }, { id: "demos", l: "Demos" }]
                     Rectangle {
                         required property var modelData
-                        width: tl.implicitWidth + 24; height: 28; radius: 5
+                        width: tl.implicitWidth + 24; height: 28; radius: 8
                         color: root.tab === modelData.id ? Theme.selected : "transparent"
                         Text { id: tl; anchors.centerIn: parent; text: modelData.l; color: root.tab === modelData.id ? Theme.text : Theme.dim; font.pixelSize: 13 }
                         MouseArea { anchors.fill: parent; onClicked: root.tab = modelData.id }
@@ -90,7 +90,7 @@ Sheet {
                         Rectangle {
                             required property var modelData
                             required property int index
-                            width: (grid.width - 20) / 3; height: 142; radius: 7
+                            width: (grid.width - 20) / 3; height: 142; radius: 12
                             color: cm.containsMouse ? Theme.hover : Theme.panel
                             RackThumb { x: 1; y: 1; width: parent.width - 2; height: 92; rack: modelData.thumb }
                             Text { x: 12; y: 98; width: parent.width - 24; text: modelData.name; color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }

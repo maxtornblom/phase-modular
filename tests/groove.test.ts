@@ -1,9 +1,11 @@
+import { acidFlatness, writeAcidPhrase } from '../src/core/generate/phrases';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { crowding, sounding, toScale, writeBass, writeLead } from '../src/core/generate/lines';
 import { fader, faderKnob, mixKnobs, mixStems } from '../src/core/generate/mixdown';
 import { addPartSetup, buildSetup } from '../src/core/generate/setup';
 import { dress, type VoiceName } from '../src/core/generate/sounds';
 import { kickPitch } from '../src/core/generate/rumble';
+import { MOST_MODULES } from '../src/core/generate/slim';
 import { BUILTIN_GENRES, getGenre } from '../src/core/genres';
 import { deskOf, desks, dissolvePart, voiceOfPart } from '../src/core/parts';
 import { createEmptyPatch, parsePatch, serializePatch } from '../src/core/patch';
@@ -226,4 +228,128 @@ it('the same seed gives the same rack', () => {
     return JSON.stringify([p.modules.map((m) => [m.type, m.params, m.pattern, m.x, m.y]), p.cables.map((c) => [at.get(c.from.module), c.from.port, at.get(c.to.module), c.to.port])]);
   };
   for (const id of styles) expect(shape(make(id, 77))).toBe(shape(make(id, 77)));
+});
+
+describe('acid lines', () => {
+  const bars = (p: NotePattern) => Array.from({ length: p.length / 16 }, (_, b) => p.steps.slice(b * 16, b * 16 + 16));
+  const key = (b: NotePattern['steps']) => b.map((s) => (s.w > 0 ? `${s.deg}/${s.oct}/${s.acc}/${s.slide}` : '-')).join();
+  const lines = racks.filter((r) => r.id === 'acid').map(({ p }) => ({ p, m: byType(p, 'acidseq') ?? byType(p, 'bass')! }));
+
+  it('develop over four bars: no two the same, all of one family', () => {
+    for (const { m } of lines) {
+      const line = m.pattern as NotePattern;
+      expect(line.length).toBe(64);
+      if (m.type === 'acidseq') expect(m.params.length).toBe(64);
+      const four = bars(line);
+      expect(new Set(four.map(key)).size).toBe(4);
+      // the bars that come back keep most of the places of the first one
+      const places = (b: NotePattern['steps']) => b.flatMap((s, i) => (s.w > 0 ? [i] : []));
+      const first = new Set(places(four[0]));
+      expect(Math.max(...four.slice(1).map((b) => places(b).filter((i) => first.has(i)).length / first.size))).toBeGreaterThan(0.7);
+      line.steps.forEach((s, i) => s.slide && expect(s.w > 0 && line.steps[(i + 1) % 64].w > 0).toBe(true)); // a slide has a note to go to
+    }
+    expect(lines.some((l) => l.m.type === 'acidseq')).toBe(true);
+  });
+
+  it('the filter rides open before the drop', () => {
+    for (const { p } of lines) {
+      const ride = p.song.automation!.find((l) => l.param === 'cutoff' && ['acid', 'bass'].includes(p.modules.find((m) => m.id === l.module)!.type))!;
+      expect(ride).toBeDefined();
+      let at = 0;
+      p.song.parts.forEach((s, i) => {
+        at += s.bars;
+        if (i > 0 && s.name !== 'Fill' && /^(Break|Strip)/.test(s.name) && /^(Drop|Full)/.test(p.song.parts[i + 1]?.name ?? '')) {
+          const v = ride.points.filter((x) => x.bar <= at).pop()!.v;
+          expect(v).toBeGreaterThanOrEqual(Number(p.modules.find((m) => m.id === ride.module)!.params.cutoff));
+        }
+      });
+    }
+  });
+
+  it('an Acid Seq holds a bar unless it is told to hold more, and grows by repeating what it has', () => {
+    actions.loadPatch(createEmptyPatch());
+    const id = actions.addModule('acidseq', 0, 0);
+    const now = () => store.get().patch.modules.find((m) => m.id === id)!;
+    const one = (now().pattern as NotePattern).steps;
+    expect([now().params.length, one.length]).toEqual([16, 16]);
+    actions.setParam(id, 'length', 12);
+    expect((now().pattern as NotePattern).steps).toEqual(one);
+    actions.setParam(id, 'length', 40);
+    const more = now().pattern as NotePattern;
+    expect(more.steps).toHaveLength(48);
+    expect(more.steps.slice(16, 32)).toEqual(one);
+    expect(parsePatch(serializePatch(store.get().patch)).modules.find((m) => m.id === id)!.pattern).toEqual(more);
+  });
+});
+
+describe('broken beats', () => {
+  it('have a break behind the drums: ghost strokes around the snares, in the snare role, muted with the drums', () => {
+    for (const { id, p } of racks.filter((r) => ['dnb', 'ukg'].includes(r.id))) {
+      const seq = p.modules.find((m) => m.type === 'drumseq' && p.cables.some((c) => c.from.module === m.id && c.from.port === 'ch' && p.modules.find((x) => x.id === c.to.module)?.type === 'asnare'));
+      expect(seq, id).toBeDefined();
+      const played = p.cables.filter((c) => c.from.module === seq!.id).map((c) => c.to.module);
+      for (const m of played) expect(mixKnobs(p).find((k) => k.module === m)?.role).toBe('snare');
+      const { snare } = (seq!.pattern as { lanes: Record<string, { v: number[]; w: number[] }> }).lanes;
+      expect(snare.w.some((w, s) => w > 0 && s % 4 !== 0 && snare.v[s] < 0.8), id).toBe(true);
+    }
+  });
+
+  it('the kick of a two-step leaves the third beat open', () => {
+    for (const { p } of racks.filter((r) => r.id === 'ukg')) {
+      const d = p.modules.find((m) => (m.type === 'drums' || m.type === 'drumseq') && m.params.style === 'ukg' && (m.pattern as { lanes: Record<string, { w: number[] }> }).lanes.kick.w[0] > 0);
+      if (d) expect((d.pattern as { lanes: Record<string, { w: number[] }> }).lanes.kick.w[8]).toBe(0);
+    }
+  });
+});
+
+describe('movement and size', () => {
+  it('a new sound for a part takes its rides along, and leaves none behind', () => {
+    for (const { id, p } of racks.filter((r) => ['dnb', 'acid', 'detroit', 'trance'].includes(r.id))) {
+      actions.loadPatch(p);
+      const bass = byType(p, 'bass');
+      if (!bass) continue;
+      actions.rollPart('bass', 'replace');
+      const q = store.get().patch;
+      const ids = new Set(q.modules.map((m) => m.id));
+      expect((q.song.automation ?? []).every((l) => ids.has(l.module)), id).toBe(true);
+    }
+  });
+
+  const still = ['acid', 'berlin', 'detroit', 'electro', 'trance', 'dnb', 'ukg'];
+  it('the styles that stood still get a slow modulator, a ride and a throw; every lane has its knob', () => {
+    for (const { id, p } of racks) {
+      for (const l of p.song.automation ?? []) {
+        const m = p.modules.find((x) => x.id === l.module)!;
+        const d = SPECS[m.type].params.find((x) => x.id === l.param)!;
+        expect(d, `${id} ${m.type} ${l.param}`).toBeDefined();
+        for (const [i, pt] of l.points.entries()) {
+          expect(pt.v).toBeGreaterThanOrEqual(d.min!);
+          expect(pt.v).toBeLessThanOrEqual(d.max!);
+          if (i) expect(pt.bar).toBeGreaterThanOrEqual(l.points[i - 1].bar);
+        }
+      }
+      const lanes = (p.song.automation ?? []).map((l) => l.module + l.param);
+      expect(new Set(lanes).size).toBe(lanes.length);
+      if (still.includes(id) && p.song.enabled) expect(lanes.length, id).toBeGreaterThanOrEqual(5);
+    }
+    for (const id of still) expect(racks.filter((r) => r.id === id && r.p.modules.some((m) => ['roamer', 'fourhills', 'threemoons'].includes(m.type))).length, id).toBeGreaterThan(6);
+  });
+
+  it('no rack is larger than a person can read, and none became thin', () => {
+    for (const { id } of racks.slice(0, styles.length)) for (let s = 0; s < 25; s++) {
+      const p = make(id, 900 + s * 31);
+      expect(p.modules.length, id).toBeLessThanOrEqual(MOST_MODULES);
+      const ids = new Set(p.modules.map((m) => m.id));
+      expect(p.cables.every((c) => ids.has(c.from.module) && ids.has(c.to.module))).toBe(true);
+      expect(p.song.parts.every((x) => x.muted.every((m) => ids.has(m)))).toBe(true);
+      expect(new Set(mixKnobs(p).map((k) => k.role)).size, id).toBeGreaterThanOrEqual(id === 'ambient' ? 3 : 5);
+    }
+  });
+});
+
+describe('acid phrases', () => {
+  it('never sit on one note for a bar, and leave room to breathe', () => {
+    for (const pool of [[0, 12, 7], [0, 3, 7, 10], [0, 1, 12, 7], [0, 7, 2, 4, 6]])
+      for (let seed = 1; seed <= 200; seed++) expect(acidFlatness(writeAcidPhrase(new Rng(seed * 6151), pool))).toBeLessThan(0.35);
+  });
 });

@@ -4,7 +4,7 @@ import { Rng } from '../rng';
 import { DRUM_LANES, type DrumPattern, type ModuleState, type NotePattern, type ParamValue } from '../types';
 import { generateDrums } from './drums';
 import type { Tonal } from './lines';
-import { bestOf, musicality, writeAcid } from './phrases';
+import { bestOf, musicality, writeAcid, writeAcidPhrase } from './phrases';
 import { bassTone } from './sounds';
 import { generateBass, generateLead, generateSequence } from './melodic';
 
@@ -13,8 +13,11 @@ const r2 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Note pools of acid lines, in semitones, root first: minor, phrygian, blues, bare fifths and octaves. */
 const ACID_POOLS = [[0, 12, 3, 7, 10], [0, 1, 12, 7], [0, 3, 5, 6, 10], [0, 12, 7], [0, 10, 12, 3], [0, 3, 7, 12, 5]];
-/** A random acid line: a short cell that repeats and turns, octave jumps, accents and slides. */
-export const generateAcidLine = (rng: Rng): NotePattern => writeAcid(rng, rng.pick(ACID_POOLS));
+/** A random acid line: a short cell that repeats and turns, octave jumps, accents and slides. Over several bars: a phrase that develops it. */
+export function generateAcidLine(rng: Rng, bars = 1): NotePattern {
+  const pool = rng.pick(ACID_POOLS);
+  return bars > 1 ? writeAcidPhrase(rng, pool, bars) : writeAcid(rng, pool);
+}
 
 /** A random STEPSEQ / SEQ16 line: notes of a minor scale, a few rests; STEPSEQ also accents and ratchets (the slide flag). */
 export function generateStepLine(rng: Rng, extras: boolean): NotePattern {
@@ -77,7 +80,7 @@ export function regeneratePattern(m: ModuleState, rng: Rng, tonal?: Tonal): Modu
     case 'drumseq':
       return generateDrums(rng, String(p.style));
     case 'acidseq':
-      return generateAcidLine(rng);
+      return generateAcidLine(rng, Math.ceil(Number(p.length ?? 16) / 16));
     case 'stepseq':
     case 'seq16':
       return generateStepLine(rng, m.type === 'stepseq');
@@ -264,9 +267,10 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
   }
   if (['dnb', 'ukg'].includes(g.family ?? g.id)) {
     // broken beats live in the middle: a cracking snare, open chords and leads
-    if (m.type === 'drums') Object.assign(p, { snareTone: R(0.7, 1), hatTone: R(0.2, 0.45), kickDecay: R(0.25, 0.42) }); // (the hats lower, between the snare and the air)
-    if (m.type === 'lead') p.cutoff = R(3000, 8000);
-    if (m.type === 'pad') p.cutoff = R(2200, 5500);
+    if (m.type === 'drums') Object.assign(p, { snareTone: R(0.1, 0.45), hatTone: R(0.2, 0.45), kickDecay: R(0.25, 0.42) }); // (the hats lower, between the snare and the air)
+    if (m.type === 'lead') p.cutoff = R(3500, 9000);
+    // the chords stay out of the way of the bass: an octave up, and open
+    if (m.type === 'pad') Object.assign(p, { cutoff: R(3500, 8000), octave: 4, wave: rng.pick(['saw', 'square']) });
   }
   if ((g.family ?? g.id) === 'chaos') {
     // random note dropping everywhere, wild fast modulation

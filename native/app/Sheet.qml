@@ -27,7 +27,7 @@ Item {
         anchors.centerIn: parent
         width: Math.min(parent.width - 40, root.sheetWidth)
         height: Math.min(parent.height - 40, root.pageHeight + bar.height + (root.hasFoot ? foot.height : 0))
-        radius: 9; color: Theme.bg; border.width: 1; border.color: Theme.border
+        radius: 14; color: Theme.bg; border.width: 1; border.color: Theme.border
         MouseArea { anchors.fill: parent; onWheel: (w) => { w.accepted = true } }   // clicks inside do not close
 
         Rectangle {
@@ -39,7 +39,7 @@ Item {
             Rectangle {
                 id: shut
                 anchors.right: parent.right; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter
-                width: 28; height: 28; radius: 5; opacity: root.busy ? 0.4 : 1; color: xm.containsMouse ? Theme.hover : Theme.surface
+                width: 28; height: 28; radius: 8; opacity: root.busy ? 0.4 : 1; color: xm.containsMouse ? Theme.hover : Theme.surface
                 Icon { anchors.centerIn: parent; name: "x"; size: 13; color: Theme.text }
                 MouseArea { id: xm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.close() }
             }

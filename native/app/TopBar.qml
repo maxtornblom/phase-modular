@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 
 // The slim header over the whole window: name, tempo, transport, position, feel and harmony, files, light / dark.
 Rectangle {
@@ -16,133 +17,169 @@ Rectangle {
     readonly property var noteNames: engine.hasLogic ? engine.eval("phase.noteNames") : []
     readonly property int step: engine.playing ? Math.max(0, engine.step) : 0
     readonly property int beat: Math.floor((step % 16) / 4)
-    readonly property bool tight: width < 1240   // a small window: the least used fields give way
+    readonly property bool tight: width < 1250   // a small window: the least used fields give way
 
-    height: 46
+    height: 60
     color: Theme.topbar
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
 
     // ---- small pieces ----
-    component Field: Rectangle {  // a value that can be dragged, scrolled or reset, its name in front of it
-        id: f
-        property string label: ""
+    component Glass: Rectangle { // things that belong together share one panel
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        height: 44; radius: 14; color: Theme.screen
+    }
+    component Split: Rectangle { anchors.verticalCenter: parent ? parent.verticalCenter : undefined; width: 1; height: 22; color: Theme.ringOff }
+    component Drag: MouseArea { // drag up and down (Shift = fine), scroll, double-click for the usual value
+        id: d
         property real value: 0
         property real from: 0
         property real to: 100
-        property real dflt: NaN
-        property string suffix: ""
+        property real dflt: 0
+        property real y0
+        property real v0
         signal moved(real v)
-        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        height: 28; width: fr.implicitWidth + 22; radius: 5
-        color: fm.containsMouse || fm.pressed ? Theme.hover : Theme.surface
-        Row {
-            id: fr; anchors.centerIn: parent; spacing: 6
-            Text { visible: f.label !== ""; anchors.verticalCenter: parent.verticalCenter; text: f.label; color: Theme.dim; font.pixelSize: 11 }
-            Text { anchors.verticalCenter: parent.verticalCenter; width: f.label === "" ? implicitWidth : 28; horizontalAlignment: Text.AlignRight; text: Math.round(f.value) + f.suffix; color: Theme.text; font.pixelSize: 12; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }) }
-        }
-        MouseArea {
-            id: fm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeVerCursor
-            property real y0; property real v0
-            onPressed: (m) => { y0 = m.y; v0 = f.value }
-            onPositionChanged: (m) => { if (pressed) f.moved(Math.max(f.from, Math.min(f.to, Math.round(v0 + (y0 - m.y) / (m.modifiers & Qt.ShiftModifier ? 8 : 2))))) }
-            onDoubleClicked: if (!isNaN(f.dflt)) f.moved(f.dflt)
-            onWheel: (w) => f.moved(Math.max(f.from, Math.min(f.to, Math.round(f.value + (w.angleDelta.y > 0 ? 1 : -1)))))
-        }
+        function send(v) { moved(Math.max(from, Math.min(to, Math.round(v)))) }
+        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeVerCursor
+        onPressed: (m) => { y0 = m.y; v0 = value }
+        onPositionChanged: (m) => { if (pressed) send(v0 + (y0 - m.y) / (m.modifiers & Qt.ShiftModifier ? 8 : 2)) }
+        onDoubleClicked: moved(dflt)
+        onWheel: (w) => send(value + (w.angleDelta.y > 0 ? 1 : -1))
     }
-    component Select: Rectangle {  // a drop-down (the list is the shared context menu)
+    component Cell: Item { // a small name over its value
+        id: c
+        property string label: ""
+        property string shown: ""
+        property bool hot: false
+        height: 44
+        Text { x: 12; y: 6; text: c.label; color: Theme.dim; font.pixelSize: 11 }
+        Text { x: 12; y: 20; width: c.width - 16; elide: Text.ElideRight; text: c.shown; color: c.hot ? Theme.accent : Theme.text; font.pixelSize: 13; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
+    }
+    component Amount: Cell { // per cent, with a thin line that shows it
+        id: am
+        property string key: ""
+        readonly property real v: root.g[key] || 0
+        width: 66; shown: Math.round(v * 100) + "%"; hot: ad.containsMouse || ad.pressed
+        Rectangle { x: 12; y: 38; width: 42; height: 2; radius: 1; color: Theme.ringOff; Rectangle { width: parent.width * Math.min(1, am.v); height: 2; radius: 1; color: Theme.accent } }
+        Drag { id: ad; value: am.v * 100; onMoved: (v) => { const p = {}; p[am.key] = v / 100; root.engine.act("setGlobal", [p]) } }
+    }
+    component Pick: Cell { // a click opens the list (the shared context menu)
         id: s
         property var options: []
         property var current
         signal picked(var value)
-        readonly property string shown: { for (const o of options) if (o.value === current) return o.label; return "" }
-        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        height: 28; radius: 5
-        color: sm.containsMouse ? Theme.hover : Theme.surface
-        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 30; text: s.shown; color: Theme.text; font.pixelSize: 12; font.weight: Font.Medium; elide: Text.ElideRight }
-        Icon { anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter; name: "chevron"; size: 12; color: Theme.dim }
+        shown: { for (const o of options) if (o.value === current) return o.label; return "" }
+        hot: sm.containsMouse
         MouseArea {
             id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: { const p = s.mapToItem(null, 0, s.height + 2); root.menu.open(p.x, p.y, s.options.map(o => ({ label: o.label, checked: o.value === s.current, run: () => s.picked(o.value) }))) }
+            onClicked: { const p = s.mapToItem(null, 0, s.height + 4); root.menu.open(p.x, p.y, s.options.map(o => ({ label: o.label, checked: o.value === s.current, run: () => s.picked(o.value) }))) }
         }
     }
-    component IconBtn: Rectangle {
-        id: ib
+    component Bare: Item { // an icon without a button around it; a dot under it while it is on
+        id: b
         property string icon: ""
-        property bool on: false
-        property color ink: Theme.text
-        property real iconSize: 17
         property string tip: ""
+        property bool on: false
+        property bool faint: false
         signal clicked
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        width: 30; height: 28; radius: 5
-        property color fill: "transparent"      // a lit button
-        color: fill.a > 0 ? fill : on ? Theme.selected : im.containsMouse ? Theme.hover : Theme.surface
-        Icon { anchors.centerIn: parent; name: ib.icon; size: ib.iconSize; color: ib.ink }
-        Tip { text: ib.tip; shown: im.containsMouse }
-        MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ib.clicked() }
+        width: 32; height: 40
+        Icon { anchors.centerIn: parent; name: b.icon; size: 18; color: bm.containsMouse || b.on ? Theme.accent : b.faint ? Theme.faint : Theme.text }
+        Rectangle { visible: b.on; anchors.horizontalCenter: parent.horizontalCenter; y: 34; width: 4; height: 4; radius: 2; color: Theme.accent }
+        Tip { text: b.tip; shown: bm.containsMouse }
+        MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: b.clicked() }
     }
 
     Row {
-        x: 12; height: parent.height; spacing: 6
+        x: 14; height: parent.height; spacing: 10
         Item {
             anchors.verticalCenter: parent.verticalCenter
-            width: 118; height: 30
-            Logo { id: logo; anchors.verticalCenter: parent.verticalCenter; size: 19; opacity: lgm.containsMouse ? 0.7 : 1 }
+            width: root.tight ? 108 : 116; height: 30
+            Logo { anchors.verticalCenter: parent.verticalCenter; size: 20; opacity: lgm.containsMouse ? 0.7 : 1 }
             MouseArea { id: lgm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.welcomeRequested() }
         }
-        Field { width: 66; value: root.g.bpm || 120; from: 80; to: 180; dflt: 128; onMoved: (v) => root.engine.act("setGlobal", [{ bpm: v }]) }
-        Item { width: 4; height: 1 }
-        IconBtn { icon: "play"; iconSize: 16; tip: "Play (Space)"; fill: root.engine.playing ? Theme.accent : "transparent"; ink: root.engine.playing ? "white" : Theme.text; onClicked: root.engine.playing ? root.engine.stop() : root.engine.play() }
-        IconBtn { icon: "stop"; iconSize: 15; tip: "Stop"; ink: root.engine.playing ? Theme.text : Theme.faint; onClicked: if (root.engine.playing) root.engine.stop() }
-        IconBtn { icon: "metronome"; tip: "Metronome (M): a click on every beat, not in recordings"; on: root.engine.settings.metronome === true; onClicked: root.engine.setSetting("metronome", root.engine.settings.metronome !== true) }
-        IconBtn { icon: "record"; iconSize: 21; tip: "Record to a file"; onClicked: root.exportRequested() }
-        Item { width: 4; height: 1 }
-        Rectangle { // position: bar.beat.step, a lamp per beat of the bar and one per bar of the 4-bar phrase
+
+        Item { // play: a disc in a ring, the ring fills with the bar
+            objectName: "play"
             anchors.verticalCenter: parent.verticalCenter
-            width: root.tight ? 154 : 170; height: 28; radius: 5; color: Theme.surface
-            Text { x: 12; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: 12; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }); color: Theme.text
-                text: (Math.floor(root.step / 16) + 1) + ". " + (root.beat + 1) + ". " + (root.step % 4 + 1) }
+            width: 46; height: 46
+            Shape {
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath { strokeColor: Theme.ringOff; strokeWidth: 2.5; fillColor: "transparent"; PathAngleArc { centerX: 23; centerY: 23; radiusX: 21; radiusY: 21; startAngle: 0; sweepAngle: 360 } }
+                ShapePath { strokeColor: root.engine.playing ? Theme.accent : "transparent"; strokeWidth: 2.5; fillColor: "transparent"; capStyle: ShapePath.RoundCap; PathAngleArc { centerX: 23; centerY: 23; radiusX: 21; radiusY: 21; startAngle: -90; sweepAngle: 360 * (root.step % 16 + 1) / 16 } }
+            }
+            Rectangle {
+                anchors.centerIn: parent; width: 34; height: 34; radius: 17
+                color: pm.pressed ? Qt.darker(Theme.accent, 1.15) : pm.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent
+                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: root.engine.playing ? 0 : 1; name: root.engine.playing ? "stop" : "play"; size: 18; color: "white" }
+            }
+            Tip { text: root.engine.playing ? "Stop (Space)" : "Play (Space)"; shown: pm.containsMouse }
+            MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.playing ? root.engine.stop() : root.engine.play() }
+        }
+
+        Glass { // the screen: tempo, the bar as the two waves, the place, metronome and recording
+            width: screen.width + 10
             Row {
-                anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                Repeater { model: 4
-                    Rectangle { required property int index; width: 5; height: 8
-                        color: root.engine.playing && root.beat === index ? Theme.accent : root.engine.playing && index < root.beat ? Theme.faint : Theme.pressed } }
-                Item { width: 6; height: 1 }
-                Repeater { model: 4
-                    Rectangle { required property int index; width: 9; height: 8
-                        color: root.engine.playing && Math.floor(root.step / 16) % 4 === index ? Theme.accent : Theme.pressed } }
+                id: screen
+                height: parent.height
+                Item {
+                    width: 96; height: 44
+                    Text { id: bpmText; x: 14; anchors.verticalCenter: parent.verticalCenter; text: Math.round(root.g.bpm || 120); color: bpm.containsMouse || bpm.pressed ? Theme.accent : Theme.text; font.pixelSize: 24; font.weight: Font.Medium; font.letterSpacing: -0.6; font.features: ({ "tnum": 1 }) }
+                    Text { anchors.left: bpmText.right; anchors.leftMargin: 5; anchors.baseline: bpmText.baseline; text: "bpm"; color: Theme.dim; font.pixelSize: 11 }
+                    Drag { id: bpm; value: root.g.bpm || 120; from: 80; to: 180; dflt: 128; onMoved: (v) => root.engine.act("setGlobal", [{ bpm: v }]) }
+                }
+                Waves { anchors.verticalCenter: parent.verticalCenter; width: root.tight ? 96 : 128; height: 30; step: root.engine.playing ? root.step % 16 : -1 }
+                Text { // bar.beat.step
+                    anchors.verticalCenter: parent.verticalCenter; width: 56; horizontalAlignment: Text.AlignHCenter
+                    font.pixelSize: 13; font.weight: Font.Medium; font.features: ({ "tnum": 1 }); color: root.engine.playing ? Theme.text : Theme.faint
+                    text: (Math.floor(root.step / 16) + 1) + "." + (root.beat + 1) + "." + (root.step % 4 + 1)
+                }
+                Split {}
+                Item { width: 4; height: 1 }
+                Bare { icon: "metronome"; tip: "Metronome (M): a click on every beat, not in recordings"; on: root.engine.settings.metronome === true; onClicked: root.engine.setSetting("metronome", root.engine.settings.metronome !== true) }
+                Bare { icon: "record"; tip: "Record to a file"; onClicked: root.exportRequested() }
             }
         }
-        Item { width: 4; height: 1 }
-        Field { visible: !root.tight; label: "Swing"; suffix: "%"; value: (root.g.swing || 0) * 100; dflt: 0; onMoved: (v) => root.engine.act("setGlobal", [{ swing: v / 100 }]) }
-        Field { visible: !root.tight; label: "Groove"; suffix: "%"; value: (root.g.groove || 0) * 100; dflt: 0; onMoved: (v) => root.engine.act("setGlobal", [{ groove: v / 100 }]) }
-        Select { width: 54; current: root.g.key; options: root.noteNames.map((n, i) => ({ value: i, label: n })); onPicked: (v) => root.engine.act("setGlobal", [{ key: v }]) }
-        Select { width: 112; current: root.g.scale; options: root.scales.map(x => ({ value: x.id, label: x.label })); onPicked: (v) => root.engine.act("setGlobal", [{ scale: v }]) }
-        Rectangle { // the chords: click for new ones, the lock keeps them
-            id: chords
-            readonly property var h: root.engine.harmony
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.tight ? 116 : 156; height: 28; radius: 5; color: cm.containsMouse ? Theme.hover : Theme.surface
-            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40; elide: Text.ElideRight; color: chords.h.locked ? Theme.dim : Theme.text; font.pixelSize: 12; font.weight: Font.Medium
-                text: (chords.h.labels && chords.h.labels.length ? chords.h.labels.join(" · ") : "no chords") + "  /" + (chords.h.barsPerChord || 2) + " bar" }
-            Tip { text: "Chords: click for new ones"; shown: cm.containsMouse }
-            MouseArea { id: cm; anchors.fill: parent; anchors.rightMargin: 28; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!chords.h.locked) root.engine.act("regenerateHarmony", []) }
-            Rectangle {
-                anchors.right: parent.right; anchors.rightMargin: 3; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 22; radius: 4
-                color: chords.h.locked ? Theme.accent : lm.containsMouse ? Theme.pressed : "transparent"
-                Icon { anchors.centerIn: parent; name: chords.h.locked ? "lock" : "unlock"; size: 13; color: chords.h.locked ? "white" : Theme.dim }
-                MouseArea { id: lm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("toggleHarmonyLock", []) }
+
+        Glass { // how it is played and in which harmony
+            width: music.width + 4
+            Row {
+                id: music
+                x: 2; height: parent.height
+                Amount { visible: root.width >= 1190; label: "Swing"; key: "swing" }
+                Amount { visible: root.width >= 1190; label: "Groove"; key: "groove" }
+                Split { visible: root.width >= 1190 }
+                Pick { width: 48; label: "Key"; current: root.g.key; options: root.noteNames.map((n, i) => ({ value: i, label: n })); onPicked: (v) => root.engine.act("setGlobal", [{ key: v }]) }
+                Pick { width: 104; label: "Scale"; current: root.g.scale; options: root.scales.map(x => ({ value: x.id, label: x.label })); onPicked: (v) => root.engine.act("setGlobal", [{ scale: v }]) }
+                Split {}
+                Cell { // the chords: click for new ones, the lock keeps them
+                    id: chords
+                    readonly property var h: root.engine.harmony
+                    width: root.tight ? 104 : 124
+                    label: "Chords, " + (h.barsPerChord || 2) + (h.barsPerChord === 1 ? " bar" : " bars"); hot: cm.containsMouse && !h.locked
+                    shown: h.labels && h.labels.length ? h.labels.join("   ") : "none"
+                    Tip { text: "Chords: click for new ones"; shown: cm.containsMouse }
+                    MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!chords.h.locked) root.engine.act("regenerateHarmony", []) }
+                }
+                Bare { width: 34; icon: chords.h.locked ? "lock" : "unlock"; faint: true; on: chords.h.locked === true; tip: chords.h.locked ? "The chords are kept" : "Keep these chords"; onClicked: root.engine.act("toggleHarmonyLock", []) }
             }
         }
     }
     Row {
-        anchors.right: parent.right; anchors.rightMargin: 12; height: parent.height; spacing: 4
-        IconBtn { icon: "save"; tip: "Save (Ctrl+S)"; onClicked: root.saveRequested() }
-        IconBtn { icon: "open"; tip: "Open (Ctrl+O)"; onClicked: root.openRequested() }
-        IconBtn { icon: "download"; tip: "Export (Ctrl+E)"; onClicked: root.exportRequested() }
-        IconBtn { icon: "settings"; tip: "Settings"; onClicked: root.settingsRequested() }
-        Item { width: 4; height: 1 }
-        IconBtn { icon: "sun"; tip: "Light"; color: Theme.light ? Theme.surface : "transparent"; ink: Theme.light ? Theme.text : Theme.dim; onClicked: { Theme.light = true; root.engine.run("localStorage.setItem('phase.theme','light')") } }
-        IconBtn { icon: "moon"; tip: "Dark"; color: !Theme.light ? Theme.surface : "transparent"; ink: !Theme.light ? Theme.text : Theme.dim; onClicked: { Theme.light = false; root.engine.run("localStorage.setItem('phase.theme','dark')") } }
+        anchors.right: parent.right; anchors.rightMargin: 14; height: parent.height; spacing: 2
+        Bare { icon: "save"; tip: "Save (Ctrl+S)"; onClicked: root.saveRequested() }
+        Bare { icon: "open"; tip: "Open (Ctrl+O)"; onClicked: root.openRequested() }
+        Bare { icon: "download"; tip: "Export (Ctrl+E)"; onClicked: root.exportRequested() }
+        Bare { icon: "settings"; tip: "Settings"; onClicked: root.settingsRequested() }
+        Item { width: 8; height: 1 }
+        Rectangle { // light or dark: the knob slides over the one that is on
+            anchors.verticalCenter: parent.verticalCenter
+            width: 56; height: 30; radius: 15; color: Theme.screen
+            Rectangle { x: Theme.light ? 3 : 29; y: 3; width: 24; height: 24; radius: 12; color: Theme.surface; Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutQuad } } }
+            Icon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "sun"; size: 14; color: Theme.light ? Theme.text : Theme.faint }
+            Icon { x: 34; anchors.verticalCenter: parent.verticalCenter; name: "moon"; size: 14; color: Theme.light ? Theme.faint : Theme.text }
+            Tip { text: Theme.light ? "Dark" : "Light"; shown: thm.containsMouse }
+            MouseArea { id: thm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Theme.light = !Theme.light; root.engine.run("localStorage.setItem('phase.theme','" + (Theme.light ? "light" : "dark") + "')") } }
+        }
     }
 }

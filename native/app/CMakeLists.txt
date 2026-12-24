@@ -24,7 +24,9 @@ set(PHASE_CORE_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(../core ${CMAKE_BINARY_DIR}/core)
 
 qt_add_executable(phase main.cpp EngineExport.cpp EngineAudition.cpp)
-set_source_files_properties(Prefs.qml Help.qml Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(Prefs.qml Help.qml Theme.qml Skin.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# the rack's hardware, drawn by scripts/draw-rack-art.py
+file(GLOB PHASE_ART RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS art/*.png panels/*.jpg)   # (panels: scripts/bake-panels.sh)
 qt_add_qml_module(phase
     URI Phase
     VERSION 1.0
@@ -32,7 +34,8 @@ qt_add_qml_module(phase
         DragNumber.qml Sheet.qml Tick.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml StyleManager.qml NoteItem.qml TopBar.qml ActionBar.qml Tip.qml RackThumb.qml Icon.qml
         Logo.qml BottomBar.qml PanelFrame.qml
         Choice.qml Knob.qml DrumGrid.qml StepStrip.qml FilterCurve.qml AcidGrid.qml AcidFace.qml SliderBank.qml PanelGraph.qml PanelPlate.qml Fader1.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml RackText.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
-    RESOURCES routes.mjs
+        Skin.qml MasterKnob.qml RingKnob.qml Waves.qml RackTools.qml
+    RESOURCES routes.mjs lettering.mjs ${PHASE_ART}
     SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp EngineAudition.cpp Visualizer.h Visualizer.cpp MasterAnalyser.h MasterAnalyser.cpp)
 qt_add_resources(phase icons PREFIX "/" BASE "packaging" FILES packaging/phase.svg)
 qt_add_resources(phase fonts PREFIX "/" FILES fonts/Inter-Regular.ttf fonts/Inter-Medium.ttf fonts/Inter-SemiBold.ttf fonts/Inter-Bold.ttf)

@@ -59,7 +59,7 @@ Sheet {
                 Rectangle { // the chosen one is lit like a mode button
                     required property var modelData
                     readonly property bool on: root.kind === modelData.k
-                    width: (col.width - 8) / 2; height: 58; radius: 7
+                    width: (col.width - 8) / 2; height: 58; radius: 12
                     color: on ? Theme.selected : km.containsMouse ? Theme.hover : Theme.panel
                     Column {
                         x: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 3
@@ -71,7 +71,7 @@ Sheet {
             }
         }
         Rectangle {
-            width: parent.width; height: opts.height + 20; radius: 7; color: Theme.panel
+            width: parent.width; height: opts.height + 20; radius: 12; color: Theme.panel
             Column {
                 id: opts
                 x: 14; y: 10; width: parent.width - 28; spacing: 8
@@ -80,7 +80,7 @@ Sheet {
                     Text { width: 58; height: 28; verticalAlignment: Text.AlignVCenter; text: "Length"; color: Theme.dim; font.pixelSize: 12 }
                     Repeater {
                         model: [4, 8, 16, 32, 64].concat(root.info.songBars > 0 ? [-1] : [])
-                        SmallBtn { required property var modelData; height: 28; radius: 5; enabled: !engine.exportBusy; checked: root.rangeBars === modelData; text: modelData < 0 ? "Song (" + root.info.songBars + " bars)" : modelData + " bars"; onClicked: root.rangeBars = modelData }
+                        SmallBtn { required property var modelData; height: 28; radius: 8; enabled: !engine.exportBusy; checked: root.rangeBars === modelData; text: modelData < 0 ? "Song (" + root.info.songBars + " bars)" : modelData + " bars"; onClicked: root.rangeBars = modelData }
                     }
                 }
                 Row {
@@ -88,7 +88,7 @@ Sheet {
                     Text { width: 58; height: 28; verticalAlignment: Text.AlignVCenter; text: "Quality"; color: Theme.dim; font.pixelSize: 12 }
                     Repeater {
                         model: [16, 24]
-                        SmallBtn { required property var modelData; height: 28; radius: 5; enabled: !engine.exportBusy; checked: root.bits === modelData; text: modelData + "-bit WAV"; onClicked: root.bits = modelData }
+                        SmallBtn { required property var modelData; height: 28; radius: 8; enabled: !engine.exportBusy; checked: root.bits === modelData; text: modelData + "-bit WAV"; onClicked: root.bits = modelData }
                     }
                 }
             }

@@ -1,80 +1,76 @@
 import QtQuick
 import QtQuick.Shapes
 
-// A stroke icon from the web app's icon set (src/ui/Icon.tsx): a 24x24 drawing scaled to `size`.
+// PHASE's own icons: solid, straight edged shapes in one colour, details cut out of them. A 24x24 drawing scaled to `size`.
+// s: solid (a shape inside a shape is a hole), l: line
 Item {
     id: root
     property string name: "play"
     property real size: 14
     property color color: Theme.text
-    readonly property bool filled: name === "play" || name === "stop" || name === "record" || name === "cursor"
-    readonly property var paths: ({
-        "play": "M7 5l12 7-12 7z",
-        "stop": "M6 6h12v12H6z",
-        "dice": "M5 5h14v14H5z M9 9h.01 M15 15h.01 M15 9h.01 M9 15h.01",
-        "lock": "M7 11V8a5 5 0 0110 0v3 M5 11h14v9H5z",
-        "copy": "M9 9h10v10H9z M5 15V5h10",
-        "unlock": "M7 11V8a5 5 0 019.6-1.9 M5 11h14v9H5z",
-        "save": "M5 4h11l3 3v13H5z M8 4v5h7V4 M8 20v-6h8v6",
-        "open": "M3 7h6l2 2h10v10H3z",
-        "file": "M6 3h8l4 4v14H6z M14 3v4h4",
-        "plus": "M12 5v14 M5 12h14",
-        "lanes": "M4 4v6a3 3 0 003 3h10a3 3 0 013 3v4 M9 4v3a2 2 0 002 2h9 M4 15v5",
-        "hang": "M4 5c0 16 16 16 16 0 M8 5c0 6 8 6 8 0",
-        "pencil": "M5 19l1-4L16 5l3 3L9 18z M14 7l3 3",
-        "scissors": "M8 8l12 9 M8 16L20 7 M8.5 6.5a2.5 2.5 0 10-5 0 2.5 2.5 0 005 0z M8.5 17.5a2.5 2.5 0 10-5 0 2.5 2.5 0 005 0z",
-        "minus": "M5 12h14",
-        "metronome": "M8 4h8l3 16H5z M12 16l5-10 M6 15h12",
-        "chevron": "M6 9l6 6 6-6",
-        "power": "M12 4v8 M7.5 6.8a7 7 0 109 0",
-        "patch": "M7 3v5 M4 3v5 M3 8h5v3a2.5 2.5 0 01-5 0z M5.5 14v3a3.5 3.5 0 007 0V8a3.5 3.5 0 017 0v5 M17 13h5v3a2.5 2.5 0 01-5 0z M18 19v2 M21 19v2",
-        "star": "M12 4l2.4 5 5.6.8-4 3.9 1 5.5-5-2.6-5 2.6 1-5.5-4-3.9 5.6-.8z",
-        "notes": "M4 6h11 M4 12h8 M4 18h6 M19 6v10 M19 16a2 2 0 11-4 0 2 2 0 014 0z",
-        "wave": "M3 10v4 M7 6v12 M11 3v18 M15 8v8 M19 5v14",
-        "drum": "M4 9a8 3.5 0 1016 0 8 3.5 0 00-16 0z M4 9v7c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5V9",
-        "filter": "M3 8h8c4 0 4 9 10 9",
-        "envelope": "M3 19L8 5l4 7h5l4 7",
-        "sparkle": "M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8z M19 16v4 M17 18h4",
-        "tidy": "M4 4h4v7H4z M11 4h9v7h-9z M4 14h9v7H4z M16 14h4v7h-4z",
-        "fit": "M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5",
-        "settings": "M4 7h9 M17 7h3 M4 17h3 M11 17h9 M13 5v4h4V5z M7 15v4h4v-4z",
-        "racks": "M4 5h7v6H4z M13 5h7v6h-7z M4 13h7v6H4z M13 13h7v6h-7z",
-        "mixer": "M6 4v16 M12 4v16 M18 4v16 M4 9h4 M10 15h4 M16 8h4",
-        "arrange": "M4 6h10 M4 12h16 M4 18h7 M16 18h4",
-        "sidebar": "M4 5h16v14H4z M9 5v14",
-        "record": "M12 7a5 5 0 100 10 5 5 0 000-10z",
-        "download": "M12 4v11 M7 11l5 5 5-5 M5 20h14",
-        "sun": "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5L19 19 M5 19l1.5-1.5 M17.5 6.5L19 5",
-        "moon": "M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z",
-        "shuffle": "M4 7h3c5 0 5 10 10 10h3 M17 14l3 3-3 3 M4 17h3c1.5 0 2.5-1 3.5-2 M17 4l3 3-3 3 M13.5 9C14.5 8 15.5 7 17 7h3",
-        "trash": "M5 7h14 M9 7V4h6v3 M7 7l1 13h8l1-13",
-        "x": "M6 6l12 12 M18 6L6 18",
-        "search": "M17 11a6 6 0 11-12 0 6 6 0 0112 0z M20 20l-4.5-4.5",
-        "hand": "M8 13V6a1.5 1.5 0 013 0v5 M11 11V4.5a1.5 1.5 0 013 0V11 M14 11V6a1.5 1.5 0 013 0v8a6 6 0 01-6 6h-1a6 6 0 01-5-3l-2-4a1.5 1.5 0 012.5-1.5L8 14",
-        "cursor": "M6 3l12 9-5 1 3 6-3 1.5-3-6-4 3z",
-        "gauge": "M3 12a9 9 0 1018 0 9 9 0 00-18 0z M12 12l4-4",
-        "undo": "M9 14L4 9l5-5 M4 9h10a6 6 0 010 12h-3",
-        "redo": "M15 14l5-5-5-5 M20 9H10a6 6 0 000 12h3",
-        "meter": "M5 20V11 M10 20V4 M15 20V13 M20 20V8",
-        "loop": "M4 12h12 M12 8l4 4-4 4 M20 6v12",
-        "sine": "M2 12c2.5-8 7.5-8 10 0s7.5 8 10 0",
-        "tri": "M2 16L7 6l10 12 5-10",
-        "saw": "M3 18V6l9 12V6l9 12",
-        "square": "M2 17h5V7h6v10h6V7h3"
+    readonly property var icons: ({
+        "play": { s: "M6.5 4L20 12 6.5 20z" },
+        "stop": { s: "M5.5 5.5h13v13h-13z" },
+        "record": { s: "M7 12a5 5 0 1010 0a5 5 0 10-10 0z", l: "M3.3 12a8.7 8.7 0 1017.4 0a8.7 8.7 0 10-17.4 0z" },
+        "dice": { s: "M7.5 3.5h13v13l-4 4h-13v-13z M6.8 8.5a1.7 1.7 0 103.4 0a1.7 1.7 0 10-3.4 0z M13.8 15.5a1.7 1.7 0 103.4 0a1.7 1.7 0 10-3.4 0z M10.3 12a1.7 1.7 0 103.4 0a1.7 1.7 0 10-3.4 0z" },
+        "lock": { s: "M4.5 10.5h15v10.5h-15z M11 13.5h2v4.5h-2z", l: "M8 10.5V8a4 4 0 018 0v2.5" },
+        "unlock": { s: "M4.5 10.5h15v10.5h-15z M11 13.5h2v4.5h-2z", l: "M8 10.5V7a4 4 0 017.8-1.2" },
+        "copy": { s: "M9 9h11.5v11.5h-11.5z", l: "M6.5 14.5h-2v-10h10v2" },
+        "save": { s: "M3.5 3.5h13l4 4v13h-17z M8 5.5h6.5v4h-6.5z M7 13h10v7.5h-10z M9 15h6v1.3h-6z M9 17.6h6v1.3h-6z" },
+        "open": { l: "M3.5 17V5h6l2.3 2.7h6.7v2.3", s: "M6.8 11.3H22.5l-3.3 8.7H3.5z" },
+        "file": { s: "M5 3h9.5L19 7.5V21H5z M8 10.5h8v1.6h-8z M8 13.7h8v1.6h-8z M8 16.9h5v1.6h-5z" },
+        "plus": { l: "M12 5v14 M5 12h14" },
+        "minus": { l: "M5 12h14" },
+        "x": { l: "M6 6l12 12 M18 6L6 18" },
+        "chevron": { l: "M5.5 9l6.5 6.5L18.5 9" },
+        "lanes": { l: "M5.5 16V8h13v8", s: "M3 15h5v5h-5z M16 15h5v5h-5z" },
+        "hang": { l: "M5.5 8c.5 14 12.5 14 13 0", s: "M3 4h5v5h-5z M16 4h5v5h-5z" },
+        "pencil": { s: "M3.5 20.5l1.2-5.7L14 5.5l4.5 4.5-9.3 9.3z M15.5 4l2-2L22 6.5l-2 2z" },
+        "scissors": { l: "M3.2 6.5a2.8 2.8 0 105.6 0a2.8 2.8 0 10-5.6 0z M3.2 17.5a2.8 2.8 0 105.6 0a2.8 2.8 0 10-5.6 0z M8.3 8.3L21 18.5 M8.3 15.7L21 5.5" },
+        "metronome": { s: "M8.5 2.5h7L20 21.5H4z M10.3 5h3.4l2.3 10.5H8z", l: "M11.8 16L18.6 5" },
+        "power": { l: "M12 3v9 M7 6.5a7.5 7.5 0 1010 0" },
+        "patch": { s: "M2.4 5.8a3.6 3.6 0 107.2 0a3.6 3.6 0 10-7.2 0z M4.7 5.8a1.3 1.3 0 102.6 0a1.3 1.3 0 10-2.6 0z M14.4 18.2a3.6 3.6 0 107.2 0a3.6 3.6 0 10-7.2 0z M16.7 18.2a1.3 1.3 0 102.6 0a1.3 1.3 0 10-2.6 0z", l: "M6 9.4c0 7 12-2 12 5.2" },
+        "star": { s: "M12 2.8l2.8 6 6.5.8-4.8 4.5 1.2 6.5L12 17.4l-5.7 3.2 1.2-6.5L2.7 9.6l6.5-.8z" },
+        "notes2": { l: "M9.5 6h11.5 M9.5 12h11.5 M9.5 18h11.5", s: "M3 4.5h3v3h-3z M3 10.5h3v3h-3z M3 16.5h3v3h-3z" },
+        "notes": { s: "M3 14.5h5v5h-5z M9.5 9.5h5v5h-5z M16 4.5h5v5h-5z" },
+        "wave": { l: "M2 12c3.3-9.5 6.7-9.5 10 0s6.7 9.5 10 0 M2 12c3.3 9.5 6.7 9.5 10 0s6.7-9.5 10 0" },
+        "drum": { s: "M3.5 11c1.2 2 4.5 3.2 8.5 3.2s7.3-1.2 8.5-3.2v5.5c0 2.2-3.8 4-8.5 4s-8.5-1.8-8.5-4z", l: "M4.5 8c0 1.9 3.4 3.3 7.5 3.3s7.5-1.4 7.5-3.3S16.1 4.7 12 4.7 4.5 6.1 4.5 8z" },
+        "filter": { l: "M2.5 6.5H10c5.5 0 5 11 11.5 11", s: "M2.5 10.5H9c4 0 4 9.5 9 9.5H2.5z" },
+        "envelope": { l: "M3 19.5L8 5l4.5 7.5H17l4 7z" },
+        "sparkle": { s: "M3.5 9.5h5v5h-5z", l: "M12 7a7 7 0 010 10 M16 3.8a11.5 11.5 0 010 16.4" },
+        "tidy": { s: "M3.5 3.5h7.5v10h-7.5z M3.5 15.5h7.5v5h-7.5z M13 3.5h7.5v5h-7.5z M13 10.5h7.5v10h-7.5z" },
+        "fit": { s: "M8.5 8.5h7v7h-7z", l: "M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5" },
+        "settings": { s: "M7 4.5h4.5v7h-4.5z M12.5 12.5h4.5v7h-4.5z", l: "M3 8h4 M11.5 8H21 M3 16h9.5 M17 16h4" },
+        "racks": { s: "M3.5 3.5h7.5v7.5h-7.5z M13 13h7.5v7.5h-7.5z", l: "M14 4.5h5.5v5.5h-5.5z M4.5 14h5.5v5.5h-5.5z" },
+        "mixer": { s: "M3 13h5v4h-5z M9.5 6h5v4h-5z M16 11h5v4h-5z", l: "M5.5 3v10 M5.5 17v4 M12 3v3 M12 10v11 M18.5 3v8 M18.5 15v6" },
+        "arrange": { s: "M3 4.5h10v4h-10z M8 10h13v4h-13z M3 15.5h7v4h-7z M12.5 15.5h6v4h-6z" },
+        "sidebar": { l: "M3.5 5h17v14h-17z", s: "M6 7.5h4.5v9h-4.5z" },
+        "download": { l: "M12 3v12 M7 10.5l5 5 5-5 M4 16v4.5h16V16" },
+        "sun": { s: "M7.5 12a4.5 4.5 0 109 0a4.5 4.5 0 10-9 0z", l: "M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9L7 7 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" },
+        "moon": { s: "M20.8 14.5A9 9 0 119.5 3.2a7.3 7.3 0 0011.3 11.3z" },
+        "shuffle": { l: "M2.5 7H6c6 0 5 10 11 10h3 M2.5 17H6c1.7 0 2.9-.8 3.8-1.9 M13.2 8.9C14.1 7.8 15.3 7 17 7h3 M17.5 3.5L21 7l-3.5 3.5 M17.5 13.5L21 17l-3.5 3.5" },
+        "trash": { s: "M5.5 9h13l-1 12h-11z M9.3 12h1.6v6h-1.6z M13.1 12h1.6v6h-1.6z", l: "M3.5 6.5h17 M9 3.5h6" },
+        "search": { l: "M4 10.5a6.5 6.5 0 1013 0a6.5 6.5 0 10-13 0z M15.3 15.3L21 21" },
+        "hand": { s: "M12 1.8l4 4.7H8z M12 22.2l-4-4.7h8z M1.8 12l4.7-4v8z M22.2 12l-4.7 4V8z", l: "M12 6v12 M6 12h12" },
+        "cursor": { s: "M4.5 3l16 8.2-7 2.3-2.8 7z" },
+        "gauge": { l: "M5.5 18.5a9 9 0 1113 0 M12 12.5L16.5 7", s: "M9.4 12.5a2.6 2.6 0 105.2 0a2.6 2.6 0 10-5.2 0z" },
+        "undo": { l: "M4.5 8.5H14a5.5 5.5 0 010 11H8 M9 4L4.5 8.5 9 13" },
+        "redo": { l: "M19.5 8.5H10a5.5 5.5 0 000 11h6 M15 4l4.5 4.5L15 13" },
+        "meter": { s: "M3.5 16.5h4.5v4h-4.5z M3.5 11h4.5v4h-4.5z M9.75 16.5h4.5v4h-4.5z M9.75 11h4.5v4h-4.5z M9.75 5.5h4.5v4h-4.5z M16 16.5h4.5v4h-4.5z" },
+        "sine": { l: "M2 12c2.5-8 7.5-8 10 0s7.5 8 10 0" },
+        "tri": { l: "M2 16L7 6l10 12 5-10" },
+        "saw": { l: "M3 18V6l9 12V6l9 12" },
+        "square": { l: "M2 17h5V7h6v10h6V7h3" },
+        "loop": { l: "M4 12h12 M12 8l4 4-4 4 M20 6v12" }
     })
+    readonly property var icon: icons[name] || ({})
     width: size; height: size
 
     Shape {
-        scale: root.size / 24
+        x: -root.size * 0.04; y: x; scale: root.size / 24 * 1.08
         transformOrigin: Item.TopLeft
         preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: root.color
-            strokeWidth: 2
-            fillColor: root.filled ? root.color : "transparent"
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
-            PathSvg { path: root.paths[root.name] || "" }
-        }
+        ShapePath { strokeColor: "transparent"; strokeWidth: 0; fillColor: root.icon.s ? root.color : "transparent"; fillRule: ShapePath.OddEvenFill; PathSvg { path: root.icon.s || "" } }
+        ShapePath { strokeColor: root.icon.l ? root.color : "transparent"; strokeWidth: 2.1; fillColor: "transparent"; capStyle: ShapePath.FlatCap; joinStyle: ShapePath.MiterJoin; PathSvg { path: root.icon.l || "" } }
     }
 }

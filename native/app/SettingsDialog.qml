@@ -38,7 +38,7 @@ Sheet {
         width: parent.width; spacing: 7
         Text { x: 2; text: sec.text; color: Theme.dim; font.pixelSize: 12; font.weight: Font.DemiBold }
         Rectangle {
-            width: parent.width; height: card.height; radius: 7; color: Theme.panel
+            width: parent.width; height: card.height; radius: 12; color: Theme.panel
             Column { id: card; width: parent.width }
         }
     }
@@ -48,7 +48,7 @@ Sheet {
         signal toggled(bool v)
         width: 36; height: 20; radius: 10
         color: on ? Theme.accent : sm.containsMouse ? Theme.border : Theme.selected
-        Rectangle { x: sw.on ? 18 : 2; y: 2; width: 16; height: 16; radius: 8; color: "white"; Behavior on x { NumberAnimation { duration: 90 } } }
+        Rectangle { x: sw.on ? 18 : 2; y: 2; width: 16; height: 16; radius: 10; color: "white"; Behavior on x { NumberAnimation { duration: 90 } } }
         MouseArea { id: sm; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sw.toggled(!sw.on) }
     }
 

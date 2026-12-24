@@ -918,8 +918,8 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 300,
     patterned: true,
     ports: [clkIn, rstIn, { id: 'key', label: 'KEY', type: 'note', dir: 'in', aux: true }, { id: 'cv', label: 'CV', type: 'note', dir: 'out' }, gateOut('gate', 'GATE'), gateOut('acc', 'ACC'), gateOut('slide', 'SLIDE')],
-    params: [knob('length', 'LENGTH', 1, 16, 16, { int: true }), knob('transpose', 'TRANSP', -12, 12, 0, { int: true }), knob('octave', 'OCT', 1, 4, 2, { int: true })],
-    description: 'Acid bass sequencer: 16 steps of note, octave up / down, accent, slide and rest. Patch CV and GATE into an Acid Synth (CV carries the slides and accents).',
+    params: [knob('length', 'LENGTH', 1, 64, 16, { int: true }), knob('transpose', 'TRANSP', -12, 12, 0, { int: true }), knob('octave', 'OCT', 1, 4, 2, { int: true })],
+    description: 'Acid bass sequencer: 16 steps, or up to 64 with LENGTH (four bars), of note, octave up / down, accent, slide and rest. Patch CV and GATE into an Acid Synth (CV carries the slides and accents).',
   },
   chordarp: {
     type: 'chordarp',

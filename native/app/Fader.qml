@@ -1,7 +1,7 @@
 import QtQuick
 
-// A dB fader like the web Mixer's: travel is linear in dB (top 0 dB, bottom -60 dB, the very bottom is silence), a stereo
-// meter on the left, a dB scale and a triangle thumb. Drag (Shift = fine), wheel, double-click = 0 dB.
+// A dB fader like the web Mixer's: travel is linear in dB (top 0 dB, bottom -60 dB, the very bottom is silence), a dB
+// scale on the left, a cap on a slot, the stereo level on the right. Drag (Shift = fine), wheel, double-click = 0 dB.
 Item {
     id: root
     objectName: "fader"
@@ -17,60 +17,44 @@ Item {
     function set(p) { moved(Math.round(toGain(Math.min(1, Math.max(0, p))) * 1000) / 1000) }
     readonly property real pos: toPos(value)
 
-    implicitWidth: 64
+    implicitWidth: 78
     implicitHeight: 220
 
-    Item { // meter: two thin bars, a colour ramp with a cover that shrinks as the level rises
-        id: meter
-        x: 0; y: 0; width: 12; height: parent.height
-        Repeater {
-            model: 2
-            Item {
-                required property int index
-                x: index * 6; width: 5; height: meter.height
-                Rectangle {
-                    anchors.fill: parent; radius: 1
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: "#ff4d4d" }
-                        GradientStop { position: 0.12; color: "#f5d442" }
-                        GradientStop { position: 0.3; color: "#4cd964" }
-                        GradientStop { position: 1.0; color: "#2f9e44" }
-                    }
-                }
-                Rectangle { // cover
-                    width: parent.width; height: (1 - root.toPos(index === 1 && root.meterLevelR >= 0 ? root.meterLevelR : root.meterLevel)) * parent.height; radius: 1
-                    color: Theme.bg
-                }
-            }
-        }
-    }
-
-    Repeater { // dB scale
+    Repeater { // dB scale; only every other number where it is low
         model: root.scale
         Text {
             required property real modelData
-            x: 18; y: modelData / root.floorDb * (root.height - 10) - 5
+            required property int index
+            visible: root.height > 190 || (root.height > 90 ? index % 2 === 0 : index === 0 || index === 6)
+            x: 0; y: 9 + modelData / root.floorDb * (root.height - 18) - height / 2
             text: modelData === 0 ? "0" : String(-modelData)
-            color: Theme.faint; font.pixelSize: 9
+            color: Theme.dim; font.pixelSize: 11; font.features: ({ "tnum": 1 })
         }
     }
-
-    Rectangle { // the track the thumb rides
-        x: root.width - 14; y: 0; width: 2; height: root.height; radius: 1; color: Theme.hover
+    Rectangle { // the slot, filled up to the cap
+        id: slot
+        x: 40; y: 0; width: 4; height: root.height; radius: 2; color: Theme.ringOff
+        Rectangle { anchors.bottom: parent.bottom; width: 4; radius: 2; height: root.pos * (root.height - 18) + 9; color: Theme.dim }
     }
-    Canvas { // triangle thumb
+    Repeater { // the level, left and right, in the accent colour; red at the very top
+        model: 2
+        Rectangle {
+            required property int index
+            readonly property real v: root.toPos(index === 1 && root.meterLevelR >= 0 ? root.meterLevelR : root.meterLevel)
+            x: 66 + index * 7; width: 4; height: root.height; radius: 2; color: Theme.ringOff
+            Rectangle { anchors.bottom: parent.bottom; width: 4; radius: 2; height: parent.v * parent.height; color: parent.v > 0.985 ? "#FF3B30" : Theme.accent }
+        }
+    }
+    Rectangle { // the cap
         id: thumb
-        x: root.width - 22; y: (1 - root.pos) * (root.height - 14); width: 18; height: 14
-        onPaint: {
-            const g = getContext("2d")
-            g.clearRect(0, 0, width, height)
-            g.fillStyle = Theme.text
-            g.beginPath(); g.moveTo(width, 0); g.lineTo(0, height / 2); g.lineTo(width, height); g.closePath(); g.fill()
-        }
+        x: slot.x + 2 - width / 2; y: (1 - root.pos) * (root.height - height); width: 32; height: 18; radius: 5
+        color: grab.pressed || grab.containsMouse ? Qt.lighter(Theme.text, 1.1) : Theme.text
+        Rectangle { anchors.centerIn: parent; width: 20; height: 2.5; radius: 1; color: Theme.accent }
     }
 
     MouseArea {
-        anchors.fill: parent
+        id: grab
+        anchors.fill: parent; hoverEnabled: true
         property real startY
         property real startPos
         onDoubleClicked: root.moved(1)

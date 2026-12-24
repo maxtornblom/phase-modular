@@ -185,6 +185,12 @@ export function setParam(id: string, key: string, value: ParamValue) {
   mapModule(id, (m, p) => {
     const next = { ...m, params: { ...m.params, [key]: value } };
     if (STRUCTURAL[m.type]?.includes(key)) next.pattern = regeneratePattern(next, new Rng(), tonalOf(p));
+    // an Acid Seq turned up past its bars: the ones it has go on, ready to be changed
+    const line = next.pattern;
+    if (m.type === 'acidseq' && key === 'length' && line?.kind === 'notes' && Number(value) > line.steps.length && line.steps.length > 0) {
+      const steps = Array.from({ length: Math.min(64, Math.ceil(Number(value) / 16) * 16) }, (_, i) => ({ ...line.steps[i % line.steps.length] }));
+      next.pattern = { ...line, length: steps.length, steps };
+    }
     return next;
   }, { coalesce: `param:${id}:${key}` });
 }

@@ -9,7 +9,9 @@
 import type { ModuleType } from './types';
 
 export const PANEL_H = 504;
-const EDGE = 40; // from the side of the panel to the first column
+/** The width grid of the case: every panel is a whole number of these wide. */
+export const HP = 20;
+const EDGE = 40; // from the side of the panel to the first column, at least
 const JACK_ROW = 59;
 const LAST_JACKS = 440;
 
@@ -175,8 +177,9 @@ function seq(prefix: string): string[] {
 
 function solve(type: ModuleType, def: Def): PanelFace {
   const pitch = def.p ?? 60;
-  const width = def.w ?? EDGE * 2 + (def.n - 1) * pitch;
-  const colX = (c: number) => Math.round(EDGE + c * pitch);
+  const width = Math.ceil((def.w ?? EDGE * 2 + (def.n - 1) * pitch) / HP) * HP;
+  const edge = (width - (def.n - 1) * pitch) / 2;
+  const colX = (c: number) => Math.round(edge + c * pitch);
   const read = (row: string) => {
     let col = 0;
     return row.trim().split(/\s+/).filter(Boolean).flatMap((tok) => {
@@ -217,12 +220,12 @@ function solve(type: ModuleType, def: Def): PanelFace {
   const tall = (r: { name: string }[]) => Math.max(...r.map((c) => (kindOf(c.name) === 'hero' ? 104 : kindOf(c.name) === 'slider' ? 168 : kindOf(c.name) === 'big' ? 84 : 72)));
   const start = def.from ?? (def.widget && (def.widget[2] ?? width) >= width - 60 ? 74 + def.widget[1] + 10 : def.d ? 112 : 82);
   const wanted = rows.reduce((n, r, i) => n + (fixed[i] ? 0 : tall(r)), 0);
-  const squeeze = Math.min(1, (rule - 6 - start) / Math.max(1, wanted));
+  const squeeze = Math.min(1.25, (rule - 6 - start) / Math.max(1, wanted)); // (with room to spare the rows stand a little wider apart)
   let y = start;
   for (const [i, r] of rows.entries()) {
     if (fixed[i]) y = Number(fixed[i]);
     const h = tall(r) * squeeze;
-    const middle = y + (kindOf(r.find((c) => kindOf(c.name) !== 'knob')?.name ?? '') === 'hero' ? 42 : tall(r) === 168 ? 78 : tall(r) === 84 ? 34 : 27) * Math.min(1, squeeze + 0.05);
+    const middle = y + Math.max(0, h - tall(r)) / 2 + (kindOf(r.find((c) => kindOf(c.name) !== 'knob')?.name ?? '') === 'hero' ? 42 : tall(r) === 168 ? 78 : tall(r) === 84 ? 34 : 27) * Math.min(1, squeeze + 0.05);
     for (const { name, col } of r) {
       const k = kindOf(name);
       controls[k === 'knob' ? name : name.slice(1)] = { x: colX(col), y: Math.round(middle), k };
@@ -254,9 +257,15 @@ function solve(type: ModuleType, def: Def): PanelFace {
 
 const dial = (x: number, y: number, r: number): PlacedControl => ({ x, y, r, k: 'dial' });
 /** Panels drawn by hand (artwork in native/app/AcidFace.qml). */
+const moved = (f: PanelFace, dx: number): PanelFace => ({
+  ...f,
+  controls: Object.fromEntries(Object.entries(f.controls).map(([id, c]) => [id, { ...c, x: c.x + dx }])),
+  jacks: Object.fromEntries(Object.entries(f.jacks).map(([id, [x, y]]) => [id, [x + dx, y] as [number, number]])),
+  widget: f.widget && { ...f.widget, x: f.widget.x + dx },
+});
 const OWN: Partial<Record<ModuleType, PanelFace>> = {
-  acid: {
-    width: 552, title: 'acid synth', dark: true, plate: null, lines: [], rule: 0, display: '', widget: null, banks: null,
+  acid: moved({
+    width: 560, title: 'acid synth', dark: true, plate: null, lines: [], rule: 0, display: '', widget: null, banks: null,
     controls: {
       cutoff: dial(276, 142, 52), envAmt: dial(98, 116, 33), res: dial(454, 116, 33),
       decay: dial(98, 214, 25), tune: dial(177, 214, 25), drive: dial(375, 214, 25), accent: dial(454, 214, 25),
@@ -264,13 +273,13 @@ const OWN: Partial<Record<ModuleType, PanelFace>> = {
       glide: dial(349, 314, 16), filterfm: dial(421, 314, 16), tracking: dial(493, 314, 16), wave: { x: 349, y: 382, r: 16, k: 'wave' }, sub: dial(421, 382, 16), level: dial(493, 382, 16),
     },
     jacks: { cv: [95, 446], gate: [167, 446], cut: [276, 446], out: [493, 446] },
-  },
-  acidseq: {
-    width: 636, title: 'acid seq', dark: true, plate: null, lines: [], rule: 0, display: '', banks: null,
+  }, 4),
+  acidseq: moved({
+    width: 640, title: 'acid seq', dark: true, plate: null, lines: [], rule: 0, display: '', banks: null,
     widget: { kind: 'notes', x: 22, y: 146, w: 592, h: 236 },
     controls: { length: dial(330, 92, 23), transpose: dial(420, 92, 23), octave: dial(510, 92, 23) },
     jacks: { clk: [52, 446], rst: [104, 446], key: [156, 446], cv: [452, 446], gate: [498, 446], acc: [544, 446], slide: [590, 446] },
-  },
+  }, 2),
 };
 
 const solved = new Map<ModuleType, PanelFace>();

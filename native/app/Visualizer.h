@@ -1,4 +1,5 @@
-// The bottom bar's level display, as in the web app: 64 log-frequency bands in warm colours under an oscilloscope line.
+// The bottom bar's sound display in the two tones of the mark: 64 log-frequency bands as slim orange bars, each with a
+// light peak that falls slowly, and the wave as a light line over them. A row of dots while nothing sounds.
 #pragma once
 
 #include "EngineController.h"
@@ -14,6 +15,8 @@ class Visualizer : public QQuickPaintedItem
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(EngineController* engine READ engine WRITE setEngine NOTIFY engineChanged)
+    Q_PROPERTY(QColor accent MEMBER accent_ NOTIFY inkChanged)
+    Q_PROPERTY(QColor rest MEMBER rest_ NOTIFY inkChanged)
     Q_PROPERTY(QColor ink READ ink WRITE setInk NOTIFY inkChanged)
 
 public:
@@ -31,8 +34,10 @@ signals:
 private:
     QPointer<EngineController> engine_;
     QColor ink_ { 240, 240, 240, 217 };
+    QColor accent_ { 255, 90, 31 }, rest_ { 51, 52, 58 };   // the bars; the dots at rest
     QTimer timer_;
     std::array<int, 128> scope_ {};
     std::array<int, 64> spectrum_ {};
+    std::array<float, 64> level_ {}, peak_ {};   // 0..1, falling
     bool live_ = false;
 };

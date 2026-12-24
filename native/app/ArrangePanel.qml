@@ -1,3 +1,4 @@
+import "lettering.mjs" as Lettering
 import QtQuick
 import QtQuick.Shapes
 
@@ -139,34 +140,86 @@ Rectangle {
     }
     Timer { interval: 400; running: true; repeat: true; onTriggered: if (Date.now() - root.lastEvent > 4 * 60000 / Math.max(1, root.arr.bpm) * 2.2) root.bar = -1 }
 
-    // ---- toolbar ----
+    // ---- toolbar: what belongs together shares a panel ----
+    component Glass: Rectangle { anchors.verticalCenter: parent ? parent.verticalCenter : undefined; height: 36; radius: 18; color: Theme.panel }
+    component Bare: Item { // an icon without a button around it; a round field under the tool in use
+        id: b
+        property string icon: ""
+        property string tip: ""
+        property bool on: false
+        signal clicked
+        width: 36; height: 36
+        Rectangle { visible: b.on; anchors.centerIn: parent; width: 34; height: 30; radius: 15; color: Theme.selected }
+        Icon { anchors.centerIn: parent; name: b.icon; size: 16; color: bm.containsMouse ? Theme.accent : b.on ? Theme.text : Theme.dim }
+        Tip { text: b.tip; shown: bm.containsMouse }
+        MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: b.clicked() }
+    }
+    component Word: Item { // a word that acts
+        id: wd
+        property string text: ""
+        property string tip: ""
+        property color ink: Theme.text
+        signal clicked
+        width: wt.implicitWidth + (root.width < 1000 ? 16 : 22); height: 36; opacity: enabled ? 1 : 0.35
+        Text { id: wt; anchors.centerIn: parent; text: wd.text; color: wm.containsMouse && wd.enabled ? Theme.accent : wd.ink; font.pixelSize: 13; font.weight: Font.Medium }
+        Tip { text: wd.tip; shown: wm.containsMouse && wd.tip !== "" }
+        MouseArea { id: wm; anchors.fill: parent; enabled: wd.enabled; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: wd.clicked() }
+    }
     Rectangle {
         id: bar0
-        x: 0; y: 0; width: parent.width; height: 44; color: Theme.panel
+        x: 0; y: 0; width: parent.width; height: 44; color: Theme.bg
         Row {
-            x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: bar0.width < 1000 ? 4 : 7
-            SmallBtn { text: "Loop"; accentText: true; checked: !root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [false]) }
-            SmallBtn { text: "Song"; accentText: true; checked: root.arr.enabled; onClicked: root.engine.act("song.setSongEnabled", [true]) }
-            Item { width: 8; height: 1 }
-            SmallBtn { icon: "cursor"; text: "Select and move (V)"; checked: root.tool === "select"; onClicked: root.tool = "select" }
-            SmallBtn { icon: "pencil"; text: "Draw clips (B)"; checked: root.tool === "draw"; onClicked: root.tool = "draw" }
-            SmallBtn { icon: "scissors"; text: "Cut clips (C)"; checked: root.tool === "cut"; onClicked: root.tool = "cut" }
-            SmallBtn { icon: "hand"; text: "Drag the view (H)"; checked: root.tool === "hand"; onClicked: root.tool = "hand" }
-            Item { width: 8; height: 1 }
-            SmallBtn { text: root.amount.charAt(0).toUpperCase() + root.amount.slice(1); onClicked: root.amount = root.amount === "subtle" ? "medium" : root.amount === "medium" ? "wild" : "subtle" }
-            SmallBtn { text: "Variation"; enabled: root.canVary(); onClicked: root.engine.act("song.addVariationToClips", [root.selRefs(), root.amount]) }
-            SmallBtn { text: "Original"; enabled: root.canVary(); onClicked: root.engine.act("song.setClipsVariant", [root.selRefs(), null]) }
-            SmallBtn {
-                text: "Glide"; enabled: root.canVary()
-                onClicked: { const g = mapToItem(null, 0, height), refs = root.selRefs(); root.menuRequested([0, 1, 2, 4, 8].map(b => ({ label: b ? "Glide " + b + (b === 1 ? " bar" : " bars") : "Cut (no glide)", run: () => root.engine.act("song.setClipsGlide", [refs, b]) })), g.x, g.y) }
+            x: 10; height: parent.height; spacing: bar0.width < 1000 ? 6 : 10
+            Glass { // play the rack as a loop, or the song below
+                width: 124
+                Rectangle { x: root.arr.enabled ? 62 : 3; y: 3; width: 59; height: 30; radius: 15; color: Theme.selected; Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } } }
+                Repeater {
+                    model: ["Loop", "Song"]
+                    Item {
+                        required property int index
+                        required property string modelData
+                        x: 3 + index * 59; width: 59; height: 36
+                        Text { anchors.centerIn: parent; text: modelData; color: root.arr.enabled === (index === 1) ? Theme.accent : Theme.dim; font.pixelSize: 13; font.weight: Font.Medium }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("song.setSongEnabled", [index === 1]) }
+                    }
+                }
             }
-            Item { width: 8; height: 1 }
-            SmallBtn { text: "Auto-arrange"; onClicked: root.engine.act("song.autoArrangeSong", []) }
-            SmallBtn { text: "Clear"; onClicked: root.engine.act("song.clearSong", []) }
-            Item { width: 8; height: 1 }
-            SmallBtn { icon: "minus"; text: "Zoom out"; onClicked: root.px = Math.max(5, root.px / 1.25) }
-            SmallBtn { icon: "plus"; text: "Zoom in"; onClicked: root.px = Math.min(60, root.px * 1.25) }
-            Text { anchors.verticalCenter: parent.verticalCenter; color: Theme.faint; font.pixelSize: 11; leftPadding: 6; text: root.arr.total > 0 ? root.arr.total + " bars · " + Math.floor(root.seconds() / 60) + ":" + ("0" + root.seconds() % 60).slice(-2) : "" }
+            Glass {
+                width: tools.width + 4
+                Row {
+                    id: tools
+                    x: 2
+                    Bare { icon: "cursor"; tip: "Select and move (V)"; on: root.tool === "select"; onClicked: root.tool = "select" }
+                    Bare { icon: "pencil"; tip: "Draw clips (B)"; on: root.tool === "draw"; onClicked: root.tool = "draw" }
+                    Bare { icon: "scissors"; tip: "Cut clips (C)"; on: root.tool === "cut"; onClicked: root.tool = "cut" }
+                    Bare { icon: "hand"; tip: "Drag the view (H)"; on: root.tool === "hand"; onClicked: root.tool = "hand" }
+                }
+            }
+            Glass { // what happens to the chosen clips
+                width: vary.width + 8
+                Row {
+                    id: vary
+                    x: 4
+                    Word { text: root.amount.charAt(0).toUpperCase() + root.amount.slice(1); ink: Theme.dim; tip: "How far a variation goes: click for subtle, medium or wild"; onClicked: root.amount = root.amount === "subtle" ? "medium" : root.amount === "medium" ? "wild" : "subtle" }
+                    Word { text: "Variation"; enabled: root.canVary(); onClicked: root.engine.act("song.addVariationToClips", [root.selRefs(), root.amount]) }
+                    Word { text: "Original"; enabled: root.canVary(); onClicked: root.engine.act("song.setClipsVariant", [root.selRefs(), null]) }
+                    Word { text: "Glide"; enabled: root.canVary(); onClicked: { const g = mapToItem(null, 0, height), refs = root.selRefs(); root.menuRequested([0, 1, 2, 4, 8].map(b => ({ label: b ? "Glide " + b + (b === 1 ? " bar" : " bars") : "Cut (no glide)", run: () => root.engine.act("song.setClipsGlide", [refs, b]) })), g.x, g.y) } }
+                }
+            }
+            Rectangle { // lay the whole song out
+                anchors.verticalCenter: parent.verticalCenter; width: aa.implicitWidth + 28; height: 36; radius: 18
+                color: am.pressed ? Qt.darker(Theme.accent, 1.15) : am.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent
+                Text { id: aa; anchors.centerIn: parent; text: "Auto-arrange"; color: "white"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                Tip { text: "Intro, build, drop and a way out, from the parts in the rack"; shown: am.containsMouse }
+                MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("song.autoArrangeSong", []) }
+            }
+            Bare { y: 4; icon: "trash"; tip: "Clear the song"; onClicked: root.engine.act("song.clearSong", []) }
+        }
+        Row {
+            anchors.right: parent.right; anchors.rightMargin: 12; height: parent.height
+            Text { visible: bar0.width > 860; anchors.verticalCenter: parent.verticalCenter; color: Theme.dim; font.pixelSize: 12; font.features: ({ "tnum": 1 }); rightPadding: 8; text: root.arr.total > 0 ? root.arr.total + " bars, " + Math.floor(root.seconds() / 60) + ":" + ("0" + root.seconds() % 60).slice(-2) : "" }
+            Bare { y: 4; icon: "minus"; tip: "Zoom out"; onClicked: root.px = Math.max(5, root.px / 1.25) }
+            Bare { y: 4; icon: "plus"; tip: "Zoom in"; onClicked: root.px = Math.min(60, root.px * 1.25) }
         }
     }
 
@@ -189,10 +242,10 @@ Rectangle {
                 model: root.tracks
                 Rectangle {
                     required property var modelData
-                    width: root.labelW - 6; height: root.laneH; radius: 5; color: Theme.panel
+                    width: root.labelW - 6; height: root.laneH; radius: 10; color: Theme.panel
                     opacity: modelData.off ? 0.5 : 1
-                    Rectangle { x: 0; y: 6; width: 3; height: parent.height - 12; radius: 1.5; color: modelData.color }
-                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text2; font.pixelSize: 12; width: parent.width - 16; elide: Text.ElideRight }
+                    Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 4; height: Math.min(18, parent.height - 10); radius: 2; color: modelData.color }
+                    Text { x: 19; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: Theme.text; font.pixelSize: 13; font.weight: Font.Medium; width: parent.width - 16; elide: Text.ElideRight }
                     TapHandler {
                         acceptedButtons: Qt.RightButton
                         onTapped: (p) => { const g = parent.mapToItem(null, p.position.x, p.position.y); root.menuRequested([{ heading: modelData.label }, { label: "Go to source", run: () => root.goToSource(modelData.id) }, { label: "Solo", checked: modelData.solo, run: () => root.engine.act("toggleTrackSolo", [modelData.id]) }, { label: "Off", checked: modelData.off, run: () => root.engine.act("toggleTrackOff", [modelData.id]) }], g.x, g.y) }
@@ -201,7 +254,7 @@ Rectangle {
             }
         }
 
-        Text { visible: root.autos.length > 0; x: 12; y: root.trackBottom + 4 - flick.contentY; text: "AUTOMATION"; color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; font.weight: Font.Bold }
+        Text { visible: root.autos.length > 0; x: 12; y: root.trackBottom + 4 - flick.contentY; text: "Automation"; color: Theme.dim; font.pixelSize: 11; font.letterSpacing: 1; font.weight: Font.Bold }
         Repeater {
             model: root.autos
             Rectangle {
@@ -211,14 +264,14 @@ Rectangle {
                 readonly property var row: root.autoRows[index] || ({ y: 0, h: 0 })
                 readonly property bool coll: modelData.collapsed === true
                 objectName: "auto-label"
-                x: 0; y: row.y - flick.contentY; width: root.labelW - 6; height: row.h; radius: 5; color: Theme.panel
+                x: 0; y: row.y - flick.contentY; width: root.labelW - 6; height: row.h; radius: 10; color: Theme.panel
                 opacity: root.arr.enabled ? 1 : 0.55
                 border.width: root.flashLane === modelData.id ? 2 : 0; border.color: Theme.accent
-                Rectangle { x: 0; y: 6; width: 3; height: parent.height - 12; radius: 1.5; color: modelData.color }
+                Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 4; height: Math.min(18, parent.height - 10); radius: 2; color: modelData.color }
                 readonly property var parts: modelData.label.split(" · ")
-                Text { x: 12; y: coll ? (parent.height - height) / 2 : 7; text: coll ? modelData.label : (parts[1] || modelData.label); color: Theme.text2; font.pixelSize: coll ? 10 : 11; font.weight: coll ? Font.Normal : Font.DemiBold; width: parent.width - 32; elide: Text.ElideRight }
-                Text { visible: !coll; x: 12; y: 23; text: parts[0]; color: Theme.dim; font.pixelSize: 10; width: parent.width - 20; elide: Text.ElideRight }
-                Text { visible: !coll; x: 12; y: 40; text: root.fmtAuto(modelData, modelData.min) + " – " + root.fmtAuto(modelData, modelData.max); color: Theme.faint; font.pixelSize: 10 }
+                Text { x: 19; y: coll ? (parent.height - height) / 2 : 7; text: Lettering.sentence(coll ? modelData.label : (parts[1] || modelData.label)); color: Theme.text2; font.pixelSize: coll ? 10 : 11; font.weight: coll ? Font.Normal : Font.DemiBold; width: parent.width - 32; elide: Text.ElideRight }
+                Text { visible: !coll; x: 19; y: 23; text: parts[0]; color: Theme.dim; font.pixelSize: 11; width: parent.width - 20; elide: Text.ElideRight }
+                Text { visible: !coll; x: 19; y: 40; text: root.fmtAuto(modelData, modelData.min) + " – " + root.fmtAuto(modelData, modelData.max); color: Theme.dim; font.pixelSize: 11 }
                 Text { x: parent.width - 18; y: coll ? (parent.height - height) / 2 : 7; text: coll ? "▸" : "▾"; color: Theme.dim; font.pixelSize: 11 }
                 MouseArea {
                     anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -256,7 +309,7 @@ Rectangle {
                 x: 0; y: 0; width: root.contentW; height: root.rulerH
                 Repeater {
                     model: Math.floor(root.visibleBars / 4)
-                    Text { required property int index; x: index * 4 * root.px + 3; y: 2; text: index * 4 + 1; color: Theme.faint; font.pixelSize: 10 }
+                    Text { required property int index; x: index * 4 * root.px + 3; y: 2; text: index * 4 + 1; color: Theme.dim; font.pixelSize: 11 }
                 }
                 Rectangle { visible: root.loop !== null; x: root.loop ? root.loop.start * root.px : 0; width: root.loop ? root.loop.len * root.px : 0; height: parent.height
                     color: Qt.rgba(1, 0.35, 0.12, 0.35); Rectangle { width: 2; height: parent.height; color: "#ff5a1f" } Rectangle { x: parent.width - 2; width: 2; height: parent.height; color: "#ff5a1f" } }
@@ -289,9 +342,9 @@ Rectangle {
                         required property var modelData
                         required property int index
                         function startOf() { let at = 0; for (let i = 0; i < index; ++i) at += root.arr.parts[i].bars; return at }
-                        x: startOf() * root.px; width: modelData.bars * root.px - 2; height: parent.height - 2; radius: 4
+                        x: startOf() * root.px; width: modelData.bars * root.px - 2; height: parent.height - 2; radius: 6
                         color: Theme.surface
-                        Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: Theme.dim; font.pixelSize: 10; width: parent.width - 8; elide: Text.ElideRight }
+                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: Theme.text2; font.weight: Font.Medium; font.pixelSize: 11; width: parent.width - 8; elide: Text.ElideRight }
                     }
                 }
             }
@@ -313,7 +366,7 @@ Rectangle {
                     width: root.contentW; height: root.laneH
                     opacity: root.arr.enabled ? 1 : 0.55
 
-                    Rectangle { anchors.fill: parent; radius: 4; color: Theme.panel }
+                    Rectangle { anchors.fill: parent; radius: 10; color: Theme.panel }
 
                     Repeater {
                         model: root.lanes[lane.modelData.id] || []
@@ -323,12 +376,13 @@ Rectangle {
                             readonly property bool selected: root.sel[root.keyOf(lane.modelData.id, modelData)] === true
                             x: modelData.start * root.px; y: 3
                             width: modelData.len * root.px - 1; height: lane.height - 6
-                            radius: 4
-                            color: Qt.rgba(Qt.color(lane.modelData.color).r, Qt.color(lane.modelData.color).g, Qt.color(lane.modelData.color).b, modelData.variant ? 0.55 : 0.4)
-                            border.width: selected ? 2 : 1
-                            border.color: selected ? "#ffffff" : Qt.rgba(Qt.color(lane.modelData.color).r, Qt.color(lane.modelData.color).g, Qt.color(lane.modelData.color).b, 0.9)
+                            radius: 7
+                            color: Qt.rgba(Qt.color(lane.modelData.color).r, Qt.color(lane.modelData.color).g, Qt.color(lane.modelData.color).b, modelData.variant ? 0.42 : 0.26)
+                            border.width: selected ? 2 : 0
+                            border.color: selected ? Theme.text : Qt.rgba(Qt.color(lane.modelData.color).r, Qt.color(lane.modelData.color).g, Qt.color(lane.modelData.color).b, 0.9)
                             clip: true
-                            Text { visible: modelData.variant !== undefined && modelData.variant !== null; x: 6; anchors.verticalCenter: parent.verticalCenter; text: root.variantName(lane.modelData.id, modelData.variant); color: Theme.light ? "#3a2a22" : "#ffffff"; elide: Text.ElideRight; width: parent.width - 8; font.pixelSize: 10; font.weight: Font.DemiBold }
+                            Rectangle { x: 5; anchors.verticalCenter: parent.verticalCenter; width: 4; height: parent.height - 10; radius: 2; color: lane.modelData.color }   // the part's colour at its start
+                            Text { visible: modelData.variant !== undefined && modelData.variant !== null; x: 15; anchors.verticalCenter: parent.verticalCenter; text: root.variantName(lane.modelData.id, modelData.variant); color: Theme.light ? "#3a2a22" : "#ffffff"; elide: Text.ElideRight; width: parent.width - 18; font.pixelSize: 11; font.weight: Font.DemiBold }
                             Rectangle { // fades: the clip darkens towards the silent end
                                 visible: (modelData.fadeIn || 0) > 0; x: 0; width: Math.min(modelData.fadeIn || 0, modelData.len) * root.px; height: parent.height
                                 gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#cc000000" } GradientStop { position: 1; color: "transparent" } }
@@ -587,7 +641,7 @@ Rectangle {
                             { label: keys.length > 1 ? "Delete " + keys.length + " points" : "Delete point", danger: true, run: () => root.deleteAutoPoints(id, idx) }], g.x, g.y)
                     }
 
-                    Rectangle { anchors.fill: parent; radius: 4; color: Theme.panel; border.width: root.flashLane === modelData.id ? 2 : 0; border.color: Theme.accent }
+                    Rectangle { anchors.fill: parent; radius: 10; color: Theme.panel; border.width: root.flashLane === modelData.id ? 2 : 0; border.color: Theme.accent }
                     Repeater {   // a faint line every 4 bars
                         model: Math.floor(root.visibleBars / 4)
                         Rectangle { required property int index; x: index * 4 * root.px; width: 1; height: al.height; color: Theme.line; opacity: 0.7 }
@@ -622,10 +676,10 @@ Rectangle {
                         readonly property var p: al.infoIdx >= 0 && al.infoIdx < al.pts.length ? al.pts[al.infoIdx] : ({ bar: 0, v: 0 })
                         x: p.bar * root.px + 9; y: Math.max(0, Math.min(al.height - height, al.yOf(al.nOf(p.v)) - height / 2)); width: infoT.width + 10; height: 16; radius: 3
                         color: Theme.surface; border.width: 1; border.color: Theme.border
-                        Text { id: infoT; anchors.centerIn: parent; text: root.fmtAuto(al.modelData, parent.p.v) + " · " + (parent.p.bar + 1).toFixed(2); color: Theme.text; font.pixelSize: 10 }
+                        Text { id: infoT; anchors.centerIn: parent; text: root.fmtAuto(al.modelData, parent.p.v) + " · " + (parent.p.bar + 1).toFixed(2); color: Theme.text; font.pixelSize: 11 }
                     }
                     Rectangle { visible: al.marq !== null; x: al.marq ? al.marq.x : 0; y: al.marq ? al.marq.y : 0; width: al.marq ? al.marq.w : 0; height: al.marq ? al.marq.h : 0; color: Qt.rgba(1, 1, 1, 0.08); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.6) }
-                    Text { visible: !al.coll && al.pts.length === 0; x: 10; anchors.verticalCenter: parent.verticalCenter; text: "click to add a point"; color: Theme.faint; font.pixelSize: 11 }
+                    Text { visible: !al.coll && al.pts.length === 0; x: 10; anchors.verticalCenter: parent.verticalCenter; text: "click to add a point"; color: Theme.dim; font.pixelSize: 11 }
 
                     MouseArea {
                         anchors.fill: parent

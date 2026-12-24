@@ -11,7 +11,7 @@ Rectangle {
     property string suffix: ""
     signal moved(real v)
 
-    height: 28; width: Math.max(64, row.implicitWidth + 22); radius: 5
+    height: 28; width: Math.max(64, row.implicitWidth + 22); radius: 8
     color: mouse.containsMouse || mouse.pressed ? Theme.hover : Theme.surface
 
     Row {

@@ -80,7 +80,7 @@ Window {
     SettingsDialog { id: settingsDialog; engine: engine; menu: menu }
     StyleManager { id: styleManager; engine: engine }
     WelcomeDialog { id: welcomeDialog; engine: engine; onOpenFileRequested: openDialog.open() }
-    Component.onCompleted: { if (engine.hasLogic) Help.load(engine); Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--focus=") !== "") focusTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
+    Component.onCompleted: { if (engine.hasLogic) { Help.load(engine); Skin.setCategories(engine.eval("phase.categories")) } Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--focus=") !== "") focusTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
 
     Timer { id: fitTimer; interval: 700; onTriggered: racksPanel.rack.fit() }   // --fit: after the start-up fit request
     Timer { // --focus=bass: zoom to the first module of that type and select it (screenshots)
@@ -148,7 +148,7 @@ Window {
     function goToSource(id) { showPanel("racks", false); racksPanel.focusModule(id) }
 
     readonly property var categories: engine.hasLogic ? engine.eval("phase.categories") : []
-    readonly property real leftWidth: !engine.hasLogic ? 8 : sidebarOpen ? 212 : 44
+    readonly property real leftWidth: !engine.hasLogic ? 8 : sidebarOpen ? 236 : 56
     function needRack() { if (shown.indexOf("racks") < 0) showPanel("racks", false) }   // something was added from the browser: show where it went
 
     Rail {
@@ -162,7 +162,7 @@ Window {
     }
     Sidebar {
         id: sidebar
-        z: 5
+        z: 6   // its large picture of a module lies over the bars beside it
         y: topBar.height; width: window.leftWidth; height: parent.height - y
         enabled: !window.dialogOpen
         visible: engine.hasLogic && window.sidebarOpen
@@ -176,17 +176,17 @@ Window {
         onAddRackFile: (text) => { window.needRack(); racksPanel.addRackFile(text) }
         onAddSnippet: (name) => { window.needRack(); racksPanel.addSnippet(name) }
         onAdd: (type) => { window.needRack(); racksPanel.addModule(type) }
-        onDragging: (item, sx, sy) => { ghost.item = item; ghost.x = sx + 10; ghost.y = sy + 6 }
+        onDragging: (item, sx, sy) => { ghost.item = item; ghost.x = sx - ghost.width / 2; ghost.y = sy - 14 * ghost.k }
         onDropped: (type, w, sx, sy) => { if (window.shown.indexOf("racks") >= 0) racksPanel.dropModule(type, w, sx, sy) }
     }
     Rectangle { // the module in the hand while dragging from the browser
         id: ghost
         property var item: null
         visible: item !== null; z: 40
-        width: ghostLabel.width + 28; height: 28; radius: 5
-        color: Theme.selected; border.width: 1; border.color: item ? item.color : "#fff"
-        opacity: 0.9
-        Text { id: ghostLabel; anchors.centerIn: parent; text: ghost.item ? ghost.item.label : ""; color: Theme.text; font.pixelSize: 12; font.weight: Font.Medium }
+        readonly property real k: Math.max(0.2, racksPanel.rack.zoom)
+        width: item ? (item.width || 200) * k : 0; height: 504 * k
+        color: "transparent"; opacity: 0.85
+        Image { anchors.fill: parent; source: ghost.item ? "panels/" + ghost.item.type + ".jpg" : ""; mipmap: true }
     }
     ActionBar {
         id: actionBar
@@ -234,7 +234,7 @@ Window {
             }
             PanelFrame {
                 visible: window.shown.indexOf("mixer") >= 0
-                title: "MIXER"
+                title: "Mixer"
                 onCloseRequested: window.showPanel("mixer", true)
                 SplitView.fillHeight: window.firstShown === "mixer"
                 SplitView.preferredHeight: 380
@@ -250,7 +250,7 @@ Window {
             }
             PanelFrame {
                 visible: window.shown.indexOf("arrange") >= 0
-                title: "ARRANGE"
+                title: "Arrange"
                 onCloseRequested: window.showPanel("arrange", true)
                 SplitView.fillHeight: window.firstShown === "arrange"
                 SplitView.preferredHeight: 300

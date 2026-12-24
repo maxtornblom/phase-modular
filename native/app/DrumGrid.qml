@@ -5,8 +5,9 @@ import QtQuick
 Item {
     id: root
     property var pattern: ({})   // {length, lanes: {kick: {w: [...], v: [...]}, ...}}
-    property color color: Theme.accent
+    property color color: Skin.accent
     property int playing: -1
+    property color mark: Skin.lit   // the step playing now
     signal toggled(string lane, int step)
 
     readonly property var lanes: ["kick", "snare", "clap", "chh", "ohh", "perc"]
@@ -23,8 +24,8 @@ Item {
         Item {
             required property int index
             x: root.cx(index); width: root.cellW
-            RackText { anchors.horizontalCenter: parent.horizontalCenter; y: 0; text: index + 1; color: index % 4 === 0 ? Theme.text : Theme.dim; font.pixelSize: 9; font.weight: Font.Bold }
-            Rectangle { x: 1; y: 14; width: parent.width - 3; height: 4; radius: 1; color: root.curStep === index ? Theme.accent : Theme.ring }
+            RackText { anchors.horizontalCenter: parent.horizontalCenter; y: 0; text: index + 1; color: index % 4 === 0 ? Skin.text : Skin.dim; font.pixelSize: 10; font.weight: Font.Bold }
+            Rectangle { x: parent.width / 2 - 4; y: 14; width: 6; height: 5; radius: 2.5; color: root.curStep === index ? Skin.led : Skin.cell }
         }
     }
     Repeater {
@@ -32,8 +33,7 @@ Item {
         Item {
             required property int index
             y: 24 + index * root.laneH; width: root.width; height: root.laneH
-            Rectangle { visible: index % 2 === 1; x: 26; width: parent.width - 24; height: parent.height; color: Theme.display }
-            RackText { x: 0; height: parent.height; text: root.labels[index]; color: Theme.text; font.pixelSize: 10; font.weight: Font.Bold; verticalAlignment: Text.AlignVCenter }
+            RackText { x: 0; height: parent.height; text: root.labels[index]; color: Skin.text; font.pixelSize: 11; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter }
         }
     }
     Repeater {
@@ -50,9 +50,8 @@ Item {
             x: root.cx(step) + 1
             y: 24 + lane * root.laneH + 3
             width: root.cellW - 3; height: root.laneH - 6; radius: 2.5
-            color: Theme.cell
-            border.width: 1; border.color: hc.hovered ? Theme.accent : Theme.cellLine
-            Rectangle { anchors.fill: parent; radius: 2.5; color: parent.now ? Theme.accent : Theme.cellOn; opacity: parent.w > 0 ? 0.35 + 0.65 * parent.w : 0 }   // how likely / loud the step is
+            color: hc.hovered || now ? Skin.cellLine : Skin.cell
+            Rectangle { anchors.fill: parent; radius: 2.5; color: parent.now ? root.mark : Skin.cellOn; opacity: parent.w > 0 ? 0.35 + 0.65 * parent.w : 0 }   // how likely / loud the step is
             HoverHandler { id: hc; cursorShape: Qt.PointingHandCursor }
             MouseArea { anchors.fill: parent; onClicked: root.toggled(root.lanes[parent.lane], parent.step) }
         }

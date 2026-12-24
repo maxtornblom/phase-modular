@@ -9,16 +9,16 @@ Rectangle {
     readonly property bool scopeShown: Prefs.showScope
     readonly property bool tight: !scopeShown && width < 1060   // one line in a small window: only the status that matters while playing
     signal scopeToggled
-    height: scopeShown ? 84 : 38
-    radius: 7
+    height: scopeShown ? 86 : 42
+    radius: 12
     color: Theme.panel
 
     readonly property var controls: [
-        { k: "volume", l: "VOLUME", s: "Volume", lo: 0, hi: 1, d: 0.8, exp: false, unit: "" },
-        { k: "lowcut", l: "LOW CUT", s: "Low cut", lo: 10, hi: 400, d: 25, exp: true, unit: "Hz" },
-        { k: "highcut", l: "HIGH CUT", s: "High cut", lo: 1000, hi: 20000, d: 18000, exp: true, unit: "Hz" },
-        { k: "drive", l: "DRIVE", s: "Drive", lo: 0, hi: 1, d: 0.1, exp: false, unit: "" },
-        { k: "glue", l: "GLUE", s: "Glue", lo: 0, hi: 1, d: 0.4, exp: false, unit: "" }
+        { k: "volume", s: "Volume", lo: 0, hi: 1, d: 0.8, exp: false, unit: "" },
+        { k: "lowcut", s: "Low cut", lo: 10, hi: 400, d: 25, exp: true, unit: "Hz" },
+        { k: "highcut", s: "High cut", lo: 1000, hi: 20000, d: 18000, exp: true, unit: "Hz" },
+        { k: "drive", s: "Drive", lo: 0, hi: 1, d: 0.1, exp: false, unit: "" },
+        { k: "glue", s: "Glue", lo: 0, hi: 1, d: 0.4, exp: false, unit: "" }
     ]
     function valueOf(c) { return m[c.k] !== undefined ? m[c.k] : c.d }
     function set(c, v) { const p = {}; p[c.k] = v; engine.act("setMaster", [p]) }
@@ -26,18 +26,13 @@ Rectangle {
     Row { // the master as knobs
         id: knobs
         visible: root.scopeShown
-        x: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-        Item {
-            width: 18; height: 66
-            Text { anchors.centerIn: parent; rotation: -90; text: "MASTER"; color: Theme.dim; font.pixelSize: 9; font.weight: Font.DemiBold; font.letterSpacing: 1.4 }
-        }
+        x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
         Repeater {
             model: root.controls
-            Knob {
+            RingKnob {
                 required property var modelData
-                label: modelData.l; minimum: modelData.lo; maximum: modelData.hi; def: modelData.d; exp: modelData.exp; unit: modelData.unit
+                label: modelData.s; strong: modelData.k === "volume"; minimum: modelData.lo; maximum: modelData.hi; def: modelData.d; exp: modelData.exp; unit: modelData.unit
                 value: root.valueOf(modelData)
-                color: "#e8e8e8"
                 onMoved: (v) => root.set(modelData, v)
             }
         }
@@ -46,7 +41,7 @@ Rectangle {
         id: values
         visible: !root.scopeShown
         x: 10; anchors.verticalCenter: parent.verticalCenter; spacing: 5
-        Text { height: 26; verticalAlignment: Text.AlignVCenter; text: "Master"; color: Theme.dim; font.pixelSize: 11; rightPadding: 4 }
+        Text { height: 26; verticalAlignment: Text.AlignVCenter; text: "Master"; color: Theme.dim; font.pixelSize: 12; rightPadding: 4 }
         Repeater {
             model: root.controls
             Rectangle {
@@ -55,11 +50,11 @@ Rectangle {
                 readonly property real v: root.valueOf(modelData)
                 readonly property real pos: modelData.exp ? Math.log(v / modelData.lo) / Math.log(modelData.hi / modelData.lo) : (v - modelData.lo) / (modelData.hi - modelData.lo)
                 function at(p) { const q = Math.max(0, Math.min(1, p)); return modelData.exp ? modelData.lo * Math.pow(modelData.hi / modelData.lo, q) : modelData.lo + (modelData.hi - modelData.lo) * q }
-                width: 112; height: 26; radius: 5; clip: true
+                width: 112; height: 28; radius: 8; clip: true
                 color: mm.containsMouse || mm.pressed ? Theme.hover : Theme.surface
                 Rectangle { anchors.bottom: parent.bottom; x: 0; height: 2; width: parent.width * Math.max(0, Math.min(1, mv.pos)); color: Theme.accent }
-                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: mv.modelData.s; color: Theme.dim; font.pixelSize: 11 }
-                Text { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; color: Theme.text; font.pixelSize: 11; font.weight: Font.DemiBold
+                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: mv.modelData.s; color: Theme.dim; font.pixelSize: 12 }
+                Text { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; color: Theme.text; font.pixelSize: 12; font.weight: Font.DemiBold
                     text: mv.modelData.unit === "Hz" ? (mv.v >= 1000 ? (mv.v / 1000).toFixed(1) + " k" : Math.round(mv.v) + " Hz") : Math.round(mv.v * 100) + "%" }
                 MouseArea {
                     id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeVerCursor
@@ -79,10 +74,11 @@ Rectangle {
         height: 64
         sourceComponent: Rectangle {
             objectName: "scope"
-            radius: 5; color: Theme.bg
+            radius: 10; color: Theme.screen
             Visualizer {
-                anchors.fill: parent; anchors.margins: 1
+                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: 5; anchors.bottomMargin: 7
                 engine: root.engine
+                accent: Theme.accent; rest: Theme.ringOff
                 ink: Theme.light ? Qt.rgba(28 / 255, 30 / 255, 34 / 255, 0.8) : Qt.rgba(240 / 255, 240 / 255, 240 / 255, 0.85)
             }
         }
@@ -112,9 +108,9 @@ Rectangle {
                 property color c: Theme.dim
                 property color dotColor: "transparent"
                 spacing: 6
-                Rectangle { visible: parent.dotColor.a > 0; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 1.5; color: parent.dotColor }
+                Rectangle { visible: parent.dotColor.a > 0; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 3.5; color: parent.dotColor }
                 TextMetrics { id: tm; text: cell.widest; font: label.font }
-                Text { id: label; width: Math.ceil(tm.advanceWidth) + 2; text: cell.t; color: cell.c; font.pixelSize: 11; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
+                Text { id: label; width: Math.ceil(tm.advanceWidth) + 2; text: cell.t; color: cell.c; font.pixelSize: 12; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
             }
             S { dotColor: root.engine.playing ? "#3fc25a" : Theme.border; widest: "Playing"; t: root.engine.playing ? "Playing" : "Ready" }
             S { visible: !root.tight; t: (root.engine.sampleRate / 1000).toFixed(1) + " kHz" }
@@ -126,7 +122,7 @@ Rectangle {
         Rectangle { // show or hide the sound display
             objectName: "scope-toggle"
             anchors.verticalCenter: parent.verticalCenter
-            width: 30; height: 26; radius: 5
+            width: 30; height: 26; radius: 8
             color: root.scopeShown ? Theme.selected : tg.containsMouse ? Theme.hover : Theme.surface
             Icon { anchors.centerIn: parent; name: "wave"; size: 16; color: Theme.text }
             Tip { text: (root.scopeShown ? "Hide" : "Show") + " the sound display (W)"; shown: tg.containsMouse }

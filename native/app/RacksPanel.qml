@@ -32,6 +32,7 @@ Item {
 
     RackTabs {
         width: parent.width
+        rack: root.rack
         engine: root.engine
         visible: engine.hasLogic
         onMenuRequested: (items, sx, sy) => root.menuRequested(items, sx, sy)

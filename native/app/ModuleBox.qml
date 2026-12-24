@@ -1,8 +1,9 @@
 import QtQuick
-import QtQuick.Shapes
 import QtQuick.Controls
+import "lettering.mjs" as Lettering
 
-// One module: a flat panel with an accent bar, a title and its jacks. Knobs and widgets come in later steps.
+// One module: a metal front panel in its family's finish (Skin.finish), screwed to the rails. The name at the top, displays
+// and controls under it, the jacks at the bottom with the outputs on a filled field (positions: src/core/faces.ts).
 Rectangle {
     id: root
     objectName: "module"
@@ -29,30 +30,31 @@ Rectangle {
     y: pos ? pos.y : info.y
     width: info.w
     height: info.h
-    radius: 3
-    color: dark ? "#101012" : Theme.panel
+    readonly property string family: Skin.familyOf[info.type] || "other"
+    readonly property var metal: Skin.finishes[family]
+    readonly property color lettering: metal.print
+    readonly property color plate: metal.panel
+    readonly property bool darkPanel: plate.hslLightness < 0.5
     readonly property var face: info.face        // where everything sits (src/core/faces.ts)
-    readonly property bool dark: face.dark === true   // black with light dials (AcidFace)
+    readonly property bool acidFace: face.dark === true   // the acid modules: their own lines (AcidFace), jack names under the jacks
+    gradient: Gradient { // light falling on the metal from above
+        GradientStop { position: 0; color: Qt.lighter(root.plate, root.darkPanel ? 1.22 : 1.045) }
+        GradientStop { position: 0.3; color: root.plate }
+        GradientStop { position: 1; color: Qt.darker(root.plate, 1.07) }
+    }
     readonly property bool selected: !!(root.rack && root.rack.isSelected(info.id))
     // one screen pixel at any zoom: a 1-unit line at 66 % zoom is 0.66 px and its edges come and go
     readonly property real px: 1 / Math.min(1, root.rack ? root.rack.zoom : 1)
-    border.width: (selected ? 2 : 1) * px
-    border.color: selected ? Qt.rgba(1, 0.35, 0.12, 0.75) : (info.locked ? Qt.darker(info.color, 1.8) : Theme.border)
 
-    readonly property var signalColors: ({ audio: "#f08a1c", note: "#1f9fd0", mod: "#9a5fd0", clock: "#2fae55", gate: "#e0507a" })
+    readonly property var signalColors: root.rack ? root.rack.signalColors : ({})
 
-    Loader {
-        active: root.dark
-        anchors.fill: parent
-        sourceComponent: AcidFace { type: root.info.type; glow: root.glow; square: root.vals.wave === "square" }
-    }
-
-    RackText { // maker's mark at the bottom, like the web modules
-        visible: !root.dark
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 12 }
-        text: "PHASE"; color: Theme.faint; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 2.2
-    }
-
+    Image { anchors.fill: parent; source: "art/brushed.png"; fillMode: Image.Tile; horizontalAlignment: Image.AlignLeft; verticalAlignment: Image.AlignTop }
+    // the edges: lit on the left and along the top, dark on the right and at the bottom, so neighbours part
+    Rectangle { width: parent.width; height: root.px; color: "#FFFFFF"; opacity: root.darkPanel ? 0.22 : 0.6 }
+    Rectangle { width: root.px; height: parent.height; color: "#FFFFFF"; opacity: root.darkPanel ? 0.2 : 0.7 }
+    Rectangle { x: parent.width - width; width: 1.4 * root.px; height: parent.height; color: "#000000"; opacity: root.darkPanel ? 0.75 : 0.5 }
+    Rectangle { y: parent.height - height; width: parent.width; height: root.px; color: "#000000"; opacity: 0.5 }
+    Loader { active: root.acidFace; sourceComponent: AcidFace { type: root.info.type; width: root.width; lettering: root.lettering; field: root.metal.field } }
 
     // ---- knob automation: the lane of a knob (from the arrange view's automation list), the ghost value while the song plays, the knob menu ----
     function laneOf(param) {
@@ -122,8 +124,12 @@ Rectangle {
         onTapped: (p) => { if (!root.rack.isSelected(root.info.id)) root.rack.select(root.info.id, false); const g = root.mapToItem(null, p.position.x, p.position.y); root.rack.menuRequested(root.menuItems(), g.x, g.y) }
     }
 
-    MouseArea { // drag the module by its header
-        x: 0; y: 0; width: parent.width; height: 58
+    // drag the module by its head or by its bare foot
+    Repeater {
+        model: [[0, 66], [466, root.height - 466]]
+        MouseArea {
+        required property var modelData
+        y: modelData[0]; width: root.width; height: modelData[1]
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         property real startX; property real startY; property point start
         property var group: []        // [{id, x, y}] start positions when dragging a multi-selection
@@ -153,28 +159,28 @@ Rectangle {
         onReleased: if (collapseOnRelease && !moved) root.rack.select(root.info.id, false)
     }
 
+    }
     readonly property bool fixed: info.type === "output" || info.type === "masterin" || info.type === "masterout"
     HoverHandler { id: boxHover }
-    Rectangle { // lock, duplicate and delete: a small bar above the module's top right corner (shown on hover or when selected), clear of the title and the drag area
+    Rectangle { // lock, duplicate and delete: under the name, on the right (shown on hover, when selected or locked), clear of the controls and of most cables
         id: actionBar
         visible: !root.fixed && (boxHover.hovered || barHover.hovered || (root.selected && root.rack.selectionCount <= 1) || info.locked === true)
         z: 30
-        width: actions.width + 8; height: 26; radius: 6
-        readonly property bool below: root.rack && root.rack.panY + root.y * root.rack.zoom < 34   // too close to the top edge of the rack: show the bar under the module instead
-        x: root.width - width; y: below ? root.height - 1 : -height + 1
-        color: Theme.panel; border.width: 1; border.color: Theme.border
+        width: actions.width + 6; height: 23; radius: 3
+        x: root.width - width - 5; y: 43
+        color: Skin.ink; border.width: 1; border.color: Skin.border
         HoverHandler { id: barHover }
         Row {
             id: actions
-            x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 1
+            x: 3; anchors.verticalCenter: parent.verticalCenter; spacing: 0
             Repeater {
                 model: [{ i: "lock", t: "Lock: Random leaves it alone", a: "toggleLock" }, { i: "copy", t: "Duplicate (Ctrl+D)", a: "duplicateModule" }, { i: "x", t: "Delete (Del)", a: "removeModule" }]
                 Rectangle {
                     required property var modelData
                     readonly property bool on: modelData.a === "toggleLock" && root.info.locked === true
-                    width: 22; height: 22; radius: 4
-                    color: hb.containsMouse ? Theme.surface : "transparent"
-                    Icon { anchors.centerIn: parent; name: modelData.i === "lock" && !parent.on ? "unlock" : modelData.i; size: 13; color: parent.on ? Theme.accent : hb.containsMouse ? Theme.text : Theme.dim }
+                    width: 21; height: 19; radius: 2
+                    color: hb.containsMouse ? Skin.hover : "transparent"
+                    Icon { anchors.centerIn: parent; name: modelData.i === "lock" && !parent.on ? "unlock" : modelData.i; size: 13; color: parent.on || hb.containsMouse ? Skin.lit : Skin.dim }
                     MouseArea {
                         id: hb; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         ToolTip.visible: containsMouse; ToolTip.delay: 600; ToolTip.text: modelData.t
@@ -185,47 +191,35 @@ Rectangle {
         }
     }
 
-    Image { // hatched strip under the title row
-        visible: !root.dark
-        x: 14; y: 56; width: parent.width - 28; height: 7
-        fillMode: Image.Tile; horizontalAlignment: Image.AlignLeft; verticalAlignment: Image.AlignTop
-        sourceSize: Qt.size(7, 7)
-        source: "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='7' height='7'><path d='M0 7L7 0' stroke='" + Theme.dim + "' stroke-width='1'/></svg>")
-    }
-    Rectangle { // activity LED
-        visible: !root.dark
-        x: 14; y: 30; width: 8; height: 8; radius: 4
-        color: info.color
-        opacity: 0.18 + 0.82 * root.glow
-    }
-
-    // the part a sound source plays, as a coloured tag next to the LED (hidden when the panel is too narrow for tag and title)
+    // ---- the head: a lamp between the screws, the name, under it the part it plays, stereo and pan ----
+    // the part a sound source plays (hidden when its name says the same)
     readonly property string part: ({ drums: "Drums", drumseq: "Drums", kick: "Kick", snare: "Snare", clap: "Clap", hat: "Hat", perc: "Perc", hardkick: "Kick", deepkick: "Kick", asnare: "Snare", aclap: "Clap", metal: "Hat", fmdrum: "Perc", bass: "Bass", acid: "Bass", lead: "Lead", pad: "Pad", drone: "Drone", noise: "Atmos" })[info.type] || ""
-    Rectangle {
-        id: partPill
-        visible: !root.dark && root.part !== "" && 28 + width + 8 + titleText.implicitWidth + 14 <= root.width
-        x: 28; y: 25; width: pillText.implicitWidth + 12; height: 17; radius: 4
-        color: Qt.lighter(info.color, 1.15)
-        RackText { id: pillText; anchors.centerIn: parent; text: root.part; color: "#16181c"; font.pixelSize: 10; font.weight: Font.Bold }
+    readonly property string name: Lettering.moduleName(face.title)
+    Rectangle { // the lamp: lights as the module plays
+        x: root.width / 2 - 4; y: 7; width: 8; height: 8; radius: 4
+        color: "#1B1312"; border.width: 1; border.color: root.darkPanel ? "#8A8C8F" : "#55575A"
+        Rectangle { anchors.centerIn: parent; width: 6; height: 6; radius: 3; color: root.family === "seq" || root.family === "mod" ? "#4FD873" : Skin.led; opacity: root.glow; visible: opacity > 0 }
     }
-    RackText { // stereo effects carry an ST tag, panned parts an L/R mark
-        visible: text !== ""
-        readonly property real headX: partPill.visible ? partPill.x + partPill.width + 6 : 28
-        readonly property bool fits: headX + implicitWidth + 6 + titleText.implicitWidth + 12 <= root.width   // a narrow panel has no room by the title: down by the maker's mark
-        x: fits ? headX : 14; y: fits ? 28 : 11
-        text: (info.hasStereo && root.vals.stereo === "stereo" ? "ST" : "") + (info.hasPan && Number(root.vals.pan ?? 0) !== 0 ? (Number(root.vals.pan) < 0 ? " L" : " R") + Math.round(Math.abs(Number(root.vals.pan)) * 100) : "")
-        color: Theme.dim; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.6
-    }
-
-    RackText {
+    RackText { // the name, a little smaller where the panel is narrow
         id: titleText
-        visible: !root.dark
-        anchors { right: parent.right; rightMargin: 14; top: parent.top; topMargin: 23 }
-        text: root.face.title
-        color: Theme.text
-        font.pixelSize: 16
-        font.weight: Font.Bold
+        x: 5; y: 18; width: root.width - 10; height: 24
+        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+        text: root.name
+        color: root.lettering
+        font.pixelSize: Math.max(12, Math.min(root.width > 400 ? 21 : 19, Math.floor((root.width - 14) / Math.max(1, nameSize.advanceWidth) * 100)))
+        font.weight: Font.Medium
+        font.letterSpacing: 0.2
     }
+    RackText {
+        x: 12; y: 43; width: root.width - 24
+        horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+        visible: text !== "" && !(actionBar.visible && root.width < 260)
+        text: [root.name.toLowerCase().indexOf(root.part.toLowerCase()) >= 0 ? "" : root.part,
+            info.hasStereo && root.vals.stereo === "stereo" ? "Stereo" : "",
+            info.hasPan && Number(root.vals.pan ?? 0) !== 0 ? (Number(root.vals.pan) < 0 ? "L" : "R") + Math.round(Math.abs(Number(root.vals.pan)) * 100) : ""].filter(t => t !== "").join("  ·  ")
+        color: root.lettering; opacity: 0.75; font.pixelSize: 11; font.weight: Font.Medium
+    }
+    TextMetrics { id: nameSize; text: root.name; font.family: titleText.font.family; font.pixelSize: 100; font.weight: Font.Medium }
 
     // Knob values, kept in sync with the logic through the engine's paramChanged signal.
     property var vals: root.engine ? root.engine.valuesOf(info.id) : ({})
@@ -255,11 +249,16 @@ Rectangle {
     // ---- the display or editor under the title ----
     readonly property var widget: face.widget
     readonly property string widgetKind: widget ? widget.kind : ""
+    PanelPlate { // under it (the pictures bring their own)
+        visible: widgetLoader.active && ["drumgrid", "notes", "multiseq", "steps", "chords", "levels"].indexOf(root.widgetKind) >= 0
+        x: widgetLoader.x - 8; y: widgetLoader.y - 6; width: widgetLoader.width + 16; height: widgetLoader.height + 12
+    }
     Loader {
         id: widgetLoader
         active: root.widget !== null && root.widget !== undefined
-        x: active ? root.widget.x : 0; y: active ? root.widget.y : 0
-        width: active ? root.widget.w : 0; height: active ? root.widget.h : 0
+        readonly property real grow: ["curve", "eq", "dualfilter", "carve", "euclid", "reduction"].indexOf(root.widgetKind) >= 0 ? 8 : 0   // a picture is its own plate: as wide as the others
+        x: active ? root.widget.x - grow : 0; y: active ? root.widget.y : 0
+        width: active ? root.widget.w + 2 * grow : 0; height: active ? root.widget.h : 0
         sourceComponent: ({ drumgrid: drumW, notes: notesW, multiseq: multiW, steps: stepsW, curve: curveW, chords: chordsW, reduction: reductionW, levels: levelsW })[root.widgetKind] || graphW
     }
     Component {
@@ -273,15 +272,39 @@ Rectangle {
     }
     Component {
         id: notesW
+        Item {
+        id: noteEditor
+        // an Acid Seq of several bars: one of them at a time, with a button for each
+        readonly property int bars: root.info.type === "acidseq" ? Math.max(1, Math.ceil(Math.min(Number(root.vals.length ?? 16), (root.pattern.steps || []).length) / 16)) : 1
+        property int bar: 0
+        readonly property int shown: Math.min(bar, bars - 1)
+        Row {
+            objectName: "acidBars"
+            visible: noteEditor.bars > 1; x: 32; y: -72; spacing: 5
+            Repeater {
+                model: noteEditor.bars
+                Rectangle {
+                    required property int index
+                    readonly property bool current: noteEditor.shown === index
+                    readonly property bool now: root.value >= 0 && Math.floor(root.value / 16) === index
+                    width: 26; height: 20; radius: 2.5
+                    color: current ? Skin.led : Skin.cell; border.width: 1; border.color: now ? Skin.lit : Skin.ink
+                    RackText { anchors.centerIn: parent; text: parent.index + 1; color: parent.current ? Skin.ink : Skin.lit; font.pixelSize: 11; font.weight: Font.Bold }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.rack.selectedId = root.info.id; noteEditor.bar = parent.index } }
+                }
+            }
+        }
         AcidGrid {
-            dark: root.dark
+            anchors.fill: parent
+            offset: noteEditor.shown * 16
             rows: root.info.type === "stepseq" ? [{ l: "UP", k: "up" }, { l: "DN", k: "dn" }, { l: "ACC", k: "acc" }, { l: "RAT", k: "slide" }, { l: "GATE", k: "w" }]
                 : root.info.type === "seq16" ? [{ l: "UP", k: "up" }, { l: "DN", k: "dn" }, { l: "GATE", k: "w" }]
                 : [{ l: "UP", k: "up" }, { l: "DN", k: "dn" }, { l: "ACC", k: "acc" }, { l: "SLD", k: "slide" }, { l: "ON", k: "w" }]
             pattern: root.pattern
-            playing: root.value
-            length: Number(root.vals.length ?? 16)
+            playing: noteEditor.bars === 1 ? root.value : Math.floor(root.value / 16) === noteEditor.shown ? root.value % 16 : -1
+            length: Math.min(16, Number(root.vals.length ?? 16) - offset)
             onEdited: (step, part) => root.engine.act("setNoteStep", [root.info.id, step, part])
+        }
         }
     }
     Component {
@@ -294,9 +317,9 @@ Rectangle {
                     Rectangle {
                         required property string modelData
                         readonly property bool current: root.editTrack === modelData
-                        width: 40; height: 18; radius: 3
-                        color: current ? Theme.accent : Theme.cell; border.width: 1; border.color: current ? Theme.accent : hTrack.hovered ? Theme.accent : Theme.cellLine
-                        RackText { anchors.centerIn: parent; text: parent.modelData.toUpperCase(); color: parent.current ? "#16181c" : Theme.text; font.pixelSize: 10; font.weight: Font.Bold }
+                        width: 40; height: 20; radius: 2.5
+                        color: current ? Skin.led : hTrack.hovered ? Skin.cellLine : Skin.cell
+                        RackText { anchors.centerIn: parent; text: parent.modelData.toUpperCase(); color: parent.current ? Skin.ink : Skin.text; font.pixelSize: 11; font.weight: Font.Bold }
                         HoverHandler { id: hTrack; cursorShape: Qt.PointingHandCursor }
                         MouseArea { anchors.fill: parent; onClicked: { root.rack.selectedId = root.info.id; root.engine.setParam(root.info.id, "edit", parent.modelData) } }
                     }
@@ -320,29 +343,29 @@ Rectangle {
             readonly property bool own: root.pattern.kind === "notes"
             StepStrip { // a line of its own to edit
                 visible: parent.own; width: parent.width
-                pattern: root.pattern; color: Theme.cellOn; playing: root.value
+                pattern: root.pattern; color: Skin.cellOn; playing: root.value
                 onToggled: (step) => root.engine.act("toggleNoteStep", [root.info.id, step])
             }
             Row { // played by a style: the 16 steps, the playing one lit
                 visible: !parent.own; y: 16; spacing: 3
                 Repeater {
                     model: 16
-                    Rectangle { required property int index; width: (root.widget.w - 15 * 3) / 16; height: 16; radius: 2; color: root.value >= 0 && index === root.value % 16 ? Theme.accent : Theme.cell; border.width: 1; border.color: Theme.cellLine }
+                    Rectangle { required property int index; width: (root.widget.w - 15 * 3) / 16; height: 16; radius: 2.5; color: root.value >= 0 && index === root.value % 16 ? Skin.lit : index % 4 === 0 ? Skin.cellLine : Skin.cell }
                 }
             }
         }
     }
     Component { id: curveW; FilterCurve { mode: root.info.type; cutoff: Number(root.vals.cutoff ?? 1000); res: Number(root.vals.res ?? 1) } }
-    Component { id: chordsW; ChordStrip { engine: root.engine; color: root.info.color } }
+    Component { id: chordsW; ChordStrip { engine: root.engine; color: Skin.led } }
     Component {
         id: reductionW
         Rectangle {
             id: grBox
-            radius: 3; color: Theme.display; border.width: 1; border.color: Theme.displayLine
+            radius: 3; color: Skin.display; border.width: 1; border.color: Skin.displayLine
             property real gr: 0
             FrameAnimation { running: Prefs.showMeters; onTriggered: grBox.gr = root.engine ? root.engine.meter(root.info.id) : 0 }
-            Rectangle { x: 3; y: 3; height: parent.height - 6; radius: 2; color: Theme.accent; opacity: 0.55; width: (parent.width - 6) * Math.min(1, Math.max(0, -grBox.gr / 24)) }
-            RackText { anchors.centerIn: parent; text: Number(root.vals.ratio ?? 4).toFixed(1) + ":1  ·  GR " + Math.min(0, grBox.gr).toFixed(1) + " dB"; color: Theme.text; font.pixelSize: 10; font.weight: Font.Bold }
+            Rectangle { x: 3; y: 3; height: parent.height - 6; radius: 1.5; color: Skin.led; opacity: 0.6; width: (parent.width - 6) * Math.min(1, Math.max(0, -grBox.gr / 24)) }
+            RackText { anchors.centerIn: parent; text: Number(root.vals.ratio ?? 4).toFixed(1) + ":1  ·  GR " + Math.min(0, grBox.gr).toFixed(1) + " dB"; color: Skin.text; font.pixelSize: 11; font.weight: Font.Bold }
         }
     }
     Component {
@@ -353,12 +376,12 @@ Rectangle {
                 Item {
                     required property int index
                     x: root.width / 2 - 16 - 15 + index * 16; width: 13; height: 118
-                    Rectangle { anchors.fill: parent; radius: 2; color: Theme.display; border.width: 1; border.color: Theme.displayLine }
+                    Rectangle { anchors.fill: parent; radius: 1.5; color: Skin.cell }
                     Rectangle {
                         readonly property real lv: root.engine ? Math.max(0, Math.min(1, 1 + 20 * Math.log10(Math.max(1e-4, index ? root.engine.levelR : root.engine.levelL)) / 48)) : 0
-                        x: 2; width: 9; height: 112 * lv; y: 115 - height; color: lv > 0.94 ? Theme.accent : "#23a047"
+                        x: 2; width: 9; radius: 1; height: 114 * lv; y: 116 - height; color: lv > 0.94 ? Skin.led : "#4FD873"
                     }
-                    RackText { anchors.horizontalCenter: parent.horizontalCenter; y: 121; text: index ? "R" : "L"; color: Theme.text; font.pixelSize: 10; font.weight: Font.Bold }
+                    RackText { anchors.horizontalCenter: parent.horizontalCenter; y: 121; text: index ? "R" : "L"; color: Skin.text; font.pixelSize: 11; font.weight: Font.Bold }
                 }
             }
         }
@@ -383,12 +406,12 @@ Rectangle {
     Rectangle { // the display: the setting that says most about the module
         visible: root.face.display !== ""
         x: 14; y: 74; width: root.width - 28; height: 30; radius: 3
-        color: Theme.display; border.width: 1; border.color: Theme.displayLine
+        color: Skin.display; border.width: 1; border.color: Skin.displayLine
         RackText {
             anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-            text: { root.vals; return root.face.display.replace(/\{(\w+)\}/g, (m, id) => root.shown(id)).replace("PATCH PATCH", "SONG KEY").replace("PATCH", "SONG KEY") }
-            color: Theme.text; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.4
+            text: { root.vals; return Lettering.sentence(root.face.display.replace(/\{(\w+)\}/g, (m, id) => root.shown(id)).replace("PATCH PATCH", "SONG KEY").replace("PATCH", "SONG KEY")) }
+            color: Skin.led; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 0.3
         }
     }
     Loader { // eight steps of sliders and cells
@@ -407,7 +430,7 @@ Rectangle {
         if (id === "_swing") return Number(root.engine.globals.swing || 0)
         return root.vals[id] !== undefined ? Number(root.vals[id]) : def
     }
-    Repeater { // knobs, selects and toggles in the same grid as the web app
+    Repeater { // knobs, selects and switches
         model: root.cells
         Item {
             id: cell
@@ -427,6 +450,7 @@ Rectangle {
             Component {
                 id: knobC
                 Knob {
+                    finish: root.family; lettering: root.lettering; pointer: root.metal.line
                     label: root.cellLabel(cell.modelData)
                     value: root.cellValue(root.pid(cell.modelData.id), cell.modelData.def)
                     minimum: cell.modelData.min; maximum: cell.modelData.max; def: cell.modelData.def
@@ -434,7 +458,6 @@ Rectangle {
                     dial: cell.dial ? cell.at.r : 0
                     face: cell.dial ? "" : cell.at.k
                     labelAbove: dial > 40
-                    ring: !cell.dial ? "transparent" : cell.modelData.id === "cutoff" ? "#6fd05a" : cell.modelData.id === "accent" ? "#e23b30" : "transparent"
                     help: Help.param(root.pid(cell.modelData.id), root.info.type)
                     onMoved: (v) => {
                         if (cell.modelData.id === "_bpm") root.engine.act("setGlobal", [{ bpm: v }])
@@ -457,6 +480,7 @@ Rectangle {
                     function indexIn(v) { for (let i = 0; i < opts.length; ++i) if (opts[i].value === v) return i; return 0 }
                     dial: cell.dial ? cell.at.r : 0
                     face: cell.dial ? "" : cell.at.k
+                    finish: root.family; lettering: root.lettering; pointer: root.metal.line
                     listOnClick: opts.length > 3
                     label: root.cellLabel(cell.modelData)
                     texts: opts.map(o => o.label.toUpperCase())
@@ -467,7 +491,7 @@ Rectangle {
                     onPressedDown: root.rack.selectedId = root.info.id
                 }
             }
-            Component { // SAW / SQR: two lit rings
+            Component { // SAW / SQR: two small round buttons, the chosen one lit
                 id: waveC
                 Row {
                     x: 4; y: 18; spacing: 6
@@ -480,11 +504,10 @@ Rectangle {
                             width: 26; height: 46
                             Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                y: 3; width: 18; height: 18; radius: 9
-                                color: "#101012"; border.width: 3; border.color: ringMouse.containsMouse ? Theme.accent : "#f1efe8"
-                                Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: Theme.accent; visible: ringItem.on }
+                                y: 3; width: 19; height: 19; radius: 9.5; color: "#26272A"; border.width: 2; border.color: "#8E9093"
+                                Rectangle { anchors.centerIn: parent; width: 11; height: 11; radius: 5.5; color: Skin.led; opacity: ringItem.on ? 1 : ringMouse.containsMouse ? 0.4 : 0.12 }
                             }
-                            RackText { y: 27; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: ringItem.modelData.label.toUpperCase(); color: "#f1efe8"; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.4 }
+                            RackText { y: 27; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: Lettering.sentence(ringItem.modelData.label.toUpperCase()); color: root.lettering; font.pixelSize: 11; font.weight: Font.DemiBold }
                             MouseArea { id: ringMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.rack.selectedId = root.info.id; root.engine.setParam(root.info.id, "wave", ringItem.modelData.value) } }
                         }
                     }
@@ -496,7 +519,7 @@ Rectangle {
                     readonly property var p: cell.modelData
                     readonly property real v: root.cellValue(p.id, p.def)
                     readonly property var lane: root.laneOf(p.id)
-                    x: (cell.width - width) / 2
+                    x: (cell.width - width) / 2; finish: root.family; lettering: root.lettering
                     label: p.label.replace("LVL ", "").replace("MASTER", "M"); help: Help.param(p.id, root.info.type); automated: lane !== null
                     text: Math.abs(p.max) <= 1 && p.unit === "" ? String(Math.round(v * 100)) : p.unit === "s" && v < 1 ? Math.round(v * 1000) + "ms" : v.toFixed(2) + p.unit
                     n: p.curve === "exp" ? Math.log(v / p.min) / Math.log(p.max / p.min) : (v - p.min) / (p.max - p.min)
@@ -512,14 +535,13 @@ Rectangle {
                 Item {
                     width: 58; height: 66
                     readonly property bool on: root.vals[root.pid(cell.modelData.id)] !== undefined ? root.vals[root.pid(cell.modelData.id)] === true : cell.modelData.def === true
-                    Rectangle { // a small switch: the block slides over and lights
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: 20; width: 34; height: 17; radius: 3
-                        color: Theme.light ? "#d9dad5" : "#33363d"; border.width: 1; border.color: hTg.hovered ? Theme.accent : Theme.plateLine
-                        HoverHandler { id: hTg; cursorShape: Qt.PointingHandCursor }
-                        Rectangle { x: parent.parent.on ? 20 : 3; y: 3; width: 11; height: 11; radius: 2; color: parent.parent.on ? "#ff3d1f" : Theme.light ? "#8a8c87" : "#8b8f98"; Behavior on x { NumberAnimation { duration: 90 } } }
+                    Image { // a small toggle switch, up = on, with its lamp
+                        x: 15; y: 9; width: 28; height: 36; mipmap: true
+                        source: parent.on ? "art/toggle-on.png" : "art/toggle-off.png"
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
                     }
-                    RackText { y: 52; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.cellLabel(cell.modelData); color: Theme.text; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.4 }
+                    Rectangle { x: 47; y: 15; width: 6; height: 6; radius: 3; color: parent.on ? Skin.led : "#3A1F1C"; border.width: 0.8; border.color: root.darkPanel ? "#77797C" : "#55575A" }
+                    RackText { y: 51; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: Lettering.sentence(root.cellLabel(cell.modelData)); color: root.lettering; font.pixelSize: 11; font.weight: Font.DemiBold }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true
                         ToolTip.visible: containsMouse; ToolTip.delay: 700; ToolTip.text: Help.param(cell.modelData.id, root.info.type)
@@ -530,43 +552,35 @@ Rectangle {
         }
     }
 
-    // ---- the jacks: a rule above them, the outputs on their plate, a line from a knob to the jack that moves it ----
+    // ---- the jacks: a rule above them, the outputs on their field, a line from a knob to the jack that moves it ----
     Rectangle {
         visible: root.face.rule > 0
         x: 14; y: root.face.rule; width: root.width - 28; height: root.px
-        color: Theme.plateLine
+        color: root.lettering; opacity: 0.28
     }
-    Loader {
-        active: !!root.face.plate
-        x: active ? root.face.plate[0] : 0; y: active ? root.face.plate[1] : 0
-        width: active ? root.face.plate[2] : 0; height: active ? root.face.plate[3] : 0
-        sourceComponent: PanelPlate {}
+    Rectangle {
+        visible: !!root.face.plate
+        x: visible ? root.face.plate[0] : 0; y: visible ? root.face.plate[1] : 0
+        width: visible ? root.face.plate[2] : 0; height: visible ? root.face.plate[3] : 0
+        radius: 4; color: root.metal.field
     }
     Repeater {
         model: root.face.lines
-        Item {
-            required property var modelData
-            x: modelData[0]; y: modelData[1]
-            Rectangle { x: -4; y: root.face.rule - parent.y - 2; width: 8; height: 5; color: Theme.panel }   // the rule makes way
-            Rectangle { x: -width / 2; width: root.px; height: modelData[2] - modelData[1]; color: Theme.dim }
-            Rectangle { x: -2; y: -2; width: 4; height: 4; radius: 2; color: Theme.dim }
-            Rectangle { x: -2; y: modelData[2] - modelData[1] - 2; width: 4; height: 4; radius: 2; color: Theme.dim }
-        }
+        Rectangle { required property var modelData; x: modelData[0] - width / 2; y: modelData[1]; width: 1.3 * root.px; height: modelData[2] - modelData[1]; color: root.lettering; opacity: 0.7 }
     }
     Repeater {
         model: info.ports
-        Rectangle { // jack
+        Item {
+            id: jackItem
             required property var modelData
-            width: 25; height: 25; radius: 12.5
-            x: modelData.x - 12.5
-            y: modelData.y - 12.5
-            color: Theme.light ? "#a3a39c" : "#6f7178"
-            border.width: 1.5
-            border.color: Theme.light ? "#5f605b" : "#9a9ca2"   // neutral like hardware jacks: the cable carries the colour
-            Rectangle { anchors.centerIn: parent; width: 16; height: 16; radius: 8; color: "#060607"; border.width: 2; border.color: "#2c2d30" }
+            readonly property bool out: modelData.dir === "out"
+            width: 26; height: 26
+            x: modelData.x - 13
+            y: modelData.y - 13
+            Image { x: -3; y: -3; width: 32; height: 32; source: "art/jack.png"; mipmap: true }
             Rectangle { // ring on jacks a held cable can be dropped on
                 anchors.centerIn: parent
-                width: 30; height: 30; radius: 15
+                width: 32; height: 32; radius: 16
                 color: "transparent"
                 border.width: 2
                 border.color: root.signalColors[modelData.type]
@@ -589,12 +603,12 @@ Rectangle {
             }
             MouseArea { // press, drag and release carry a cable
                 anchors.centerIn: parent
-                width: 26; height: 26
+                width: 34; height: 34
                 cursorShape: Qt.CrossCursor
                 hoverEnabled: true
                 ToolTip.visible: containsMouse && !pressed && root.rack.pending === null
                 ToolTip.delay: 500
-                ToolTip.text: modelData.label + " (" + modelData.type + (modelData.dir === "in" ? " input)" : " output)") + (Help.port(modelData.id) !== "" ? "\n" + Help.port(modelData.id) : "")
+                ToolTip.text: Lettering.sentence(modelData.label) + " (" + modelData.type + (modelData.dir === "in" ? " input)" : " output)") + (Help.port(modelData.id) !== "" ? "\n" + Help.port(modelData.id) : "")
                 function world(m) { return mapToItem(root.parent, m.x, m.y) }
                 onPressed: (m) => root.rack.startCable(root.info.id, modelData, world(m))
                 onPositionChanged: (m) => { if (pressed) root.rack.moveCable(world(m)) }
@@ -604,25 +618,15 @@ Rectangle {
             Icon { // a waveform output is labelled with its shape
                 readonly property string wave: ({ SIN: "sine", TRI: "tri", SAW: "saw", SQR: "square" })[modelData.label] || ""
                 visible: wave !== ""
-                name: wave; size: 14; color: Theme.text
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: -17
+                name: wave; size: 14; color: root.metal.fieldPrint
+                x: 6; y: -17
             }
-            RackText { // jack name above the jack
-                visible: ["SIN", "TRI", "SAW", "SQR"].indexOf(modelData.label) < 0 && !root.face.lines.some(l => l[3] === modelData.id)   // (a knob's own jack: the line says it)
-                text: modelData.label
-                font.pixelSize: 9
-                font.bold: true
-                font.letterSpacing: 0.4
-                color: !root.dark ? Theme.text : modelData.dir === "out" ? "#141416" : "#f1efe8"
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: root.dark ? 28 : -15
-            }
-            Rectangle { // signal light: output jacks glow when their module is active
-                anchors.centerIn: parent
-                width: 7; height: 7; radius: 3.5
-                color: root.signalColors[modelData.type]
-                opacity: modelData.dir === "out" ? root.glow : 0
+            RackText { // the jack's name above it (a knob's own jack: the line says it)
+                visible: ["SIN", "TRI", "SAW", "SQR"].indexOf(modelData.label) < 0 && !root.face.lines.some(l => l[3] === modelData.id)
+                y: root.acidFace ? 29 : -16.5; width: 58; x: 13 - width / 2; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                text: Lettering.sentence(modelData.label)
+                font.pixelSize: 11; font.weight: Font.DemiBold
+                color: jackItem.out ? root.metal.fieldPrint : root.lettering
             }
         }
     }

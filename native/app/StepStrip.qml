@@ -6,7 +6,7 @@ import QtQuick
 Item {
     id: root
     property var pattern: ({})  // {kind: "notes", length, steps: [{w, deg, oct, len, acc, slide}]}
-    property color color: Theme.accent
+    property color color: Skin.accent
     property int playing: -1
     signal toggled(int step)
 
@@ -38,32 +38,32 @@ Item {
 
             Rectangle { // playing column
                 anchors.fill: parent; radius: 3
-                color: cell.now ? Qt.rgba(1, 0.35, 0.12, 0.25) : "transparent"
+                color: cell.now ? Skin.cellLine : "transparent"
             }
             Rectangle { // fader track
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 2; width: 2; height: 20; radius: 1
-                color: cell.index % 4 === 0 ? Theme.border : Theme.line
+                color: cell.index % 4 === 0 ? Skin.cellLine : Skin.cell
             }
             Rectangle { // fader handle at the step's pitch
                 readonly property real frac: cell.s ? (cell.s.deg + cell.s.oct * 7 - root.lo) / (root.hi - root.lo) : 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(10, cell.width - 2); height: 4; radius: 1
                 y: 2 + (1 - frac) * 16
-                color: cell.on ? Theme.text : Theme.faint
+                color: cell.on ? Skin.text : Skin.faint
             }
             Rectangle { // gate button
                 x: 1; y: 26
                 width: cell.s && cell.s.len > 1 ? Math.min(cell.s.len, root.count - cell.index) * root.cellW - 4 : cell.width - 2
-                height: 8; radius: 2
+                height: 8; radius: 3
                 topRightRadius: cell.s && cell.s.slide ? 5 : 2
-                color: cell.on ? root.color : Theme.pressed
+                color: cell.on ? root.color : Skin.cell
                 opacity: cell.on ? 0.35 + cell.s.w * 0.65 : 1
                 border.width: cell.s && cell.s.acc ? 1 : 0
-                border.color: Theme.text
+                border.color: Skin.text
             }
             HoverHandler { id: hc; cursorShape: Qt.PointingHandCursor }
-            Rectangle { anchors.fill: parent; radius: 3; color: Theme.text; opacity: hc.hovered ? 0.1 : 0 }
+            Rectangle { anchors.fill: parent; radius: 3; color: Skin.text; opacity: hc.hovered ? 0.1 : 0 }
             MouseArea { anchors.fill: parent; onClicked: root.toggled(root.first + cell.index) }
         }
     }
@@ -75,7 +75,7 @@ Item {
             Rectangle {
                 required property int index
                 width: 16; height: 4; radius: 2
-                color: index === root.page ? root.color : Theme.pressed
+                color: index === root.page ? root.color : Skin.cell
                 MouseArea { anchors { fill: parent; margins: -3 } cursorShape: Qt.PointingHandCursor; onClicked: root.page = index }
             }
         }

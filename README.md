@@ -2,42 +2,45 @@
 
 ![A random acid techno rack playing in PHASE](docs/screenshot.png)
 
-PHASE is a free random rack generator for modular music. Pick a style, hit RANDOMIZE, and PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine and a Qt Quick (QML) interface that draws on the GPU. The musical logic (generators, genres, arrangement, undo) is TypeScript, run inside the app by Qt's JavaScript engine.
+PHASE is a free random rack generator for modular music. Pick a style, press Random, and PHASE wires up a rack of modules — drums, bass, lead, pad, sequencer, LFO, effects — procedurally, then plays it back in real time with no samples. PHASE is a native app: a C++20 audio engine and a Qt Quick (QML) interface that draws on the GPU. The musical logic (generators, genres, arrangement, undo) is TypeScript, run inside the app by Qt's JavaScript engine.
 
 ---
 
 ## Features
 
-- **Random listens first** — PHASE renders a few candidates for the next RANDOM in the background, for the current style and then for every other one, measures them (level, punch, width, balance, busyness) and plays you the best one
+- **Random listens first** — PHASE renders a few candidates for the next Random in the background, for the current style and then for every other one, measures them (level, punch, width, balance, busyness) and plays you the best one
 - **Mixed for you** — the chosen rack is measured part by part (kick, hats, bass, lead and so on) and its level knobs are set to suit the style; Undo takes it back
 - **Lines with phrases** — bass and lead play two- or four-bar phrases with an answer and a turn at the end, on instruments picked per style; hard styles can add a rumble under the kick
 - **Sections that develop** — the arrangement does not just drop parts out: later sections answer the tune and lift the drums, strips and breaks thin them, and fills lead from one section to the next. Every version follows the part itself, so a knob you turn or a step you edit is heard in all of them
 - **Tidy racks** — every module is the same height and stands in rows like a hardware rack: clock and sequencers on top, each voice next to its effects, output last. Press T (or the Tidy button) to sort a rack you patched yourself
 - **Knob automation** — right click any knob and choose Automate: a lane opens in the Arrange view where you draw the curve (click to add points, drag to move, double click to delete, hold points for steps). The knob follows it while the song plays and in exports, and dragging the knob by hand overrides it until you let go
-- **One-click generation** — RANDOMIZE builds a complete patch biased toward the selected genre, and makes it move: an arrangement of sections (groove, full, break, drop, strip, sized per genre) that drops parts out and brings them back, slow 4-8 bar filter sweeps, livelier pattern variation, and in many styles an extra layer from the modular modules (a Euclid polyrhythm on Perc Quad, a Chord Arp pluck through a low pass gate and stereo delay, or a sweeping noise texture). An arrangement you made yourself is kept; turn the song off to loop the rack
+- **One-click generation** — Random builds a complete patch biased toward the selected genre, and makes it move: an arrangement of sections (groove, full, break, drop, strip, sized per genre) that drops parts out and brings them back, slow 4-8 bar filter sweeps, livelier pattern variation, and in many styles an extra layer from the modular modules (a Euclid polyrhythm on Perc Quad, a Chord Arp pluck through a low pass gate and stereo delay, or a sweeping noise texture). An arrangement you made yourself is kept; turn the song off to loop the rack
 - **Modular rack** — drums, bass, lead, pad, sequencer, LFO, and effects modules connected by virtual cables
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
 - **Cables** — each in its own colour (or coloured by signal), hanging or tidied into lanes between the rows
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
 - **Genres** — 24 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
 - **Export** — mix, per-part stems, per-rack stems or MIDI; 16 or 24 bit WAV, rendered faster than real time in the background
-- **Arrange** — build a track from parts (name, bars) with per-part mutes for drums, bass, lead and pad; AUTO-ARRANGE builds one from the rack; RECORD can capture the whole arrangement
-- **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on RANDOMIZE), interface (knob sensitivity, cable style, meters, sound display), light and dark theme, autosave
+- **Arrange** — build a track from parts (name, bars) with per-part mutes for drums, bass, lead and pad; Auto-arrange builds one from the rack; recording can capture the whole arrangement
+- **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on Random), interface (knob sensitivity, cable style, meters, sound display), light and dark theme, autosave
 - **Mixer** — a strip per part with dB fader and meter, variations, on/off and solo, and a master chain you can patch like any rack
 - **Rack tabs, notes, saved parts and racks, style manager** — several racks on one clock, notes pinned on the canvas, your own styles
 - **Save / load patches** — JSON patch files preserve the full rack state
 - **Stereo mixes** — generated racks pan hats, percussion and leads and run most delays, choruses and reverbs in stereo; kick, bass and the drum kit stay centred. A pan survives a mono effect after it
-- **Hardware-style panels** — a large main knob, labelled jacks in a bay along the bottom of each module (outputs on their own plate), lines from a knob to the jack that modulates it, filter curves, fader-style step strips and a tempo readout on the clock
+- **Panels like hardware** — every module is a metal front panel with fluted knobs, switches and chrome jacks, the outputs on a field of their own. Filter curves, step grids and tempo show on small orange displays
 
 ## The window
 
 ![The Arrange view in the dark theme, with automation lanes](docs/arrange.png)
 
-- **Header** — tempo, play / stop / record, position, swing, groove, key, scale, chords (the lock keeps them), save / open / export, light and dark
-- **Styles and actions** — a tab per style; the chosen one opens into RANDOM, VARIATION, RANDOM KNOBS, undo and the parts
+- **Top bar** — a round play button whose ring fills with the bar, the tempo and position on one screen, then swing, groove, key, scale and chords (the lock keeps them), save / open / export, light and dark
+- **Styles and Random** — a click on a style makes a track in it. The die rolls another one; Variation, Random knobs, undo and Clear sit beside it
 - **Parts** — Drums, Kick, Snare, Clap, Hat, Perc, Bass, Lead, Pad, Atmos and Seq. A click rolls that part again (Replace), adds another one (Add) or keeps only that one (Solo)
-- **Left column** — the Racks, Mixer and Arrange views (Ctrl+click shows several at once), search, and folding groups for projects, saved sounds, styles and every module by kind. Click a module to add it or drag it into place; Ctrl+\\ folds the column to a strip of icons
-- **Bottom bar** — the master, a scope and spectrum, and the engine status. W (or the button at the right) switches the sound display off, which folds the bar to one line and gives the panels the room
+- **Left column** — the Racks, Mixer and Arrange views (Ctrl+click shows several at once), search, and an icon for each group: projects, saved sounds, styles and every kind of module. Modules show as pictures of their panels (rest the mouse on one to see it large) or as a list of names. Click one to add it or drag it into place; Ctrl+\\ folds the column to its icons
+- **Above the rack** — the rack tabs, and at the right the pointer, zoom, fit, tidy, cable style and cable strength
+- **Bottom bar** — the master, a sound display and the engine status. W (or the button at the right) switches the display off, which folds the bar to one line and gives the panels the room
+
+![The mixer, with a fader, pan, variations and solo for every part](docs/mixer.png)
 
 | Key | Action | Key | Action |
 |-----|--------|-----|--------|
@@ -81,7 +84,7 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 ## Modules
 
 - **Drums** — kick, snare, clap, hi-hats with per-step velocity and swing
-- **Drum sequencer and drum voices** — a drum sequencer whose six rows trigger separate voice modules: Kick, Snare, Clap, Hi-Hat, Perc, plus Hard Kick (clean punch, distorted tail, clipping), Deep Kick, Analog Snare, Analog Clap, Metal (closed and open hats, ride with bell, crash) and FM Drum. RANDOMIZE sometimes builds the drums this way (more often in industrial, Berlin, dub and minimal styles), with a mixer that pans the hats and percussion; an acid bass is sometimes an Acid Seq playing an Acid Synth. The part buttons treat these as the Drums and Bass parts
+- **Drum sequencer and drum voices** — a drum sequencer whose six rows trigger separate voice modules: Kick, Snare, Clap, Hi-Hat, Perc, plus Hard Kick (clean punch, distorted tail, clipping), Deep Kick, Analog Snare, Analog Clap, Metal (closed and open hats, ride with bell, crash) and FM Drum. Random sometimes builds the drums this way (more often in industrial, Berlin, dub and minimal styles), with a mixer that pans the hats and percussion; an acid bass is sometimes an Acid Seq playing an Acid Synth. The part buttons treat these as the Drums and Bass parts
 - **Bass** — oscillator + filter with styles: acid, rolling, sub, house, reese, stepbass, and more
 - **Lead** — melodic voice with modes: melody, arp, riff, cell (Kraftwerk-style repeating phrase), plus optional FM for bell and metallic tones
 - **Pad** — chord voice with sustain, pulse, or shimmer movement
@@ -96,7 +99,7 @@ PHASE is a free random rack generator for modular music. Pick a style, hit RANDO
 - **Quad Seq** — four 16-step tracks (A-D) on one panel, each with its own division, length and mode: its own notes, an arpeggio over a chord, or following another track; accents, slides, ties, ratchets, swing and an EVOLVE knob that mutates the loop and brings it home again
 - **Memory Dice, Harmony** — Memory Dice makes three random gates (coin toss, clusters, drums, Markov ...) and three random notes with a MEMORY that locks a loop; Harmony plays a chord progression on BASS / ROOT / 3RD / 5TH / 7TH with voice leading and moves melodies on IN 1-4 onto the chord
 - **Perc Quad** — four FM percussion voices with pitch bend and noise, one set of knobs, 8 character sets (VARI); TRIG 1-4 in, OUT 1-4 and a soft-limited MIX out
-- **Acid Seq, Chord Arp, Maybe Seq** — Acid Seq is a 16-step 303-style line (note, octave up / down, accent, slide, rest, edited on its note grid and flag rows) whose CV plays the Acid Synth with its slides and accents; Chord Arp arpeggiates the patch's own chord progression from a 6-row grid (R, 3, 5 and an octave up) and sends the chord notes (C1-C4, ROOT, C GATE) for pads and bass; Maybe Seq is musical random with three rhythm (T1-T3) and three note (X1-X3) outputs and a LOOP control from always new to locked
+- **Acid Seq, Chord Arp, Maybe Seq** — Acid Seq is a 303-style line of 16 steps, or up to four bars with LENGTH (note, octave up / down, accent, slide, rest, edited on its note grid and flag rows) whose CV plays the Acid Synth with its slides and accents; Chord Arp arpeggiates the patch's own chord progression from a 6-row grid (R, 3, 5 and an octave up) and sends the chord notes (C1-C4, ROOT, C GATE) for pads and bass; Maybe Seq is musical random with three rhythm (T1-T3) and three note (X1-X3) outputs and a LOOP control from always new to locked
 - **Euclid, Random** — clocked generators: Euclid spreads PULSES hits over STEPS (TRIG and INV gate outputs), Random loops a 16-step memory of notes and gates that CHANGE slowly rewrites (CV and GATE outputs, notes in the patch key with QUANT)
 - **Noise, Oscillator, Drone** — free-running sources (not clocked): white/pink/brown noise (WHITE / PINK / RED outputs, and a sample-and-hold S&H on TRIG), a plain oscillator with a pitch input, and a drone that holds a note of the patch key. Patch an LFO into CUT or PITCH for sweeps, risers and sirens
 - **Swarm, Wave Shelf, Slow Choir, Weather** — Swarm is seven detuned oscillators as one wide voice; Wave Shelf scans through shelves of single-cycle waves; Slow Choir is a four-voice chord oscillator that never sits quite still; Weather makes crackle, dust, drops, hiss and static
@@ -116,6 +119,8 @@ Most knobs can be moved by a cable (CV inputs), stereo effects have separate lef
 PHASE is an independent project, inspired by hardware modular synths.
 
 ## Getting started
+
+PHASE runs on Linux. There is no packaged download right now, so build it from the source:
 
 Requires Node 20+, CMake 3.22+, Ninja, a C++20 compiler (GCC 12+/Clang 15+) and Qt 6.7+ with the Quick and Quick Controls modules (`qt6-declarative`, `qt6-base`, `qt6-svg`, `qt6-shadertools` on Arch; Qt installer or `aqtinstall` elsewhere). The first build fetches JUCE (used for the audio device only).
 
@@ -146,7 +151,7 @@ CI (`.github/workflows/ci.yml`) runs the unit tests and the engine tests, and bu
 ## Architecture
 
 - `native/core` — the audio engine (plain C++20, no JUCE, doctest suite, allocation-guarded audio thread). Every module, effect and the master bus is ported, plus native-only modules (stereo width, the synth drum voices in `modules/SynthDrum.*`). The mix gets 6 dB of headroom before the master chain so the limiter does not flatten generated racks (the Chromium parity WAVs predate this and are now about 6 dB hotter).
-- `native/app` — the Qt Quick app: QML panels (rack, mixer, arrange), the controller that owns the engine and the JavaScript logic, JUCE's audio device layer, export and the level display.
+- `native/app` — the Qt Quick app: QML panels (rack, mixer, arrange), the controller that owns the engine and the JavaScript logic, JUCE's audio device layer, export and the level display. The look of the window is in `Theme.qml`, the look of the modules in `Skin.qml`; after changing how panels look, run `scripts/draw-rack-art.py` (knobs, jacks) and `scripts/bake-panels.sh` (the pictures in the module list).
 - `src/core`, `src/state`, `src/engine-client`, `src/logic` — the TypeScript logic, bundled by `scripts/bundle-logic.mjs` into one script the app loads at start. `src/engine` is the reference Web Audio engine the parity tests compare against.
 - `native/hosting`, `native/plugins` — VST3 hosting library and a test synth (not yet wired into the app).
 - **Faster-than-realtime export** — WAV export (16 or 24 bit) renders offline with progress and cancel; stems and MIDI too.

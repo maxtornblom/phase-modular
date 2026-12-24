@@ -10,13 +10,13 @@ Rectangle {
     signal clicked
 
     width: icon !== "" ? 32 : Math.max(36, label.implicitWidth + 20)
-    height: 26
-    radius: 4
+    height: 30
+    radius: 15
     opacity: enabled ? 1 : 0.4
     color: checked && !accentText ? Theme.selected : mouse.containsMouse && enabled ? Theme.hover : Theme.surface
 
     Icon { visible: root.icon !== ""; anchors.centerIn: parent; name: root.icon; size: 16; color: Theme.text }
     Tip { text: root.icon !== "" ? root.text : ""; shown: mouse.containsMouse }
-    Text { id: label; visible: root.icon === ""; anchors.centerIn: parent; color: root.checked && root.accentText ? Theme.accent : Theme.text; font.pixelSize: 11; font.weight: root.checked ? Font.DemiBold : Font.Medium }
+    Text { id: label; visible: root.icon === ""; anchors.centerIn: parent; color: root.checked && root.accentText ? Theme.accent : Theme.text; font.pixelSize: 12; font.weight: root.checked ? Font.DemiBold : Font.Medium }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: root.enabled; onClicked: root.clicked() }
 }
