@@ -91,7 +91,7 @@ nav a.free{background:var(--ink);color:var(--white);font-weight:700;padding:10px
 pre{font:500 16px/1.7 ui-monospace,"JetBrains Mono",Consolas,monospace;background:var(--ink);color:#ECECEE;padding:22px 24px;border-radius:12px;overflow-x:auto}
 .copy{margin-top:12px;font-weight:600;font-size:18px;text-decoration:underline;text-underline-offset:.2em}
 .dl.line{background:none;color:var(--ink);box-shadow:inset 0 0 0 3px var(--ink)}.dl.line:hover{background:var(--ink);color:var(--white)}
-.win{grid-column:1/-1;display:grid;grid-template-columns:subgrid;border-top:3px solid var(--ink);padding-top:clamp(36px,4vw,60px);margin-top:clamp(16px,2vw,32px)}.win>div:first-child{grid-column:1/8}.win>div:last-child{grid-column:8/13;align-self:end}.win h3{font-size:clamp(28px,3.2vw,46px)}
+.win pre{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}.win{grid-column:1/-1;display:grid;grid-template-columns:subgrid;border-top:3px solid var(--ink);padding-top:clamp(36px,4vw,60px);margin-top:clamp(16px,2vw,32px)}.win>div:first-child{grid-column:1/8}.win>div:last-child{grid-column:8/13;align-self:end}.win h3{font-size:clamp(28px,3.2vw,46px)}
 .price{font-size:clamp(120px,24vw,380px);letter-spacing:-.06em;line-height:.78;color:var(--white);margin:0 0 clamp(36px,4vw,64px) -.04em}
 .faq{display:grid;grid-template-columns:repeat(2,1fr);gap:44px 64px;margin-top:clamp(40px,5vw,72px)}
 .faq p{margin-top:8px;color:#3c3e44}
@@ -143,7 +143,7 @@ h2.rv{transform:translateY(70px)}
     <div>
       <h1>One button patches the whole rack. <em>And it’s free.</em></h1>
       <p class="lead">PHASE picks the modules, runs the cables and starts playing. After that it is yours: every knob turns, every cable comes out.</p>
-      <div class="offer"><a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/latest">Download free for Linux</a><a class="dl line" href="#windows">Windows is coming</a></div>
+      <div class="offer"><a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/latest" target="_blank" rel="noopener">Download free for Linux</a><a class="dl line" href="#windows">Windows is coming</a></div>
       <p class="small">No account. No trial. Nothing to pay.</p>
     </div>
     <div id="rackbox"><img id="rack" alt=""><p class="facts" id="facts" aria-live="polite" style="max-width:none"></p></div>
@@ -187,7 +187,7 @@ h2.rv{transform:translateY(70px)}
     <div>
       <h3 style="font-size:clamp(28px,3.2vw,46px)">The whole thing, not a demo</h3>
       <p class="lead">Every module, every style and every export is in it. No account, no trial, no paid version. The source is on GitHub, so you can read it, change it and build it yourself.</p>
-      <a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/latest">Download free for Linux</a>
+      <a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/latest" target="_blank" rel="noopener">Download free for Linux</a>
     </div>
     <div>
       <p style="margin-bottom:16px">Needs Qt 6.8 or newer. Unpack it and run:</p>
@@ -201,8 +201,10 @@ h2.rv{transform:translateY(70px)}
         <p class="lead">A ready-made Windows version is on its way, and it will be free too. For now you have to build PHASE from the source yourself.</p>
       </div>
       <div>
-        <p style="margin-bottom:16px">Needs Visual Studio 2022 with C++, CMake, Ninja, Node 20 and Qt 6.8. In the x64 Native Tools prompt:</p>
-        <pre>git clone https://github.com/maxtornblom/phase-modular.git
+        <p style="margin-bottom:16px">Needs Git, Node 20, Visual Studio 2022 with C++ and its CMake tools, and Qt 6.8 for MSVC 2022 64-bit. In the x64 Native Tools prompt (change the first line if your Qt is somewhere else):</p>
+        <pre>set CMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
+set PATH=%CMAKE_PREFIX_PATH%\bin;%PATH%
+git clone https://github.com/maxtornblom/phase-modular
 cd phase-modular
 npm install
 npm run start</pre>
@@ -217,13 +219,13 @@ npm run start</pre>
     <div><h3>Is it really free?</h3><p>Yes, all of it. There is no paid version, no trial that runs out and nothing locked inside the app.</p></div>
     <div><h3>Can I release what I make?</h3><p>Yes. The tracks you make and export are yours, and PHASE takes no cut.</p></div>
     <div><h3>Do I need to know modular synths?</h3><p>No. Pressing Random and swapping parts is enough to make a track. But the racks are real patches, so if you follow the cables you learn how it was done.</p></div>
-    <div><h3>Can I change PHASE itself?</h3><p>Yes. It is open source under the AGPL, version 3. The <a href="https://github.com/maxtornblom/phase-modular">code</a> is there to read, change and build.</p></div>
-    <div><h3>Does it run on Windows or Mac?</h3><p>Windows is coming. Until there is a download you can <a href="#windows">build it from the source</a>. A Mac version does not exist yet. New versions turn up on the <a href="https://github.com/maxtornblom/phase-modular/releases">releases page</a>.</p></div>
+    <div><h3>Can I change PHASE itself?</h3><p>Yes. It is open source under the AGPL, version 3. The <a href="https://github.com/maxtornblom/phase-modular" target="_blank" rel="noopener">code</a> is there to read, change and build.</p></div>
+    <div><h3>Does it run on Windows or Mac?</h3><p>Windows is coming. Until there is a download you can <a href="#windows">build it from the source</a>. A Mac version does not exist yet. New versions turn up on the <a href="https://github.com/maxtornblom/phase-modular/releases" target="_blank" rel="noopener">releases page</a>.</p></div>
     <div><h3>Does it work with my DAW?</h3><p>PHASE is its own app and not a plugin. Export a file per part, or MIDI, and drop those in.</p></div>
   </div>
 </section>
 
-<footer><p>PHASE is free, and made by Max Törnblom.</p><a href="https://github.com/maxtornblom/phase-modular">Source code</a><a href="https://github.com/maxtornblom/phase-modular/releases">Releases</a><a href="https://github.com/maxtornblom/phase-modular/issues">Report a problem</a></footer>
+<footer><p>PHASE is free, and made by Max Törnblom.</p><a href="https://github.com/maxtornblom/phase-modular" target="_blank" rel="noopener">Source code</a><a href="https://github.com/maxtornblom/phase-modular/releases" target="_blank" rel="noopener">Releases</a><a href="https://github.com/maxtornblom/phase-modular/issues" target="_blank" rel="noopener">Report a problem</a></footer>
 
 <svg id="cables" aria-hidden="true"></svg>
 <div id="dock" role="group" aria-label="Player"><button id="pp" aria-label="Pause"><svg viewBox="0 0 24 24"><path d=""/></svg></button><button id="again" aria-label="Play another rack"><svg viewBox="0 0 24 24"><path d="M5 4.500L15.500 12 5 19.500zM16.500 4.500H19.500v15H16.500z"/></svg></button><div class="n" id="now"></div><canvas id="waves"></canvas></div>
