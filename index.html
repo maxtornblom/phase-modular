@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PHASE: the free modular synth that patches itself</title>
-<meta name="description" content="PHASE is a free modular synth for Linux, and it is coming to Windows. One button picks the modules, runs the cables and plays a track. Then you take it apart. No account, no trial, nothing to pay.">
+<meta name="description" content="PHASE is a free modular synth for Linux and Windows. One button picks the modules, runs the cables and plays a track. Then you take it apart. No account, no trial, nothing to pay.">
 <meta property="og:title" content="PHASE: the free modular synth that patches itself">
-<meta property="og:description" content="Free for Linux, coming to Windows. No account, no trial, nothing to pay.">
+<meta property="og:description" content="Free for Linux and Windows. No account, no trial, nothing to pay.">
 <link rel="icon" href="media/icon.svg">
 <link rel="preload" href="media/familjen.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -143,7 +143,7 @@ h2.rv{transform:translateY(70px)}
     <div>
       <h1>One button patches the whole rack. <em>And it’s free.</em></h1>
       <p class="lead">PHASE picks the modules, runs the cables and starts playing. After that it is yours: every knob turns, every cable comes out.</p>
-      <div class="offer"><a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/latest" target="_blank" rel="noopener">Download free for Linux</a><a class="dl line" href="#windows">Windows is coming</a></div>
+      <div class="offer"><a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/latest" target="_blank" rel="noopener">Download free for Linux</a><a class="dl line" href="https://github.com/maxtornblom/phase-modular/releases/latest" target="_blank" rel="noopener">Download free for Windows</a></div>
       <p class="small">No account. No trial. Nothing to pay.</p>
     </div>
     <div id="rackbox"><img id="rack" alt=""><p class="facts" id="facts" aria-live="polite" style="max-width:none"></p></div>
@@ -197,11 +197,14 @@ h2.rv{transform:translateY(70px)}
     </div>
     <div class="win" id="windows">
       <div>
-        <h3>Windows is coming</h3>
-        <p class="lead">A ready-made Windows version is on its way, and it will be free too. For now you have to build PHASE from the source yourself.</p>
+        <h3>Free for Windows too</h3>
+        <p class="lead">Get <b>PHASE-Setup.exe</b> and open it. It installs PHASE and puts it in your Start menu, for Windows 10 and 11 (64-bit). No administrator password needed.</p>
+        <p style="margin:14px 0 0">Rather not install anything? Get <b>phase-windows.zip</b>, unpack it and start <b>phase.exe</b>.</p>
+        <p style="margin:14px 0 0">PHASE is not signed, so Windows may warn you the first time. Click “More info”, then “Run anyway”.</p>
+        <a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/latest" target="_blank" rel="noopener">Download free for Windows</a>
       </div>
       <div>
-        <p style="margin-bottom:16px">Needs Git, Node 20, Visual Studio 2022 with C++ and its CMake tools, and Qt 6.8 for MSVC 2022 64-bit. In the x64 Native Tools prompt (change the first line if your Qt is somewhere else):</p>
+        <p style="margin-bottom:16px">Or build it from the source. That needs Git, Node 20, Visual Studio 2022 with C++ and its CMake tools, and Qt 6.8 for MSVC 2022 64-bit. In the x64 Native Tools prompt (change the first line if your Qt is somewhere else):</p>
         <pre>set CMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
 set PATH=%CMAKE_PREFIX_PATH%\bin;%PATH%
 git clone https://github.com/maxtornblom/phase-modular
@@ -220,7 +223,7 @@ npm run start</pre>
     <div><h3>Can I release what I make?</h3><p>Yes. The tracks you make and export are yours, and PHASE takes no cut.</p></div>
     <div><h3>Do I need to know modular synths?</h3><p>No. Pressing Random and swapping parts is enough to make a track. But the racks are real patches, so if you follow the cables you learn how it was done.</p></div>
     <div><h3>Can I change PHASE itself?</h3><p>Yes. It is open source under the AGPL, version 3. The <a href="https://github.com/maxtornblom/phase-modular" target="_blank" rel="noopener">code</a> is there to read, change and build.</p></div>
-    <div><h3>Does it run on Windows or Mac?</h3><p>Windows is coming. Until there is a download you can <a href="#windows">build it from the source</a>. A Mac version does not exist yet. New versions turn up on the <a href="https://github.com/maxtornblom/phase-modular/releases" target="_blank" rel="noopener">releases page</a>.</p></div>
+    <div><h3>Does it run on Windows or Mac?</h3><p>Windows, yes: <a href="#windows">download it here</a>, free like the Linux version. A Mac version does not exist yet. New versions turn up on the <a href="https://github.com/maxtornblom/phase-modular/releases" target="_blank" rel="noopener">releases page</a>.</p></div>
     <div><h3>Does it work with my DAW?</h3><p>PHASE is its own app and not a plugin. Export a file per part, or MIDI, and drop those in.</p></div>
   </div>
 </section>
