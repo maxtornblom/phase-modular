@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PHASE docs: how to use the free modular synth</title>
+<meta name="description" content="How to install PHASE, make your first track, patch the rack, mix, arrange and export. With every shortcut, module and style.">
+<link rel="icon" href="media/icon.svg">
+<link rel="preload" href="media/familjen.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Familjen;src:url(media/familjen.woff2) format("woff2");font-weight:400 700;font-display:swap}
+:root{--orange:#F2541B;--ink:#141519;--white:#F0F0EE;--silver:#D3D4D8;--black:#1A1B1F;--grey:#5B5D64;--edge:clamp(20px,5vw,84px)}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{font:400 19px/1.55 Familjen,system-ui,sans-serif;color:var(--ink);background:var(--white)}
+img{display:block;max-width:100%;height:auto}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:.08em}
+:focus-visible{outline:3px solid currentColor;outline-offset:4px;border-radius:4px}
+h1,h2,h3{font-weight:700;letter-spacing:-.025em;line-height:1.05;text-wrap:balance}
+header{background:var(--orange)}
+nav.top{display:flex;align-items:center;gap:32px;padding:22px var(--edge);font-weight:500;font-size:18px}
+nav.top a{text-decoration:none}nav.top a:not(.mark):not(.free):hover{text-decoration:underline}
+nav.top .mark{display:flex;align-items:center;gap:12px;font-weight:700;font-size:23px;letter-spacing:-.02em;margin-right:auto}
+nav.top .mark svg{width:46px;height:25px}
+nav.top .free{background:var(--ink);color:var(--white);font-weight:700;padding:10px 22px;border-radius:99px;white-space:nowrap}
+.intro{padding:clamp(36px,5vw,72px) var(--edge) clamp(44px,6vw,84px)}
+h1{font-size:clamp(46px,7vw,104px);letter-spacing:-.045em;line-height:.95}
+.intro p{font-size:clamp(20px,1.7vw,25px);line-height:1.42;margin-top:20px;max-width:32em}
+.page{display:grid;grid-template-columns:220px minmax(0,820px);gap:clamp(40px,7vw,120px);padding:clamp(48px,6vw,88px) var(--edge) 120px}
+.toc{position:sticky;top:28px;align-self:start;font-weight:600}
+.toc a{display:block;padding:6px 0 6px 14px;border-left:4px solid var(--silver);color:var(--grey);text-decoration:none}
+.toc a:hover{color:var(--ink)}.toc a[aria-current]{color:var(--ink);border-color:var(--orange)}
+main section+section{margin-top:clamp(72px,8vw,112px)}
+main section{scroll-margin-top:28px}
+h2{font-size:clamp(34px,4vw,56px);letter-spacing:-.035em;margin-bottom:22px}
+h3{font-size:25px;margin:40px 0 10px}
+main p{max-width:36em;text-wrap:pretty}main p+p,dl+p,ol+p,pre+p,figure+p{margin-top:16px}
+b{font-weight:600}
+pre{font:500 16px/1.7 ui-monospace,"JetBrains Mono",Consolas,monospace;background:var(--ink);color:#ECECEE;padding:20px 24px;border-radius:12px;overflow-x:auto;margin-top:16px}
+code{font:500 .86em ui-monospace,"JetBrains Mono",Consolas,monospace;background:#E2E2E0;padding:2px 6px;border-radius:5px}
+kbd{display:inline-block;font:600 15px/1.3 Familjen,system-ui,sans-serif;background:var(--ink);color:var(--white);padding:3px 9px;border-radius:6px}
+figure{margin:0 0 28px}figure img{border-radius:12px;width:100%}figcaption{font-size:16px;color:var(--grey);margin-top:10px}h3+figure{margin-top:18px}
+.steps{padding-left:1.3em}.steps li{padding-left:.4em;max-width:36em}.steps li+li{margin-top:14px}.steps li::marker{font-weight:700;color:#C33F0E}
+.terms{margin-top:18px}.terms div{display:grid;grid-template-columns:190px 1fr;gap:4px 24px;padding:12px 0;border-top:2px solid var(--silver)}.terms dt{font-weight:700}.terms small{font-weight:500;color:var(--grey);font-size:16px}.terms dd{margin:0}
+.keys{columns:2;column-gap:48px}.keys div{display:flex;gap:16px;padding:9px 0;border-top:2px solid var(--silver);break-inside:avoid;align-items:baseline}.keys dt{flex:0 0 160px}.keys dt span{font-weight:600}.keys dd{margin:0;line-height:1.35}
+footer{background:var(--black);color:#ECECEE;padding:64px var(--edge) 80px;display:flex;flex-wrap:wrap;gap:20px 40px;align-items:baseline}footer p{margin-right:auto}
+@media(max-width:1180px){.keys{columns:1}}
+@media(max-width:860px){body{font-size:18px}nav.top{gap:18px}nav.top .x{display:none}.page{display:block;padding-top:32px}.toc{position:static;display:flex;flex-wrap:wrap;gap:4px 20px;margin-bottom:56px}.toc a{border-left:0;border-bottom:4px solid var(--silver);padding:4px 0}.toc a[aria-current]{border-color:var(--silver);color:var(--grey)}.terms div{grid-template-columns:1fr}.keys dt{flex-basis:140px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+<nav class="top" aria-label="Main"><a class="mark" href="index.html"><svg viewBox="0 0 48 26" fill="none" stroke-width="5" stroke-linecap="round" aria-hidden="true"><path d="M4 13C9-1 17-1 24 13s15 14 20 0" stroke="#F0F0EE"/><path d="M4 13c5 14 13 14 20 0S39-1 44 13" stroke="#141519"/></svg>PHASE</a><a class="x" href="index.html#styles">Styles</a><a class="x" href="index.html#modules">Modules</a><a class="free" href="index.html#get">Get it free</a></nav>
+<div class="intro"><h1>How to use PHASE</h1><p>From the download to a finished track.</p></div>
+</header>
+<div class="page">
+<nav class="toc" aria-label="On this page"><a href="#install">Install</a><a href="#first">Your first track</a><a href="#random">Random and parts</a><a href="#rack">The rack</a><a href="#mixer">Mixer</a><a href="#arrange">Arrange</a><a href="#export">Export and save</a><a href="#trouble">If something is wrong</a><a href="#keys">Shortcuts</a><a href="#lists">Modules and styles</a></nav>
+<main>
+<section id="install"><h2>Install</h2>
+<p>PHASE is free. The ready-made download is for Linux.</p>
+<h3>Linux</h3>
+<p>You need Qt 6.8 or newer, installed from your distribution. Get <code>phase-linux.tar.gz</code> from the <a href="https://github.com/maxtornblom/phase-modular/releases/latest" target="_blank" rel="noopener">latest release</a>, unpack it and run it:</p>
+<pre>tar xf phase-linux.tar.gz
+./phase-linux/bin/phase</pre>
+<h3>Build it on Linux</h3>
+<p>You need Git, Node 20, CMake 3.22, Ninja, a C++20 compiler (GCC 12 or Clang 15) and Qt with Quick and Quick Controls. On Arch the Qt packages are <code>qt6-base</code>, <code>qt6-declarative</code>, <code>qt6-svg</code> and <code>qt6-shadertools</code>. Newer versions work too.</p>
+<pre>git clone https://github.com/maxtornblom/phase-modular.git
+cd phase-modular
+npm install
+npm run start</pre>
+<p>The first build takes a while, because it also downloads the audio library JUCE.</p>
+<h3>Windows</h3>
+<p>A Windows download is coming. Until then you can <a href="index.html#windows">build it from the source</a>. There is no Mac version.</p></section>
+<section id="first"><h2>Your first track</h2>
+<ol class="steps">
+<li><b>Pick a style.</b> Click one in the row at the top, or choose <b>Random track</b> on the welcome screen. PHASE picks modules, runs the cables and writes the notes.</li>
+<li><b>Press <kbd>Space</kbd></b> to hear it. Press it again to stop.</li>
+<li><b>Swap what you don’t like.</b> Click <b>Bass</b>, <b>Lead</b> or any other part button to get a new one. The rest stays.</li>
+<li><b>Lock what you do like.</b> Click the padlock on a module. Random leaves it alone from then on.</li>
+<li><b>Make it a song.</b> Open Arrange with <kbd>Ctrl</kbd> <kbd>3</kbd> and click <b>Auto-arrange</b>.</li>
+<li><b>Export it</b> with <kbd>Ctrl</kbd> <kbd>E</kbd>.</li>
+</ol>
+<p>Lost something good? <kbd>Ctrl</kbd> <kbd>Z</kbd> goes back up to 100 steps, also past a whole new rack.</p></section>
+<section id="random"><h2>Random and parts</h2>
+<p>The buttons above the rack change the whole track:</p>
+<dl class="terms">
+<div><dt>Random</dt><dd>A new track in the chosen style.</dd></div>
+<div><dt>Variation</dt><dd>The same track, played a little differently.</dd></div>
+<div><dt>Random knobs</dt><dd>The same modules and cables with new knob positions.</dd></div>
+<div><dt>Clear</dt><dd>Empties the rack.</dd></div>
+</dl>
+<h3>Part buttons</h3>
+<p>Drums, Kick, Snare, Clap, Hat, Perc, Bass, Lead, Pad, Atmos and Seq each make one part. What a click does depends on the switch to the right:</p>
+<dl class="terms">
+<div><dt>Replace</dt><dd>Swaps the part for a new one.</dd></div>
+<div><dt>Add</dt><dd>Puts another one beside it.</dd></div>
+<div><dt>Solo</dt><dd>Keeps only that part and removes the others. Undo brings them back.</dd></div>
+</dl>
+<p>Right-click a part button to choose one of these without moving the switch.</p>
+<h3>Key, chords and feel</h3>
+<p>The top bar holds the tempo, <b>Swing</b>, <b>Groove</b>, <b>Key</b>, <b>Scale</b> and <b>Chords</b>. Click the chords for new ones, and use the padlock beside them to keep them. Drag the tempo up or down, from 80 to 180 bpm. Swing and Groove hide when the window is narrow.</p>
+<h3>Your own styles</h3>
+<p>The button at the end of the style row opens the list of styles, where you can hide, add or change them.</p></section>
+<section id="rack"><h2>The rack</h2>
+<figure><img src="media/app-dark.webp" alt="The PHASE window with a rack of modules and cables" width="1900" height="1145" loading="lazy"></figure>
+<h3>Modules</h3>
+<p>The modules are in the column on the left. Click one to add it, or drag it to where you want it. Rest the mouse on a module to see it larger, or type in <b>Find a module</b>. In the rack, move a module by its top or bottom edge.</p>
+<h3>Cables</h3>
+<p>Drag from one jack to another. A cable only lands where the signal fits. To move one, drag its end out of the input it sits in. Click a cable to remove it, or right-click it to jump to either end.</p>
+<h3>Knobs</h3>
+<p>Drag up or down, or use the mouse wheel. Hold <kbd>Shift</kbd> for small steps and double-click to reset. Right-click a knob and choose <b>Automate</b> to let it move during the song.</p>
+<h3>More racks</h3>
+<p>The <b>+</b> beside the rack tabs adds a rack. All racks play together, and each has its own on/off and solo. </p><p>Double-click a tab to give the rack a name. With more than one rack, each tab also shows a level in dB that you can drag.</p></section>
+<section id="mixer"><h2>Mixer</h2>
+<figure><img src="media/docs-mixer.webp" alt="The mixer with one channel strip per part, the sends and the master" width="1350" height="592" loading="lazy"></figure>
+<p>Every part has a strip with pan, level, meter, <b>On</b> and <b>Solo</b>. Drag the fader or use the wheel. Double-click puts it back at 0 dB. <kbd>Ctrl</kbd>-click Solo to hear several parts.</p>
+<p>The number beside the level is the loudest peak so far. It turns red above 0 dB. Click it to start over.</p>
+<h3>EQ, compressor and sends</h3>
+<p>Click the small EQ picture on a strip to open its drawer. Drag the points on the curve, or drag and type the numbers below. <b>Comp</b> evens out the level. <b>Reverb</b> and <b>Delay</b> send the part to two effects that all parts share, and the <b>Sends</b> strip sets how those sound.</p>
+<h3>Rest and whole racks</h3>
+<p><b>Rest</b> holds every sound that belongs to no part. With more than one rack, each rack gets a strip of its own too.</p>
+<h3>Master</h3>
+<p>Everything ends in the Master. <b>Effects</b> opens its chain as a rack, so you can patch it like any other. The bottom bar has its main knobs: <b>Volume</b>, <b>Low cut</b>, <b>High cut</b>, <b>Drive</b> and <b>Glue</b>, a compressor that holds the mix together. <b>GR</b> shows how much Glue turns the sound down.</p></section>
+<section id="arrange"><h2>Arrange</h2>
+<figure><img src="media/docs-arrange.webp" alt="The Arrange view with sections, tracks and clips" width="1350" height="640" loading="lazy"></figure>
+<p>In <b>Loop</b> the rack plays round and round. In <b>Song</b> it follows the clips, and a part is silent where it has none.</p>
+<p><b>Auto-arrange</b> builds a song from the parts in the rack, with an intro, a build and a drop. After that you can change anything.</p>
+<h3>Clips</h3>
+<p>Drag a clip to move it, or drag an edge to make it longer or shorter. Hold <kbd>Alt</kbd> while dragging to copy it. A clip can play a variation of its part: choose subtle, medium or wild and click <b>Variation</b>. <b>Original</b> goes back. <b>Glide</b> lets the knobs travel from the clip before.</p>
+<p>Drag the top corners of a clip to fade it in or out.</p>
+<h3>Sections</h3>
+<p>The names above the tracks are sections such as Intro and Drop. Double-click one to rename it, drag its edge to change its length, or right-click it for more.</p>
+<h3>Loop a few bars</h3>
+<p>Drag along the bar numbers to repeat that stretch. Click inside it to stop repeating.</p>
+<h3>Automation</h3>
+<p>Right-click a knob in the rack and choose <b>Automate</b>. It gets a lane below the tracks. Click to add a point, drag to move it and double-click to delete it.</p><p>The faders and knobs in the Mixer and the Master knobs in the bottom bar work the same way: right-click one and choose <b>Automate</b>. While the song plays you see them move.</p></section>
+<section id="export"><h2>Export and save</h2>
+<p>Press <kbd>Ctrl</kbd> <kbd>E</kbd> and choose what you want:</p>
+<dl class="terms">
+<div><dt>Mix</dt><dd>One stereo WAV of everything.</dd></div>
+<div><dt>Part stems</dt><dd>A WAV for each part, for mixing in another program.</dd></div>
+<div><dt>Rack stems</dt><dd>A WAV for each rack.</dd></div>
+<div><dt>MIDI</dt><dd>The notes, with one track for each part and the drums on channel 10.</dd></div>
+</dl>
+<p>WAV files are 48 kHz, in 16 or 24 bit. Choose from 4 to 64 bars, or the whole song. Stems pass through the master too, so they sound as they do in PHASE.</p>
+<h3>Projects</h3>
+<p><kbd>Ctrl</kbd> <kbd>S</kbd> saves the project as a file and <kbd>Ctrl</kbd> <kbd>O</kbd> opens one. The left column also has <b>Projects</b>, and <b>Sounds</b> for racks and parts you want to use again.</p>
+<p>PHASE also remembers what you were working on and brings it back the next time you start it. That is no replacement for saving, because there is only one such copy.</p></section>
+<section id="trouble"><h2>If something is wrong</h2>
+<dl class="terms">
+<div><dt>It crackles</dt><dd>Open the settings and choose a larger <b>Buffer size</b>.</dd></div>
+<div><dt>No sound</dt><dd>Check <b>Output device</b> and <b>Output level</b> in the settings. Then check that no other part is on Solo.</dd></div>
+<div><dt>It won’t start</dt><dd>Start it from a terminal to see why. Most often Qt is missing or older than 6.8.</dd></div>
+<div><dt>Knobs move too fast</dt><dd>Hold <kbd>Shift</kbd>, or lower <b>Knob sensitivity</b> in the settings.</dd></div>
+</dl>
+<p>Found a bug? <a href="https://github.com/maxtornblom/phase-modular/issues" target="_blank" rel="noopener">Report it on GitHub</a>.</p></section>
+<section id="keys"><h2>Shortcuts</h2><h3>Everywhere</h3><dl class="keys"><div><dt><kbd>Space</kbd></dt><dd>Play or stop</dd></div><div><dt><kbd>Shift</kbd> <kbd>Space</kbd></dt><dd>Continue where it stopped</dd></div><div><dt><kbd>R</kbd></dt><dd>Random</dd></div><div><dt><kbd>N</kbd></dt><dd>Variation</dd></div><div><dt><kbd>K</kbd></dt><dd>Random knobs</dd></div><div><dt><kbd>M</kbd></dt><dd>Metronome</dd></div><div><dt><kbd>W</kbd></dt><dd>Sound display on or off</dd></div><div><dt><kbd>L</kbd></dt><dd>Tidy or hanging cables</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dt><dd>Redo</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>S</kbd></dt><dd>Save</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd></dt><dd>Save as</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>O</kbd></dt><dd>Open</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>E</kbd></dt><dd>Export</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>1</kbd></dt><dd>Racks. 2 is Mixer, 3 is Arrange</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>1</kbd></dt><dd>Show that view beside the others</dd></div><div><dt><kbd>Tab</kbd></dt><dd>Next view</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>\</kbd></dt><dd>Module list on or off</dd></div></dl><h3>In the rack</h3><dl class="keys"><div><dt><span>Wheel</span></dt><dd>Zoom</dd></div><div><dt><kbd>F</kbd></dt><dd>Show everything, or the selection</dd></div><div><dt><span>Double-click</span></dt><dd>Zoom to a module, and back</dd></div><div><dt><span>Middle button</span></dt><dd>Move the view</dd></div><div><dt><kbd>V</kbd></dt><dd>Select</dd></div><div><dt><kbd>H</kbd></dt><dd>Move the view by dragging</dd></div><div><dt><kbd>T</kbd></dt><dd>Tidy the rack</dd></div><div><dt><kbd>C</kbd></dt><dd>Add a note</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Select all</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Duplicate</dd></div><div><dt><kbd>Delete</kbd></dt><dd>Delete</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Let go of a cable, or deselect</dd></div></dl><h3>In Arrange</h3><dl class="keys"><div><dt><kbd>V</kbd></dt><dd>Select</dd></div><div><dt><kbd>B</kbd></dt><dd>Draw clips</dd></div><div><dt><kbd>C</kbd></dt><dd>Cut</dd></div><div><dt><kbd>H</kbd></dt><dd>Move the view</dd></div><div><dt><kbd>F</kbd></dt><dd>Show the whole song</dd></div><div><dt><kbd>S</kbd></dt><dd>Split at the playhead, or at the mouse when stopped</dd></div><div><dt><kbd>Alt</kbd> <span>drag</span></dt><dd>Copy a clip</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Copy</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>V</kbd></dt><dd>Paste</dd></div><div><dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Duplicate</dd></div><div><dt><kbd>←</kbd></dt><dd>Move a clip earlier. → moves it later</dd></div><div><dt><kbd>Ctrl</kbd> <span>wheel</span></dt><dd>Zoom</dd></div></dl></section>
+<section id="lists"><h2>Modules and styles</h2><h3>100 modules</h3><dl class="terms"><div><dt>Sequencers <small>16</small></dt><dd>Drum Sequencer, Quad Seq, Acid Seq, Sequencer, Step Seq, Seq 16, Fader Seq, Stage Seq, Euclid, Maybe Seq, Chord Arp, Harmony, Memory Dice, Random, Either Or, Quantizer</dd></div><div><dt>Drums <small>14</small></dt><dd>Drum Machine, Kick, Deep Kick, Hard Kick, Snare, Analog Snare, Clap, Analog Clap, Hi-Hat, Metal, Perc, Perc Quad, FM Drum, Duo Drum</dd></div><div><dt>Sound sources <small>18</small></dt><dd>Oscillator, VCO, Acid Synth, Bass, Lead Synth, Pad, Drone, Noise, Resonator, Shards, Swarm, Wave Shelf, Slow Choir, Weather, Gargle, Fold Pair, Howl, Chime Box</dd></div><div><dt>Filters <small>10</small></dt><dd>Low-pass, High-pass, Dirty Filter, Dual Filter, Peak Filter, XY Filter, LPG, Notch Bank, Strike Filter, EQ</dd></div><div><dt>Modulation <small>10</small></dt><dd>Clock, LFO, ADSR, Rise Fall, Roamer, Funnel, Gate Rule, Four Hills, Stage Path, Three Moons</dd></div><div><dt>Effects <small>25</small></dt><dd>Reverb, Delay, Chorus, Flanger, Tremolo, Ring Mod, Cross Mod, Distortion, Wavefolder, Twin Fold, Bitcrusher, Width, Four Heads, Grain Cloud, Hertz Shift, Voice Print, Stairwell, Frost, Big Air, Pitch Dust, Warm Wash, Round Tape, Cloud Lab, Stumble, Send Steps</dd></div><div><dt>Mix and dynamics <small>7</small></dt><dd>Mixer, VCA, Compressor, Duck, Transient, Ceiling, Binder</dd></div></dl><h3>31 styles</h3><p>Minimal Techno, Detroit Techno, Melodic Techno, Industrial Techno, Hard Techno, Tech House, Hard Groove, Acid Techno, Deep House, House, Progressive House, Trance, Psytrance, Hardstyle, Ambient, Synth Pop, Electro, Motorik, Italo Disco, Minimal Wave, Drum &amp; Bass, UK Garage, EBM, Big Beat, Krautrock, Dub, Dub Techno, Berlin Techno, Chaos, Any (no rules), Modular.</p></section>
+</main>
+</div>
+<footer><p>PHASE is free, and made by Max Törnblom.</p><a href="https://github.com/maxtornblom/phase-modular" target="_blank" rel="noopener">Source code</a><a href="https://github.com/maxtornblom/phase-modular/releases" target="_blank" rel="noopener">Releases</a><a href="https://github.com/maxtornblom/phase-modular/issues" target="_blank" rel="noopener">Report a problem</a></footer>
+<script>
+const links=[...document.querySelectorAll(".toc a")],parts=links.map(a=>document.querySelector(a.hash));
+let asked=false;
+function mark(){asked=false;let k=0;parts.forEach((s,i)=>{if(s.getBoundingClientRect().top<innerHeight*.35)k=i});if(innerHeight+scrollY>=document.documentElement.scrollHeight-4)k=parts.length-1;links.forEach((a,i)=>i===k?a.setAttribute("aria-current","true"):a.removeAttribute("aria-current"))}
+addEventListener("scroll",()=>{if(!asked){asked=true;requestAnimationFrame(mark)}},{passive:true});addEventListener("resize",mark);mark();
+</script>
+</body>
+</html>
