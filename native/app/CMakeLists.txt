@@ -44,6 +44,13 @@ qt_add_qml_module(phase
     SOURCES EngineController.h EngineController.cpp PatchLoader.h PatchLoader.cpp AudioOut.h AudioOut.cpp EngineExport.cpp EngineAudition.cpp Visualizer.h Visualizer.cpp MasterAnalyser.h MasterAnalyser.cpp)
 qt_add_resources(phase icons PREFIX "/" BASE "packaging" FILES packaging/phase.svg)
 qt_add_resources(phase fonts PREFIX "/" FILES fonts/Inter-Regular.ttf fonts/Inter-Medium.ttf fonts/Inter-SemiBold.ttf fonts/Inter-Bold.ttf)
+if(WIN32)   # the program's icon and version details
+    enable_language(RC)
+    target_sources(phase PRIVATE packaging/phase.rc)
+    string(REPLACE "." "," PHASE_VERSION_COMMAS "${PROJECT_VERSION}.0")
+    set_source_files_properties(packaging/phase.rc PROPERTIES
+        COMPILE_DEFINITIONS "PHASE_VERSION=\"${PROJECT_VERSION}\";PHASE_VERSION_COMMAS=${PHASE_VERSION_COMMAS}")
+endif()
 target_link_libraries(phase PRIVATE Qt6::Quick Qt6::Test phase_core juce::juce_audio_devices juce::juce_recommended_config_flags)
 
 # ---- packaging: `cmake --install` puts the program, the logic bundle (run scripts/bundle-logic.mjs first), the desktop entry and the icon in place

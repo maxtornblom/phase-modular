@@ -129,7 +129,7 @@ PHASE is an independent project, inspired by hardware modular synths.
 
 ## Getting started
 
-PHASE runs on Linux: [download the latest version](https://github.com/maxtornblom/phase-modular/releases/latest) (needs Qt 6.8 or newer), or build it from the source. A Windows version is coming.
+PHASE runs on Linux and Windows: [download the latest version](https://github.com/maxtornblom/phase-modular/releases/latest), or build it from the source. On Linux it needs Qt 6.8 or newer. On Windows 10 and 11, run `PHASE-Setup.exe` to install it, or unpack `phase-windows.zip` and run `phase.exe` without installing.
 
 Requires Node 20+, CMake 3.22+, Ninja, a C++20 compiler (GCC 12+/Clang 15+) and Qt 6.7+ with the Quick and Quick Controls modules (`qt6-declarative`, `qt6-base`, `qt6-svg`, `qt6-shadertools` on Arch; Qt installer or `aqtinstall` elsewhere). The first build fetches JUCE (used for the audio device only).
 
@@ -155,7 +155,7 @@ Useful flags for the app: `--logic=<file>` (another logic bundle), `--fresh` (st
 
 Headless renders for comparing generator changes: `phase --render=<dir> --logic=native/build/app/logic.js --genres=acid,dub --takes=6 --bars=16 --seed=1` writes `<genre>-<n>.wav` and the rack as `<genre>-<n>.json`; the same seed gives the same racks and audio every run. `--js=<code>` runs after each randomise (for experiments). Render mode never autosaves.
 
-CI (`.github/workflows/ci.yml`) runs the unit tests and the engine tests, and builds the app. It also builds the Windows version from the source; there is no Windows download yet, and macOS is not set up.
+CI (`.github/workflows/ci.yml`) runs the unit tests and the engine tests, and builds the app. It also checks that the Windows version builds; the Windows downloads themselves are made by hand (installer: `native/app/packaging/windows-installer.iss`), and macOS is not set up.
 
 ## Architecture
 
