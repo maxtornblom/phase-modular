@@ -85,7 +85,10 @@ export function songToLanes(song: Song, trackIds: string[]): Lanes {
 export function lanesOf(song: Song, trackIds: string[]): Lanes {
   if (!song.lanes) return songToLanes(song, trackIds);
   const lanes: Lanes = {};
-  for (const id of trackIds) lanes[id] = normalizeClips(song.lanes[id] ?? []);
+  // (a track that came after the lanes were drawn has none yet: it plays where the sections let it)
+  const late = trackIds.filter((id) => !song.lanes![id]);
+  const played = late.length ? songToLanes(song, late) : {};
+  for (const id of trackIds) lanes[id] = normalizeClips(song.lanes[id] ?? played[id]);
   return lanes;
 }
 

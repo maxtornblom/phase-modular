@@ -289,6 +289,7 @@ struct AutoTrack
 {
     int module = -1;                   // index into CompiledGraph::modules
     std::shared_ptr<AutoFrames> f;
+    bool late = false;                 // read only while rendering (Engine: readsLate): swapped on the very sample, not when the step is planned
     int lent = -1;                     // audio thread: frame whose params are swapped into the module (-1 = base)
 };
 

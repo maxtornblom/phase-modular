@@ -423,7 +423,7 @@ Rectangle {
 
     // the clock also carries the song's tempo and swing (globals, the same values as the top bar's BPM and SWING fields)
     readonly property var cells: info.type === "clock"
-        ? [{ id: "_bpm", label: "BPM", kind: "knob", def: 128, min: 80, max: 180, curve: "lin", unit: "", int: true, options: [] },
+        ? [{ id: "_bpm", label: "BPM", kind: "knob", def: 128, min: 60, max: 200, curve: "lin", unit: "", int: true, options: [] },
            { id: "_swing", label: "SWING", kind: "knob", def: 0, min: 0, max: 0.75, curve: "lin", unit: "", int: false, options: [] }].concat(info.params)
         : info.params
     function cellValue(id, def) {

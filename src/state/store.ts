@@ -1,5 +1,6 @@
 // Minimal external store for the patch, consumed with useSyncExternalStore.
 import { createEmptyPatch } from '../core/patch';
+import { settleMixer } from '../core/channels';
 import type { Patch } from '../core/types';
 
 export interface AppState {
@@ -51,17 +52,27 @@ class Store {
     if (this.past.length > HISTORY_LIMIT) this.past.shift();
   }
 
+  /** A lane that is gone is held by nobody, or it would come back (undo) without being played. */
+  private held(patch: Patch): Partial<AppState> {
+    const now = this.state.heldLanes;
+    if (!now.size) return {};
+    const left = [...now].filter((id) => patch.song.automation?.some((l) => l.id === id));
+    return left.length === now.size ? {} : { heldLanes: new Set(left) };
+  }
+
   updatePatch(fn: (p: Patch) => Patch, opts?: UpdateOpts) {
-    const next = fn(this.state.patch);
-    if (next === this.state.patch) return;
+    const was = this.state.patch;
+    let next = fn(was);
+    if (next === was) return;
+    if (next.modules !== was.modules || next.cables !== was.cables) next = settleMixer(next);
     this.record(opts);
-    this.set({ patch: next });
+    this.set({ patch: next, ...this.held(next) });
   }
 
   /** Replace the whole patch (load, new, preset) as one undo step. */
   replacePatch(patch: Patch, extra: Partial<AppState> = {}) {
     this.record();
-    this.set({ patch, ...extra });
+    this.set({ patch: settleMixer(patch), ...this.held(patch), ...extra });
   }
 
   canUndo = () => this.past.length > 0;
@@ -87,7 +98,7 @@ class Store {
   private restore(patch: Patch) {
     const view = this.state.patch.view;
     const sel = this.state.selected;
-    this.set({ patch: { ...patch, view }, selected: sel && patch.modules.some((m) => m.id === sel) ? sel : null });
+    this.set({ patch: { ...patch, view }, ...this.held(patch), selected: sel && patch.modules.some((m) => m.id === sel) ? sel : null });
   }
 
   subscribe = (l: Listener) => {

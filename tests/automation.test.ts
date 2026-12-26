@@ -6,7 +6,7 @@ import { createSongPart, normalizeSong, pruneSong, remapSongIds } from '../src/c
 import type { AutoLane, ModuleType, Patch, Song } from '../src/core/types';
 import { toEnginePatch } from '../src/engine-client/protocol';
 import { addAutomation, clearAutomation, holdAutomation, removeAutomation, setAutomationPoints, setSongPartBars, addSongPart, toggleSongMute } from '../src/state/songActions';
-import { redo, undo } from '../src/state/actions';
+import { redo, setGlobal, undo } from '../src/state/actions';
 import { store } from '../src/state/store';
 
 const types = new Map<string, ModuleType>([['t', 'drums'], ['f', 'lowpass']]);
@@ -155,11 +155,14 @@ describe('actions', () => {
     holdAutomation(lid, true);
     expect(store.get().heldLanes.has(lid)).toBe(true);
     const past = store.canUndo();
+    setGlobal({ swing: 0.4 });
     undo();
-    expect(store.get().heldLanes.has(lid)).toBe(true);
+    expect(store.get().heldLanes.has(lid)).toBe(true); // still in the hand
     expect(past).toBe(true);
-    holdAutomation(lid, false);
-    expect(store.get().heldLanes.size).toBe(0);
+    undo(); // (the lane itself)
+    redo();
+    expect(store.get().patch.song.automation).toHaveLength(1);
+    expect(store.get().heldLanes.size).toBe(0); // back, and nobody holds it
   });
   it('save / load keeps automation', () => {
     const lid = addAutomation(id, 'level')!;

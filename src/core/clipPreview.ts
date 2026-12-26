@@ -14,6 +14,8 @@ export interface ClipPreview {
 
 /** Longest stretch shown before it repeats (32 bars); a pattern that needs more to meet its chords again is shown without them. */
 const MAX_STEPS = 512;
+/** Longer patterns than this do not exist in the app (64 bars): not drawn, or a broken file could stop it. */
+const MAX_PATTERN = 1024;
 /** Sixteenths per clock tick, for the clock outputs a sequencer can run from. Others (triplets, dividers) are not drawn rather than drawn wrong. */
 const TICK: Record<string, number> = { out: 1, s16: 1, s8: 2, s4: 4, bar: 16, bar2: 32, bar4: 64 };
 
@@ -30,11 +32,16 @@ export function clipPreview(p: Patch, track: string, variant: string | null = nu
   const m = p.modules.find((x) => x.id === track);
   if (!m) return null;
   const { params, pattern } = stateOf(m, variant);
-  const num = (k: string, def: number) => (typeof params[k] === 'number' ? (params[k] as number) : (SPECS[m.type].params.find((d) => d.id === k)?.def as number | undefined) ?? def);
+  const num = (k: string, def: number) => {
+    const d = SPECS[m.type].params.find((x) => x.id === k);
+    const v = typeof params[k] === 'number' ? (params[k] as number) : ((d?.def as number | undefined) ?? def);
+    return Math.min(d?.max ?? v, Math.max(d?.min ?? v, v)); // (a file may say anything)
+  };
   const clk = p.cables.find((c) => c.to.module === track && c.to.port === 'clk');
   const from = clk && p.modules.find((x) => x.id === clk.from.module);
   const tick = !clk ? 1 : from?.type === 'clock' ? TICK[clk.from.port] : undefined;
   if (!tick) return null;
+  if (pattern && 'length' in pattern && !(pattern.length <= MAX_PATTERN)) return null;
   const notes: ClipPreview['notes'] = [];
 
   if (m.type === 'euclid') {

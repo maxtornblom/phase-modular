@@ -51,6 +51,7 @@ public:
             comp.at = p.comp;
             sens.at = p.sens;
             makeup = makeupDb();
+            now = p, fresh = true;
         }
         if (grid.sr != sr) sr = grid.sr, dirty = true;
         if (r && !wasStereo) // the right side starts where the left one is
@@ -59,16 +60,18 @@ public:
 
         const bool passing = p.gain == 1 && gain.at == 1 && !cutOn && cutMix.at == 0 && p.low == 0 && db[0].at == 0 && p.mid == 0 && db[1].at == 0 && p.high == 0
                              && db[2].at == 0 && p.comp == 0 && comp.at == 0 && gr == 0 && pl == 1 && panL.at == 1 && pr == 1 && panR.at == 1;
-        if (passing) cutHz.at = p.lowcut, midHz.at = p.midfreq, sens.at = p.sens, makeup = 0;
+        if (passing) now = p, cutHz.at = p.lowcut, midHz.at = p.midfreq, sens.at = p.sens, makeup = 0, cutLive = compLive = false;
         const double c1 = passing ? 0 : std::exp(-grid.invSr / 0.015), cStep = passing ? 0 : std::pow(c1, kStep);
-        for (int at = 0; at < n && !passing; at += kStep)
+        for (int at = 0; at < n && !passing;)
         {
-            const int k = std::min(kStep, n - at);
-            const double c = k == kStep ? cStep : std::pow(c1, k);
+            // the steps lie on multiples of kStep of the engine's time, not of this call: the sound does not depend on how it is cut up
+            const int pos = (int) ((f0 + at) & (kStep - 1)), k = std::min(kStep - pos, n - at);
+            const bool end = pos + k == kStep;
+            if (pos == 0 || fresh) turn(p, cStep);
             float* a = l + at;
             float* b = r ? r + at : nullptr;
-            filters(p, cutOn, a, b, k, c);
-            compress(p, a, b, k, c, grid.invSr);
+            filters(a, b, pos, k, end);
+            compress(a, b, pos, k, end, grid.invSr);
             if (!gain.still(p.gain))
             {
                 for (int i = 0; i < k; ++i)
@@ -77,7 +80,7 @@ public:
                     a[i] *= g;
                     if (b) b[i] *= g;
                 }
-                gain.settle(p.gain);
+                if (end) gain.settle(p.gain);
             }
             else if (p.gain != 1)
                 for (int i = 0; i < k; ++i)
@@ -94,8 +97,9 @@ public:
                     a[i] *= (float) panL.step(pl, c1);
                     b[i] *= (float) panR.step(pr, c1);
                 }
-                panL.settle(pl), panR.settle(pr);
+                if (end) panL.settle(pl), panR.settle(pr);
             }
+            at += k;
         }
 
         float pkL = 0, pkR = 0;
@@ -168,31 +172,23 @@ private:
     }
     double angle(double hz) const noexcept { return 2 * std::numbers::pi * std::min(hz, 0.45 * sr) / sr; }
 
-    void filters(const StripParams& p, bool cutOn, float* a, float* b, int k, double c) noexcept
+    /** A new step begins: the filters and the compressor move on towards their knobs. */
+    void turn(const StripParams& p, double c) noexcept
     {
+        fresh = false;
+        now = p;
+        const bool cutOn = p.lowcut > StripParams::kNoCut;
         const double cutTo = cutOn ? 1 : 0;
-        if (cutOn || cutMix.at != 0)
+        cutLive = cutOn || cutMix.at != 0;
+        if (cutLive)
         {
             if (!cutHz.still(p.lowcut) || dirty || cutMix.at == 0)
             {
                 cutHz.step(p.lowcut, c), cutHz.settle(p.lowcut);
                 highpass(sec[0], cutHz.at);
             }
-            const double was = cutMix.at;
+            cutWas = cutMix.at;
             cutMix.step(cutTo, c), cutMix.settle(cutTo);
-            const double by = (cutMix.at - was) / k; // faded in and out: a high-pass at 20 Hz is not quite the straight signal
-            const auto one = [&](float* x, Section::Hist& h) {
-                double m = was;
-                for (int i = 0; i < k; ++i)
-                {
-                    const double y = sec[0].run(x[i], h);
-                    m += by;
-                    x[i] = (float) (x[i] + (y - x[i]) * m);
-                }
-            };
-            one(a, sec[0].z[0]);
-            if (b) one(b, sec[0].z[1]);
-            if (cutMix.at == 0 || !sec[0].sane()) sec[0].rest();
         }
         else cutHz.at = p.lowcut;
 
@@ -202,38 +198,60 @@ private:
         for (int j = 0; j < 3; ++j)
         {
             Section& s = sec[j + 1];
-            if (to[j] == 0 && db[j].at == 0) continue;
-            if (!db[j].still(to[j]) || dirty || !on[j] || (j == 1 && moved))
-            {
-                db[j].step(to[j], c), db[j].settle(to[j]);
-                if (j == 0) shelf(s, StripParams::kLowHz, db[0].at, false);
-                else if (j == 1) bell(s, midHz.at, db[1].at);
-                else shelf(s, StripParams::kHighHz, db[2].at, true);
-            }
+            live[j] = to[j] != 0 || db[j].at != 0;
+            if (!live[j] || (db[j].still(to[j]) && !dirty && on[j] && !(j == 1 && moved))) continue;
+            db[j].step(to[j], c), db[j].settle(to[j]);
+            if (j == 0) shelf(s, StripParams::kLowHz, db[0].at, false);
+            else if (j == 1) bell(s, midHz.at, db[1].at);
+            else shelf(s, StripParams::kHighHz, db[2].at, true);
+        }
+        dirty = false;
+
+        sens.step(p.sens, c), sens.settle(p.sens);
+        compLive = p.comp != 0 || comp.at != 0 || gr != 0;
+        if (compLive) comp.step(p.comp, c), comp.settle(p.comp), makeupWas = makeup;
+        else makeup = 0;
+    }
+
+    /** `pos`: where in the step these `k` frames begin; `end`: they finish it. */
+    void filters(float* a, float* b, int pos, int k, bool end) noexcept
+    {
+        if (cutLive)
+        {
+            const double by = (cutMix.at - cutWas) / kStep; // faded in and out: a high-pass at 20 Hz is not quite the straight signal
+            const auto one = [&](float* x, Section::Hist& h) {
+                for (int i = 0; i < k; ++i)
+                {
+                    const double y = sec[0].run(x[i], h);
+                    x[i] = (float) (x[i] + (y - x[i]) * (pos + i + 1 == kStep ? cutMix.at : cutWas + by * (pos + i + 1)));
+                }
+            };
+            one(a, sec[0].z[0]);
+            if (b) one(b, sec[0].z[1]);
+            if (end && (cutMix.at == 0 || !sec[0].sane())) sec[0].rest();
+        }
+        for (int j = 0; j < 3; ++j)
+        {
+            if (!live[j]) continue;
+            Section& s = sec[j + 1];
             for (int i = 0; i < k; ++i) a[i] = (float) s.run(a[i], s.z[0]);
             if (b)
                 for (int i = 0; i < k; ++i) b[i] = (float) s.run(b[i], s.z[1]);
+            if (!end) continue;
             on[j] = db[j].at != 0;
             if (!on[j] || !s.sane()) s.rest();
         }
-        dirty = false;
     }
 
     // One knob: the threshold comes down to -36 dB, the ratio goes up to 6, and some of the lost level is given back.
     double threshold() const noexcept { return -6 - 30 * comp.at; }
     double slope() const noexcept { return 1 / (1 + 5 * comp.at) - 1; } // dB of gain per dB over the threshold
     double makeupDb() const noexcept { return 0.4 * threshold() * slope(); }
-    void compress(const StripParams& p, float* a, float* b, int k, double c, double invSr) noexcept
+    void compress(float* a, float* b, int pos, int k, bool end, double invSr) noexcept
     {
-        sens.step(p.sens, c), sens.settle(p.sens);
-        if (p.comp == 0 && comp.at == 0 && gr == 0)
-        {
-            makeup = 0;
-            return;
-        }
-        comp.step(p.comp, c), comp.settle(p.comp);
+        if (!compLive) return;
         const double thr = threshold(), slope = this->slope();
-        const double up = makeupDb(), by = (up - makeup) / k;
+        const double up = makeupDb(), by = (up - makeupWas) / kStep;
         const double att = std::exp(-invSr / kAttack), rel = std::exp(-invSr / kRelease);
         for (int i = 0; i < k; ++i)
         {
@@ -241,22 +259,26 @@ private:
             const double over = (x > 1e-6 ? 20 * std::log10(x) : -120) - thr;
             const double want = over <= -kKnee / 2 ? 0 : over >= kKnee / 2 ? slope * over : slope * (over + kKnee / 2) * (over + kKnee / 2) / (2 * kKnee);
             gr = want + (gr - want) * (want < gr ? att : rel);
-            makeup += by;
-            const float g = (float) std::exp((gr + makeup) * (std::numbers::ln10 / 20));
+            const float g = (float) std::exp((gr + makeupWas + by * (pos + i + 1)) * (std::numbers::ln10 / 20));
             a[i] *= g;
             if (b) b[i] *= g;
         }
+        if (!std::isfinite(gr)) gr = 0;
+        if (!end) return;
         makeup = up;
-        if (!std::isfinite(gr) || (comp.at == 0 && gr > -1e-5)) gr = 0;
+        if (comp.at == 0 && gr > -1e-5) gr = 0;
     }
 
     bool init = false, wasStereo = false, dirty = true;
-    bool on[3] = {};
+    bool on[3] = {}, live[3] = {};   // a band is in the signal; `live`: in this step
+    bool fresh = true, cutLive = false, compLive = false;
+    StripParams now;                 // the knobs this step goes by
     double sr = 0;
     Glide gain, panL, panR, cutMix, cutHz, midHz, comp, sens;
     Glide db[3];
     Section sec[4]; // low cut, low shelf, bell, high shelf
-    double gr = 0, makeup = 0; // dB
+    double gr = 0, makeup = 0, makeupWas = 0; // dB
+    double cutWas = 0;
     std::atomic<float> peakL { 0 }, peakR { 0 };
 };
 } // namespace phase

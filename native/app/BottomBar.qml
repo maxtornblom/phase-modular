@@ -31,7 +31,6 @@ Rectangle {
         onTurned: (id, param, v) => { const o = Object.assign({}, root.turned); o[param] = v; root.turned = o }
         onRested: root.turned = ({})
     }
-    function hold(k, on) { if (on && turned[k] !== undefined) { const o = Object.assign({}, turned); delete o[k]; turned = o } lanes.hold(k, on) }   // (in the hand it shows its own value)
     TapHandler {
         acceptedButtons: Qt.RightButton
         onTapped: (p) => {
@@ -54,7 +53,8 @@ Rectangle {
                 onMoved: (v) => root.set(modelData, v)
                 objectName: "master-" + modelData.k
                 readonly property string autoKey: modelData.k
-                onTurningChanged: root.hold(modelData.k, turning)
+                onGrabbed: lanes.hold(modelData.k, true)
+                onReleased: lanes.hold(modelData.k, false)
                 MixerStrip.AutoDot { visible: lanes.has(parent.modelData.k); x: parent.width / 2 + 17; y: 3 }
             }
         }
@@ -83,10 +83,11 @@ Rectangle {
                 MouseArea {
                     id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeVerCursor
                     property real y0; property real p0
-                    onPressedChanged: root.hold(mv.modelData.k, pressed)
-                    onPressed: (e) => { y0 = e.y; p0 = mv.pos }
-                    onPositionChanged: (e) => { if (pressed) root.set(mv.modelData, mv.at(p0 + (y0 - e.y) / (e.modifiers & Qt.ShiftModifier ? 800 : 160))) }
-                    onDoubleClicked: root.set(mv.modelData, mv.modelData.d)
+                    property bool spent    // it was double-clicked: the rest of this press turns nothing
+                    onPressedChanged: if (!pressed) lanes.hold(mv.modelData.k, false)
+                    onPressed: (e) => { spent = false; lanes.hold(mv.modelData.k, true); y0 = e.y; p0 = mv.pos }
+                    onPositionChanged: (e) => { if (pressed && !spent) root.set(mv.modelData, mv.at(p0 + (y0 - e.y) / (e.modifiers & Qt.ShiftModifier ? 800 : 160))) }
+                    onDoubleClicked: { spent = true; root.set(mv.modelData, mv.modelData.d) }
                     onWheel: (w) => root.set(mv.modelData, mv.at(mv.pos + (w.angleDelta.y > 0 ? 0.02 : -0.02)))
                 }
             }

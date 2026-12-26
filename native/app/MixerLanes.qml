@@ -21,7 +21,7 @@ QtObject {
 
     property real step: Prefs.songStep
     onStepChanged: follow()
-    onLanesChanged: follow()
+    onLanesChanged: { for (const k in held) if (!has(k) || lanes[k].id !== held[k]) hold(k, false); if (moving) rested(); follow() }   // (a lane that is gone, or empty now, turns its knob no more)
     property bool moving: false
     function follow() {
         if (step < 0 || !any) { if (moving) { moving = false; rested() } return }
@@ -39,7 +39,12 @@ QtObject {
         if (id === undefined || (on && held[key] !== undefined)) return
         if (on) held[key] = id; else delete held[key]
         engine.act("song.holdAutomation", [id, on])
+        if (on) rested()      // what sounds now is the knob's own value: it shows that, and is turned from there
+        follow()
     }
+    // a knob can go while it is held (another track, a drawer that closes): its lane must not stay out of the song
+    function letGo() { for (const key in held) hold(key, false) }
+    Component.onDestruction: { if (engine) for (const key in held) engine.act("song.holdAutomation", [held[key], false]) }
 
     /** The key of the knob at this place, or "": the innermost item with an `autoKey`. */
     function keyAt(item, x, y) {
@@ -53,9 +58,16 @@ QtObject {
         }
         return key
     }
+    /** Shows the lane of a knob in Arrange, a new one if it has none. */
+    function reveal(key) {
+        const at = place(key)
+        if (!has(key)) engine.act("song.addAutomation", at)
+        const l = engine.call("song.automationLaneFor", at)
+        if (l) Prefs.revealAutomation(l)
+    }
     function menu(key, name, reset) {
-        const lane = lanes[key], at = place(key), e = engine, items = [{ heading: name }]
-        if (!lane) items.push({ label: "Automate", run: () => { e.act("song.addAutomation", at); const l = e.call("song.automationLaneFor", at); if (l) Prefs.revealAutomation(l) } })
+        const lane = lanes[key], e = engine, items = [{ heading: name }]
+        if (!lane) items.push({ label: "Automate", run: () => root.reveal(key) })
         else {
             items.push({ label: "Show lane", run: () => Prefs.revealAutomation(lane.id) })
             items.push({ label: "Remove automation", danger: true, run: () => e.act("song.removeAutomation", [lane.id]) })

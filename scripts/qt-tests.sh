@@ -26,8 +26,9 @@ run "rack: hovering a cable lights both jacks" "cable hover: all ok" --cable-hov
 run "dialog open: wheel does not zoom the rack" "(unchanged)" --dialog-wheel-test --fresh --dialog=settings
 run "mixer: fader, pan, EQ, sends, reset, solo, meters, rack strips" "mixer: all ok" --mixer-test --fresh --size=1600x950 --panels=mixer "--run=phase.actions.randomizeAll('melodic')"
 run "arrange: a clip takes its automation along" "automation point of the clip: bar 0.5 -> 3.5, after undo 0.5" --arrange-test --fresh --panels=arrange '--run=phase.song.autoArrangeSong()'
-run "arrange: move, delete, loop, draw" "draw tool at the end of lane 0: clips ([0-9]+) -> " --arrange-test --fresh --panels=arrange '--run=phase.song.autoArrangeSong()'
+run "arrange: move, delete, loop, draw" "draw tool at the end of lane 0: clips [0-9]+ -> [0-9]+ .one more." --arrange-test --fresh --panels=arrange '--run=phase.song.autoArrangeSong()'
 run "arrange: fades, rubber band, paste, snap, zoom, sections, headers, freehand" "arrange: all ok" --arrange-test --fresh --size=1400x860 --panels=arrange '--run=phase.song.autoArrangeSong()'
+run "the hand and the song on one knob, slips, keys and hidden views" "hands: all ok" --hands-test --fresh --size=1600x950
 run "automation: knob menu, lane click / drag / double-click / marquee" "automation: all ok" --automation-test --fresh --panels=racks,arrange
 run "acid panel: dial, switches, wave" "acid panel: all ok" --acid-test --fresh
 run "module panels: knob, slider, switch, selector, step cells" "panels: all ok" --panel-test --fresh

@@ -73,7 +73,8 @@ Rectangle {
     function set(key, v) { take(stripId, key, v); engine.setParam(stripId, key, v) }
     function setPan(v) { const p = Math.max(-1, Math.min(1, Math.round(v * 100) / 100)); if (p !== pan) engine.setParam(panId, "pan", p) }
     property string shownId: ""
-    onTrackChanged: { if (track.id !== shownId) { shownId = track.id; loudest = 0; fader.meter.clear() } read() }
+    onOpenChanged: if (!open) lanes.letGo()
+    onTrackChanged: { if (track.id !== shownId) { lanes.letGo(); shownId = track.id; loudest = 0; fader.meter.clear() } read() }
     Component.onCompleted: read()
     Connections {
         target: root.engine
@@ -142,7 +143,8 @@ Rectangle {
         property bool typing: false
         property string autoKey: ""          // see MixerLanes
         property bool automated: false
-        readonly property alias holding: cm.pressed
+        signal grabbed
+        signal letGo
         signal moved(real v)
         function put(v) { if (isNaN(v)) return; const n = Math.max(from, Math.min(to, exp ? Math.round(v) : Math.round(v / grain) * grain)); if (n !== value) moved(n) }
         implicitHeight: label !== "" ? 32 : 20
@@ -161,9 +163,11 @@ Rectangle {
             property real lastY
             property real at
             property real went
-            onPressed: (m) => { lastY = m.y; at = cell.value; went = 0 }
+            property bool spent    // it was double-clicked: the rest of this press turns nothing
+            onPressedChanged: if (!pressed) cell.letGo()
+            onPressed: (m) => { spent = false; cell.grabbed(); lastY = m.y; at = cell.value; went = 0 }
             onPositionChanged: (m) => {
-                if (!pressed || !cell.drags) return
+                if (!pressed || spent || !cell.drags) return
                 const d = (lastY - m.y) * ((m.modifiers & Qt.ShiftModifier) ? 0.2 : 1)
                 lastY = m.y; went += Math.abs(d)
                 if (went < 2) return
@@ -171,7 +175,7 @@ Rectangle {
                 cell.put(at)
             }
             onClicked: if (went < 2) later.restart()
-            onDoubleClicked: { later.stop(); went = 9; cell.put(cell.def) }
+            onDoubleClicked: { later.stop(); went = 9; spent = true; cell.put(cell.def) }
             onWheel: (w) => {
                 const s = Math.sign(w.angleDelta.y || w.angleDelta.x), f = (w.modifiers & Qt.ShiftModifier) ? 0.2 : 1
                 cell.put(cell.exp ? (s > 0 ? Math.max(cell.value + 1, cell.value * Math.pow(cell.step, f)) : Math.min(cell.value - 1, cell.value / Math.pow(cell.step, f))) : cell.value + s * cell.step * f)
@@ -227,10 +231,11 @@ Rectangle {
         property bool automated: false
         signal moved(real v)
         signal released
+        signal grabbed
         width: 58; height: 64
         function amount(v) { return unit === "Hz" ? (v >= 1000 ? (v / 1000).toFixed(1) + "k" : String(Math.round(v))) : unit === "s" ? (v < 1 ? String(Math.round(v * 1000)) + "ms" : v.toFixed(1) + "s") : String(Math.round(v * 100)) }
         function parse(s) { const t = s.trim().toLowerCase().replace(",", "."), n = parseFloat(t); return unit === "Hz" ? (/k/.test(t) ? n * 1000 : n) : unit === "s" ? (/ms/.test(t) ? n / 1000 : n) : n / 100 }
-        RingKnob { id: ring; anchors.horizontalCenter: parent.horizontalCenter; onMoved: (v) => ck.moved(v); onReleased: ck.released() }
+        RingKnob { id: ring; anchors.horizontalCenter: parent.horizontalCenter; onMoved: (v) => ck.moved(v); onReleased: ck.released(); onGrabbed: ck.grabbed() }
         AutoDot { visible: ck.automated; x: parent.width / 2 + 17; y: 3 }
         Tip { text: ck.tip; shown: km.containsMouse }
         MouseArea { id: km; y: 47; width: parent.width; height: 17; hoverEnabled: true; cursorShape: Qt.IBeamCursor; onClicked: ck.typing = true }
@@ -327,10 +332,11 @@ Rectangle {
                     anchors.fill: parent; hoverEnabled: true; preventStealing: true
                     property real lastX
                     property real at
-                    onPressedChanged: lanes.hold("pan", pressed)
-                    onPressed: (m) => { if (Math.abs(m.x - parent.n * 50) > 6 && m.x < 58) root.setPan(m.x / 25 - 1); at = root.pan; lastX = m.x }
-                    onPositionChanged: (m) => { if (!pressed) return; at = Math.max(-1, Math.min(1, at + (m.x - lastX) / 25 * ((m.modifiers & Qt.ShiftModifier) ? 0.2 : 1))); lastX = m.x; root.setPan(Math.abs(at) < 0.04 ? 0 : at) }
-                    onDoubleClicked: { root.setPan(0); at = 0 }
+                    property bool spent    // it was double-clicked: the rest of this press turns nothing
+                    onPressedChanged: if (!pressed) lanes.hold("pan", false)
+                    onPressed: (m) => { spent = false; lanes.hold("pan", true); if (Math.abs(m.x - parent.n * 50) > 6 && m.x < 58) root.setPan(m.x / 25 - 1); at = root.pan; lastX = m.x }
+                    onPositionChanged: (m) => { if (!pressed || spent) return; at = Math.max(-1, Math.min(1, at + (m.x - lastX) / 25 * ((m.modifiers & Qt.ShiftModifier) ? 0.2 : 1))); lastX = m.x; root.setPan(Math.abs(at) < 0.04 ? 0 : at) }
+                    onDoubleClicked: { spent = true; root.setPan(0) }
                     onWheel: (w) => root.setPan(root.pan + Math.sign(w.angleDelta.y || w.angleDelta.x) * ((w.modifiers & Qt.ShiftModifier) ? 0.01 : 0.05))
                 }
             }
@@ -346,7 +352,8 @@ Rectangle {
                 id: fader
                 x: 5; y: root.low ? 40 : 48; width: parent.width - 14; height: Math.max(20, parent.height - y - 4)
                 autoKey: "level"
-                onHoldingChanged: lanes.hold("level", holding)
+                onGrabbed: lanes.hold("level", true)
+                onLetGo: lanes.hold("level", false)
                 topGain: root.faderId === root.stripId ? 2 : 1   // (a level knob ends at 0 dB)
                 value: root.level
                 onMoved: (g) => root.engine.setParam(root.faderId, root.faderKnob, g)
@@ -397,7 +404,7 @@ Rectangle {
             Row {
                 id: cells
                 y: big.y + big.height + 4
-                component Eq: NumberCell { automated: lanes.has(autoKey); onHoldingChanged: lanes.hold(autoKey, holding); width: box.w / 5; from: -12; to: 12; def: 0; lit: value !== def; shown: (value > 0 ? "+" : "") + value.toFixed(1); tip: "Drag or scroll (Shift = fine), click to type, double-click to reset" }
+                component Eq: NumberCell { automated: lanes.has(autoKey); onGrabbed: lanes.hold(autoKey, true); onLetGo: lanes.hold(autoKey, false); width: box.w / 5; from: -12; to: 12; def: 0; lit: value !== def; shown: (value > 0 ? "+" : "") + value.toFixed(1); tip: "Drag or scroll (Shift = fine), click to type, double-click to reset" }
                 component Hz: Eq { exp: true; step: 1.1; shown: value >= 1000 ? (value / 1000).toFixed(value >= 9950 ? 0 : 1) + "k" : String(Math.round(value)); parse: (s) => parseFloat(s.replace(",", ".")) * (/k/i.test(s) ? 1000 : 1) }
                 Hz { objectName: "mx-lowcut"; autoKey: "lowcut"; label: "Low cut"; value: root.lowcut; from: 20; to: 500; def: 20; shown: value <= 20 ? "Off" : String(Math.round(value)); onMoved: (v) => root.set("lowcut", v) }
                 Eq { objectName: "mx-low"; autoKey: "low"; label: "Low"; value: root.lowGain; onMoved: (v) => root.set("low", v) }
@@ -408,9 +415,9 @@ Rectangle {
             Row {
                 id: knobs
                 y: cells.y + cells.height + (box.height < 260 ? 0 : 6)
-                ChannelKnob { objectName: "mx-comp"; autoKey: "comp"; automated: lanes.has("comp"); onTurningChanged: lanes.hold("comp", turning); width: box.w / 3; label: "Comp"; value: root.comp; tip: "Evens out the level. Click the name to type"; onMoved: (v) => root.set("comp", v) }
-                ChannelKnob { objectName: "mx-reverb"; autoKey: "reverb"; automated: lanes.has("reverb"); onTurningChanged: lanes.hold("reverb", turning); width: box.w / 3; label: "Reverb"; value: root.reverb; tip: "Sends it to the shared reverb. Click the name to type"; onMoved: (v) => root.set("reverb", v) }
-                ChannelKnob { objectName: "mx-delay"; autoKey: "delay"; automated: lanes.has("delay"); onTurningChanged: lanes.hold("delay", turning); width: box.w / 3; label: "Delay"; value: root.delay; tip: "Sends it to the shared delay. Click the name to type"; onMoved: (v) => root.set("delay", v) }
+                ChannelKnob { objectName: "mx-comp"; autoKey: "comp"; automated: lanes.has("comp"); onGrabbed: lanes.hold("comp", true); onReleased: lanes.hold("comp", false); width: box.w / 3; label: "Comp"; value: root.comp; tip: "Evens out the level. Click the name to type"; onMoved: (v) => root.set("comp", v) }
+                ChannelKnob { objectName: "mx-reverb"; autoKey: "reverb"; automated: lanes.has("reverb"); onGrabbed: lanes.hold("reverb", true); onReleased: lanes.hold("reverb", false); width: box.w / 3; label: "Reverb"; value: root.reverb; tip: "Sends it to the shared reverb. Click the name to type"; onMoved: (v) => root.set("reverb", v) }
+                ChannelKnob { objectName: "mx-delay"; autoKey: "delay"; automated: lanes.has("delay"); onGrabbed: lanes.hold("delay", true); onReleased: lanes.hold("delay", false); width: box.w / 3; label: "Delay"; value: root.delay; tip: "Sends it to the shared delay. Click the name to type"; onMoved: (v) => root.set("delay", v) }
             }
             Item { // its variations, when there is room
                 id: vars

@@ -342,6 +342,31 @@ TEST_CASE("Automation: frame footprint (report)")
     CHECK(sizeof(CompiledModule) > 0);
 }
 
+TEST_CASE("frames kept between snapshots: not when the module at the other end of a cable comes or goes")
+{
+    PatchSnapshot s = oscSong(8);
+    NotePattern line;
+    line.steps.resize(16);
+    for (auto& x : line.steps) x.w = 1;
+    ModuleSnapshot bass { "bass", ModuleType::bass, {}, {} };
+    bass.pattern = line;
+    s.modules = { ModuleSnapshot { "clk", ModuleType::clock, {}, {} }, bass, outputModule() };
+    s.cables = { cable("a", "clk", "out", "bass", "clk"), cable("n", "seq", "nout", "bass", "note"), cable("b", "bass", "out", "out", "in") };
+    s.song.automation = { lane("bass", "cutoff", { { 0, 0.4 }, { 128, 0.5 } }) };
+    PatchSnapshot more = s;
+    more.modules.insert(more.modules.begin(), ModuleSnapshot { "seq", ModuleType::sequencer, {}, {} }); // now the cable plays the bass: with silence
+    const auto run = [&](bool keep) {
+        int sent = 0;
+        return renderLive(s, 3.0, 1, 256, [&](Engine& e, int64_t pos) {
+            if (pos == 0) e.keepAutomationFramesForTests(keep), e.setSnapshot(s);
+            if (pos > 48000 && !sent) sent = 1, e.setSnapshot(more);
+        });
+    };
+    const Render kept = run(true), fresh = run(false);
+    CHECK(rms(fresh.left, 9600, 48000) > 1.5 * rms(fresh.left, 96000, 144000));
+    CHECK(kept.left == fresh.left);
+}
+
 TEST_CASE("frames kept between snapshots: the same sound, bit for bit, as compiling them all again")
 {
     PatchSnapshot s = oscSong(4);

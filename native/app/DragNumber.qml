@@ -28,9 +28,10 @@ Rectangle {
         hoverEnabled: true; cursorShape: Qt.SizeVerCursor
         property real y0: 0
         property real v0: 0
-        onPressed: (m) => { y0 = m.y; v0 = root.value }
-        onPositionChanged: (m) => { if (pressed) root.moved(root.clamp(v0 + (y0 - m.y) / (m.modifiers & Qt.ShiftModifier ? 8 : 2))) }
-        onDoubleClicked: if (!isNaN(root.dflt)) root.moved(root.dflt)
+        property bool spent: false    // it was double-clicked: the rest of this press turns nothing
+        onPressed: (m) => { y0 = m.y; v0 = root.value; spent = false }
+        onPositionChanged: (m) => { if (pressed && !spent) root.moved(root.clamp(v0 + (y0 - m.y) / (m.modifiers & Qt.ShiftModifier ? 8 : 2))) }
+        onDoubleClicked: if (!isNaN(root.dflt)) { spent = true; root.moved(root.dflt) }
         onWheel: (w) => root.moved(root.clamp(root.value + (w.angleDelta.y > 0 ? 1 : -1)))
     }
 }

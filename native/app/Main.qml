@@ -68,7 +68,16 @@ Window {
         const f = window.activeFocusItem
         if (!f || f.cursorPosition === undefined || f.contains(f.mapFromItem(null, at.x, at.y))) return
         f.focus = false
-        racksPanel.rack.forceActiveFocus()
+        // (to the view that was clicked, or the first on screen: never to one that is hidden, its keys would work there unseen)
+        for (const id of order) if (shown.indexOf(id) >= 0) { const v = viewOf(id); if (v.contains(v.mapFromItem(null, at.x, at.y))) return v.forceActiveFocus() }
+        viewOf(firstShown).forceActiveFocus()
+    }
+    function viewOf(id) { return id === "mixer" ? mixerPanel : id === "arrange" ? arrangePanel : racksPanel.rack }
+    /** The keys go to the view that came; when the one they went to is still on screen, they stay there. */
+    function focusView(id) {
+        let f = window.activeFocusItem
+        for (const v of order) { let up = f; while (up && up !== viewOf(v)) up = up.parent; if (up && shown.indexOf(v) >= 0 && id === undefined) return }
+        viewOf(id !== undefined && shown.indexOf(id) >= 0 ? id : firstShown).forceActiveFocus()
     }
     Binding { target: Prefs; property: "knobSensitivity"; value: engine.settings.knobSensitivity || 1 }
     Binding { target: Prefs; property: "straightCables"; value: engine.settings.cableStyle === "straight" }
@@ -80,7 +89,7 @@ Window {
     SettingsDialog { id: settingsDialog; engine: engine; menu: menu }
     StyleManager { id: styleManager; engine: engine }
     WelcomeDialog { id: welcomeDialog; engine: engine; onOpenFileRequested: openDialog.open() }
-    Component.onCompleted: { if (engine.hasLogic) { Help.load(engine); Skin.setCategories(engine.eval("phase.categories")) } Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--focus=") !== "") focusTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
+    Component.onCompleted: { focusView(); if (engine.hasLogic) { Help.load(engine); Skin.setCategories(engine.eval("phase.categories")) } Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--focus=") !== "") focusTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
 
     Timer { id: fitTimer; interval: 700; onTriggered: racksPanel.rack.fit() }   // --fit: after the start-up fit request
     Timer { // --focus=bass: zoom to the first module of that type and select it (screenshots)
@@ -136,12 +145,21 @@ Window {
     readonly property string firstShown: { for (const id of order) if (shown.indexOf(id) >= 0) return id; return "racks" }
 
     function showPanel(id, add) {
-        if (add) { shown = shown.indexOf(id) >= 0 ? (shown.length > 1 ? shown.filter(x => x !== id) : shown) : shown.concat([id]) }
+        const comes = !add || shown.indexOf(id) < 0
+        if (add) {
+            let next = shown.indexOf(id) >= 0 ? (shown.length > 1 ? shown.filter(x => x !== id) : shown) : shown.concat([id])
+            // too many for this window: the one that has been there longest makes room
+            const need = (list) => list.reduce((h, x) => h + minimum[x] + 8, -8)
+            while (comes && next.length > 1 && split.height > 0 && need(next) > split.height) next = next.slice(1)
+            shown = next
+        }
         else shown = [id]
+        focusView(comes ? id : undefined)
     }
+    readonly property var minimum: ({ racks: 150, mixer: 260, arrange: 200 })   // lower, and a view is no use
     function cyclePanels() {
         const i = order.indexOf(shown.length ? shown[0] : "racks")
-        shown = [order[(i + 1) % order.length]]
+        showPanel(order[(i + 1) % order.length], false)
     }
     Connections { target: Prefs; function onRevealAutomation(id) { window.showPanel("arrange", false); revealTimer.lane = id; revealTimer.restart() } }
     Timer { id: revealTimer; property string lane: ""; interval: 80; onTriggered: arrangePanel.revealLane(lane) }   // after the panel has its size
@@ -225,7 +243,7 @@ Window {
                 bare: true
                 SplitView.fillHeight: window.firstShown === "racks"
                 SplitView.preferredHeight: 360
-                SplitView.minimumHeight: 150
+                SplitView.minimumHeight: window.minimum.racks
                 RacksPanel {
                     id: racksPanel
                     anchors.fill: parent
@@ -239,7 +257,7 @@ Window {
                 onCloseRequested: window.showPanel("mixer", true)
                 SplitView.fillHeight: window.firstShown === "mixer"
                 SplitView.preferredHeight: 380
-                SplitView.minimumHeight: 220
+                SplitView.minimumHeight: window.minimum.mixer
                 MixerPanel {
                     id: mixerPanel
                     anchors.fill: parent
@@ -255,7 +273,7 @@ Window {
                 onCloseRequested: window.showPanel("arrange", true)
                 SplitView.fillHeight: window.firstShown === "arrange"
                 SplitView.preferredHeight: 300
-                SplitView.minimumHeight: 160
+                SplitView.minimumHeight: window.minimum.arrange
                 ArrangePanel {
                     id: arrangePanel
                     anchors.fill: parent

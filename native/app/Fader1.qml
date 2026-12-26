@@ -43,10 +43,11 @@ Item {
         ToolTip.visible: containsMouse && !pressed && root.help !== ""; ToolTip.delay: 700; ToolTip.text: Lettering.sentence(root.label) + ": " + root.text + "\n" + root.help
         property real lastY
         property real at
-        onPressed: (m) => { if (m.button === Qt.RightButton) { const g = mapToItem(null, m.x, m.y); root.menuRequested(g.x, g.y); return } lastY = m.y; at = root.n; root.pressedDown() }
-        onPositionChanged: (m) => { if (!(m.buttons & Qt.LeftButton)) return; at = Math.max(0, Math.min(1, at + (lastY - m.y) / (root.run - 17) * (m.modifiers & Qt.ShiftModifier ? 0.2 : 1))); lastY = m.y; root.turned(at) }
+        property bool spent    // it was double-clicked: the rest of this press turns nothing
+        onPressed: (m) => { if (m.button === Qt.RightButton) { const g = mapToItem(null, m.x, m.y); root.menuRequested(g.x, g.y); return } lastY = m.y; spent = false; root.pressedDown(); at = root.n }
+        onPositionChanged: (m) => { if (!(m.buttons & Qt.LeftButton) || spent) return; at = Math.max(0, Math.min(1, at + (lastY - m.y) / (root.run - 17) * (m.modifiers & Qt.ShiftModifier ? 0.2 : 1))); lastY = m.y; root.turned(at) }
         onReleased: (m) => { if (m.button === Qt.LeftButton) root.released() }
-        onDoubleClicked: root.reset()
+        onDoubleClicked: { spent = true; root.reset() }
         onWheel: (w) => root.turned(Math.max(0, Math.min(1, root.n + (w.angleDelta.y > 0 ? 0.025 : -0.025))))
     }
 }

@@ -96,6 +96,15 @@ Rectangle {
                         readonly property real db: gain <= 0.001 ? -60 : 20 * Math.log(gain) / Math.LN10
                         function put(d) { root.engine.setParam(strip, "gain", d <= -60 ? 0 : Math.round(Math.pow(10, Math.min(6, d) / 20) * 10000) / 10000) }
                         Component.onCompleted: read()
+                        MixerLanes { // the song may turn it
+                            id: auto
+                            engine: root.engine
+                            keys: ["level"]
+                            place: (k) => [lv.strip, "gain"]
+                            onTurned: (id, param, v) => lv.gain = v
+                            onRested: lv.read()
+                        }
+                        MixerStrip.AutoDot { visible: auto.any; x: parent.width - 3; y: 1 }
                         Connections {
                             target: root.engine
                             function onStructureChanged() { lv.read() }
@@ -108,9 +117,11 @@ Rectangle {
                             anchors.fill: parent; hoverEnabled: true; preventStealing: true; cursorShape: Qt.SizeVerCursor
                             property real lastY
                             property real at
-                            onPressed: (m) => { lastY = m.y; at = lv.db }
-                            onPositionChanged: (m) => { if (!pressed || m.y === lastY) return; at = Math.max(-60, Math.min(6, at + (lastY - m.y) * (m.modifiers & Qt.ShiftModifier ? 0.05 : 0.25))); lastY = m.y; lv.put(at) }
-                            onDoubleClicked: { lv.put(0); at = 0 }
+                            property bool spent    // it was double-clicked: the rest of this press turns nothing
+                            onPressedChanged: if (!pressed) auto.hold("level", false)
+                            onPressed: (m) => { spent = false; auto.hold("level", true); lastY = m.y; at = lv.db }
+                            onPositionChanged: (m) => { if (!pressed || spent || m.y === lastY) return; at = Math.max(-60, Math.min(6, at + (lastY - m.y) * (m.modifiers & Qt.ShiftModifier ? 0.05 : 0.25))); lastY = m.y; lv.put(at) }
+                            onDoubleClicked: { spent = true; lv.put(0) }
                             onWheel: (w) => lv.put(Math.max(-60, lv.db + Math.sign(w.angleDelta.y || w.angleDelta.x) * (w.modifiers & Qt.ShiftModifier ? 0.1 : 1)))
                         }
                     }
@@ -124,7 +135,7 @@ Rectangle {
                         if (m.button === Qt.RightButton) {
                             const g = mapToItem(null, m.x, m.y)
                             const id = tab.modelData.id
-                            const items = [{ heading: tab.modelData.name }, { label: "Rename", hint: "double-click", run: () => root.renaming = id }, { label: "Duplicate rack", run: () => root.engine.act("duplicateRack", [id]) }]
+                            const items = [{ heading: tab.modelData.name }, { label: "Rename", hint: "double-click", run: () => root.renaming = id }, root.engine.racks.length > 1 ? { label: auto.any ? "Show the level's lane" : "Automate the level", run: () => auto.reveal("level") } : { sep: true }, { label: "Duplicate rack", run: () => root.engine.act("duplicateRack", [id]) }]
                             if (id !== "main") items.push({ label: "Delete rack", danger: true, run: () => root.engine.act("removeRack", [id]) })
                             root.menuRequested(items, g.x, g.y)
                         } else root.engine.act("showRack", [tab.modelData.id])

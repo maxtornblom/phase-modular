@@ -15,9 +15,10 @@ Item {
     readonly property alias turning: hand.active
     signal moved(real v)
     signal released
+    signal grabbed           // before anything is read: the hand takes over from the song
     width: 58; height: 66
     // the older knob does the work (drag, wheel, double-click, menu), unseen
-    MasterKnob { id: hand; opacity: 0; ownMenu: false; anchors.horizontalCenter: parent.horizontalCenter; label: ""; onMoved: (v) => root.moved(v); onReleased: root.released() }
+    MasterKnob { id: hand; opacity: 0; ownMenu: false; anchors.horizontalCenter: parent.horizontalCenter; label: ""; onMoved: (v) => root.moved(v); onReleased: root.released(); onPressedDown: root.grabbed() }
     HoverHandler { id: over }
     readonly property bool hot: over.hovered || hand.active
     Image { // the fluted body with its scale

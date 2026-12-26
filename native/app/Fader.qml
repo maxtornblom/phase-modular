@@ -11,7 +11,8 @@ Item {
     property alias meter: level
     property string finish: "plain" // the cap's picture, as on the modules (see Fader1)
     signal moved(real gain)
-    readonly property alias holding: grab.pressed
+    signal grabbed                   // before anything is read: the hand takes over from the song
+    signal letGo
     property string autoKey: ""      // see MixerLanes
 
     readonly property real topPos: level.posOf(topGain > 1 ? 6 : 0)
@@ -57,8 +58,12 @@ Item {
         anchors.fill: parent; hoverEnabled: true; preventStealing: true
         property real lastY
         property real at    // where the drag has got to
-        onDoubleClicked: root.moved(1)
+        property bool spent    // it was double-clicked: the rest of this press turns nothing
+        onDoubleClicked: { spent = true; root.moved(1) }
+        onPressedChanged: if (!pressed) root.letGo()
         onPressed: (m) => {
+            spent = false
+            root.grabbed()
             const clicked = 1 - (m.y - root.capH / 2) / root.span
             // a click on the track jumps there; a grab near the cap drags from where it is
             at = Math.abs(clicked - root.pos) * root.span <= root.capH ? root.pos : Math.max(0, Math.min(root.topPos, clicked))
@@ -66,7 +71,7 @@ Item {
             lastY = m.y
         }
         onPositionChanged: (m) => {
-            if (!pressed || m.y === lastY) return
+            if (!pressed || spent || m.y === lastY) return
             at = Math.max(0, Math.min(root.topPos, at + (lastY - m.y) / root.span * ((m.modifiers & Qt.ShiftModifier) ? 0.15 : 1)))
             lastY = m.y
             root.set(at)

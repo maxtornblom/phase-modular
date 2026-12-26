@@ -199,9 +199,10 @@ Item {
         property real lastY
         property real at       // where the drag has got to: a stepped knob only follows it a step at a time
         property bool turned
+        property bool spent    // it was double-clicked: the rest of this press turns nothing
         onPressed: (m) => {
             if (m.button === Qt.RightButton) { const g = mapToItem(null, m.x, m.y); root.menuRequested(g.x, g.y); return }
-            lastY = mapToItem(null, m.x, m.y).y; at = root.n; turned = false; root.active = true; root.pressedDown() }
+            lastY = mapToItem(null, m.x, m.y).y; turned = false; spent = false; root.active = true; root.pressedDown(); at = root.n }   // (pressedDown can bring another value: the knob's own, when the song was turning it)
         onReleased: {
             if (!root.active) return
             root.active = false
@@ -211,14 +212,14 @@ Item {
         }
         onCanceled: { if (root.active) { root.active = false; root.released() } }
         onPositionChanged: (m) => {
-            if (!pressed || !root.active) return
+            if (!pressed || !root.active || spent) return
             const y = mapToItem(null, m.x, m.y).y
             at = root.clamp01(at + (lastY - y) / ((m.modifiers & Qt.ShiftModifier) ? 700 : 160 / Prefs.knobSensitivity))
             if (Math.abs(lastY - y) > 0) turned = true
             root.emitNorm(at)
             lastY = y
         }
-        onDoubleClicked: (m) => { if (m.button === Qt.LeftButton && !root.texts.length) root.moved(root.def) }
+        onDoubleClicked: (m) => { if (m.button === Qt.LeftButton && !root.texts.length) { spent = true; root.moved(root.def) } }
     }
     WheelHandler {
         acceptedDevices: PointerDevice.AllDevices   // wheel events from some systems (Wayland) are not reported as Mouse/TouchPad

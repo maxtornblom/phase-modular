@@ -2,7 +2,7 @@
 import { REST, hasRest, soundingTracks } from './audible';
 import { cleanChannel, cleanFx, mixerWith } from './channels';
 import { PANEL_H, SPECS, defaultParams } from './moduleSpecs';
-import { defaultSong, normalizeSong } from './song';
+import { SONG_TRACK_TYPES, defaultSong, normalizeSong } from './song';
 import type { Cable, ModuleState, ModuleType, Patch, Rack, RackNote, Variant } from './types';
 
 let counter = 0;
@@ -61,6 +61,9 @@ export function unstack(modules: ModuleState[]): void {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
+/** The slowest and the fastest tempo: what the styles use. The same range is on the tempo in the top bar and on the Clock. */
+export const BPM = [60, 200] as const;
+
 /** Validate and normalize a loaded patch. Throws on structurally invalid data. */
 export function parsePatch(json: string): Patch {
   const raw = JSON.parse(json) as unknown;
@@ -92,11 +95,19 @@ export function parsePatch(json: string): Patch {
   const ids = new Set(modules.map((m) => m.id));
   for (const r of racks) ids.add(`rack:${r.id}`);
   ids.add('rack:main');
-  const cables = (raw.cables as Cable[]).filter((c) => isObj(c) && ids.has(c.from?.module) && ids.has(c.to?.module));
+  // (off and solo find cables by their ids: every one needs its own)
+  const taken = new Set<string>();
+  const cables = (raw.cables as Cable[])
+    .filter((c) => isObj(c) && ids.has(c.from?.module) && ids.has(c.to?.module))
+    .map((c) => {
+      const own = typeof c.id === 'string' && c.id !== '' && !taken.has(c.id) ? c : { ...c, id: newId('c') };
+      taken.add(own.id);
+      return own;
+    });
   const p = raw as Partial<Patch>;
   return {
     ...base,
-    bpm: clampNum(p.bpm, 80, 180, base.bpm),
+    bpm: clampNum(p.bpm, BPM[0], BPM[1], base.bpm),
     swing: clampNum(p.swing, 0, 1, base.swing),
     groove: clampNum(p.groove, 0, 1, base.groove),
     key: clampNum(p.key, 0, 11, base.key),
@@ -139,9 +150,11 @@ function parseVariants(raw: unknown): { variants: Variant[] } | Record<string, n
 function parseMixer(raw: unknown, ids: Set<string>, p: Pick<Patch, 'modules' | 'cables'>): { mixer: NonNullable<Patch['mixer']> } | Record<string, never> {
   if (!isObj(raw)) return {};
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && (ids.has(x) || x === REST)) : []);
-  const strips = new Set([...soundingTracks(p).map((m) => m.id), ...(hasRest(p) ? [REST] : []), ...[...ids].filter((id) => id.startsWith('rack:'))]);
+  // (also of a part that is unplugged just now: it gets its strip back with its cable)
+  const strips = new Set<string>([...p.modules.filter((m) => SONG_TRACK_TYPES.includes(m.type)).map((m) => m.id), REST, ...[...ids].filter((id) => id.startsWith('rack:'))]);
   const channels = Object.entries(isObj(raw.channels) ? raw.channels : {}).flatMap(([id, c]) => (strips.has(id) && Object.keys(cleanChannel(c)).length ? [[id, cleanChannel(c)]] : []));
-  const mixer = mixerWith(undefined, { off: list(raw.off), solo: list(raw.solo), channels: Object.fromEntries(channels), fx: cleanFx(raw.fx) });
+  const heard = new Set<string>([...soundingTracks(p).map((m) => m.id), ...(hasRest(p) ? [REST] : []), ...[...ids].filter((id) => id.startsWith('rack:'))]);
+  const mixer = mixerWith(undefined, { off: list(raw.off), solo: list(raw.solo).filter((id) => heard.has(id)), channels: Object.fromEntries(channels), fx: cleanFx(raw.fx) });
   return mixer.off.length || mixer.solo.length || mixer.channels || mixer.fx ? { mixer } : {};
 }
 

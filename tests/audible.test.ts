@@ -70,19 +70,24 @@ describe('off and solo in the mixer', () => {
   });
 
   it('a kit of separate modules can be switched off, and has a fader', () => {
-    let faders = 0;
     let kits = 0;
     for (const { id, p } of racks)
       for (const kit of p.modules.filter(isKit)) {
         const voices = voicesOf(p, kit);
         if (!voices.size) continue;
         kits++;
-        if (faderOfKit(p, kit)) faders++;
+        // the fader, its own knob or the gain of its strip, has the whole kit in its hand: nothing gets to an output past it
+        const f = faderOfKit(p, kit) ?? { id: `strip:${kit.id}`, param: 'gain' };
+        const e = toEnginePatch({ ...p, mixer: { off: [], solo: [], channels: { [kit.id]: { gain: 0 } } } });
+        const past = f.param === 'gain' ? e.cables.filter((c) => !c.from.module.startsWith(f.id)) : p.cables.filter((c) => c.from.module !== f.id);
+        const seen = new Set(voices);
+        for (const at of seen) for (const c of past) if (c.from.module === at && /^(in\d*|inr|voice)$/.test(c.to.port)) seen.add(c.to.module);
+        expect(p.modules.filter((m) => m.type === 'output' && seen.has(m.id)).map((m) => m.id), id).toEqual([]);
         const now = heard(mixer(p, [kit.id], []));
         for (const v of voices) expect(now, id).not.toContain(v);
         expect(now.length, id).toBe(heard(p).filter((x) => !voices.has(x)).length);
       }
-    expect(faders / kits).toBeGreaterThan(0.9);
+    expect(kits).toBeGreaterThan(5);
   });
 
   it('keeps clocks, gates and side chains plugged in', () => {

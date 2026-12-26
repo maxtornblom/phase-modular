@@ -180,7 +180,7 @@ Rectangle {
                     parse: (s) => { const t = s.trim().replace(",", ".").replace("−", "-"), n = parseFloat(t); return /^-\s*(inf|∞)/i.test(t) ? 0 : n <= -60 ? 0 : Math.pow(10, n / 20) }
                     onMoved: (v) => ms.setVolume(v)
                 }
-                Fader { id: mf; objectName: "mx-master-fader"; autoKey: "volume"; onHoldingChanged: { if (holding) ms.turned = NaN; masterLanes.hold("volume", holding) } finish: "drums"; x: 5; y: ms.low ? 40 : 48; width: parent.width - 14; height: Math.max(20, parent.height - y - 4); value: ms.volume; onMoved: (g) => ms.setVolume(g) }
+                Fader { id: mf; objectName: "mx-master-fader"; autoKey: "volume"; onGrabbed: masterLanes.hold("volume", true); onLetGo: masterLanes.hold("volume", false); finish: "drums"; x: 5; y: ms.low ? 40 : 48; width: parent.width - 14; height: Math.max(20, parent.height - y - 4); value: ms.volume; onMoved: (g) => ms.setVolume(g) }
             }
             Text { // how much the glue compressor takes away
                 visible: !ms.low

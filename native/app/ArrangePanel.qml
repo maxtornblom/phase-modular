@@ -50,6 +50,7 @@ Rectangle {
 
     // ---- knob automation lanes ----
     readonly property var autos: arr.automation || []
+    onAutosChanged: autoDraft = ({})                   // (the lanes are made anew: a drag in one of them is over)
     property var autoDraft: ({})                       // laneId -> points while one is being dragged
     property var autoSel: ({ lane: "", idx: ({}) })    // the selected points of one lane: index -> true
     property string flashLane: ""
@@ -329,8 +330,9 @@ Rectangle {
             { label: "New section from here", disabled: at <= 0 || root.markers.some(m => m.start === at), run: () => root.engine.act("song.splitSection", [at]) },
             { label: "Automate a knob…", run: () => picker.openAt(g.x, g.y, t.label) }], g.x, g.y)
     }
-    function headMenu(t, g) {
+    function headMenu(t, g, lanes) {
         root.menuRequested([{ heading: t.label },
+            { label: lanes && lanes.any ? "Show the level's lane" : "Automate the level", disabled: !lanes, run: () => lanes.reveal("level") },
             { label: "On", checked: !t.off, run: () => root.engine.act("toggleTrackOff", [t.id]) },
             { label: "Solo", checked: t.solo, run: () => root.engine.act("toggleTrackSolo", [t.id]) },
             { label: "Solo as well", hint: "Shift", disabled: t.solo, run: () => root.engine.act("toggleTrackSolo", [t.id, true]) },
@@ -519,6 +521,14 @@ Rectangle {
                     function readLevel() { if (fader) { const v = root.engine.valuesOf(fader.id)[fader.param]; level = v === undefined ? fader.def : Number(v) } }
                     function setLevel(v) { level = root.clamp(v, fader.min, fader.max); root.engine.setParam(fader.id, fader.param, level) }
                     onFaderChanged: readLevel()
+                    MixerLanes { // the song may turn it
+                        id: headLanes
+                        engine: root.engine
+                        keys: head.fader ? ["level"] : []
+                        place: (k) => head.fader ? [head.fader.id, head.fader.param] : ["", ""]
+                        onTurned: (id, param, v) => head.level = v
+                        onRested: head.readLevel()
+                    }
                     Connections {
                         target: root.engine
                         function onParamChanged(id, key, value) { if (head.fader && id === head.fader.id && key === head.fader.param) head.level = Number(value) }
@@ -532,7 +542,7 @@ Rectangle {
                         anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: (m) => {
                             root.forceActiveFocus()
-                            if (m.button === Qt.RightButton) { const g = mapToItem(null, m.x, m.y); root.headMenu(head.t, g) }
+                            if (m.button === Qt.RightButton) { const g = mapToItem(null, m.x, m.y); root.headMenu(head.t, g, head.fader ? headLanes : null) }
                             else root.selectAll(head.t.id)
                         }
                     }
@@ -563,10 +573,11 @@ Rectangle {
                             id: lm
                             anchors.fill: parent; anchors.topMargin: -2; anchors.bottomMargin: -3; hoverEnabled: true; preventStealing: true; cursorShape: Qt.SizeHorCursor
                             property real x0; property real v0
-                            onPressed: (m) => { x0 = m.x; v0 = head.level; head.turning = true }
-                            onPositionChanged: (m) => { if (pressed && Math.abs(m.x - x0) > 0) head.setLevel(v0 + (m.x - x0) / width * (head.fader.max - head.fader.min) * (m.modifiers & Qt.ShiftModifier ? 0.2 : 1)) }
-                            onReleased: head.turning = false
-                            onDoubleClicked: head.setLevel(head.fader.def)
+                            property bool spent    // it was double-clicked: the rest of this press turns nothing
+                            onPressed: (m) => { spent = false; headLanes.hold("level", true); x0 = m.x; v0 = head.level; head.turning = true }
+                            onPressedChanged: if (!pressed) { head.turning = false; headLanes.hold("level", false) }   // (also when the view changes under the hand)
+                            onPositionChanged: (m) => { if (pressed && !spent && Math.abs(m.x - x0) > 0) head.setLevel(v0 + (m.x - x0) / width * (head.fader.max - head.fader.min) * (m.modifiers & Qt.ShiftModifier ? 0.2 : 1)) }
+                            onDoubleClicked: { spent = true; head.setLevel(head.fader.def) }
                         }
                         Tip { text: "Level: drag, Shift for fine, double-click to reset"; shown: lm.containsMouse && !lm.pressed }
                     }
@@ -1234,6 +1245,7 @@ Rectangle {
 
     // ---- keyboard: V / B / C / H tools, F fits the song to the window, S or Ctrl+B split at the playhead while playing (at the mouse when stopped), Delete, Esc, Ctrl+A / C / V / D, arrows ----
     Keys.onPressed: (e) => {
+        if (renaming !== "") { e.accepted = false; return }   // a name is being typed: what the field leaves over is not for the clips
         const mod = (e.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
         const k = e.text.toLowerCase()
         const has = Object.keys(sel).length > 0

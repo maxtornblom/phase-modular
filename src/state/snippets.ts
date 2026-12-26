@@ -1,7 +1,8 @@
 // Saved parts and racks: modules with their cables, kept by name (localStorage) and added to any rack later.
 import { SPECS } from '../core/moduleSpecs';
 import { newId } from '../core/patch';
-import type { Cable, ModuleState } from '../core/types';
+import { cleanChannel, mixerWith } from '../core/channels';
+import type { Cable, ChannelState, ModuleState } from '../core/types';
 import { getRackView, rackOf } from './rackView';
 import { store } from './store';
 
@@ -11,6 +12,8 @@ export interface Snippet {
   kind: 'part' | 'rack' | 'sound';
   modules: ModuleState[];
   cables: Cable[];
+  /** what the mixer does to the parts among them, by module */
+  channels?: Record<string, Partial<ChannelState>>;
 }
 
 const FIXED = ['output', 'masterin', 'masterout']; // every rack has its own; never copied
@@ -33,6 +36,12 @@ function put(list: Snippet[]) {
   return list;
 }
 
+/** The mixer channels of these modules, for a copy that is kept. */
+function channelsOfModules(ids: ReadonlySet<string>): Pick<Snippet, 'channels'> {
+  const mine = Object.entries(store.get().patch.mixer?.channels ?? {}).filter(([id]) => ids.has(id));
+  return mine.length ? { channels: clone(Object.fromEntries(mine)) } : {};
+}
+
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 /** Store one module (with its sound and pattern) under `name`. */
@@ -40,7 +49,7 @@ export function savePart(id: string, name: string): Snippet[] {
   const m = store.get().patch.modules.find((x) => x.id === id);
   if (!m || FIXED.indexOf(m.type) >= 0) return listSnippets();
   const { rack: _r, ...mod } = m;
-  const entry: Snippet = { name: name.trim() || m.type, kind: 'part', modules: [clone({ ...mod, locked: false })], cables: [] };
+  const entry: Snippet = { name: name.trim() || m.type, kind: 'part', modules: [clone({ ...mod, locked: false })], cables: [], ...channelsOfModules(new Set([id])) };
   return put([entry, ...listSnippets().filter((s) => s.name !== entry.name)]);
 }
 
@@ -51,7 +60,7 @@ export function saveRack(name: string): Snippet[] {
   const ids = new Set(mods.map((m) => m.id));
   if (!mods.length) return listSnippets();
   const cables = store.get().patch.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module));
-  const entry: Snippet = { name: name.trim() || 'Rack', kind: 'rack', modules: mods.map((m) => { const { rack: _r, ...mod } = m; return clone(mod as ModuleState); }), cables: clone(cables) };
+  const entry: Snippet = { name: name.trim() || 'Rack', kind: 'rack', modules: mods.map((m) => { const { rack: _r, ...mod } = m; return clone(mod as ModuleState); }), cables: clone(cables), ...channelsOfModules(ids) };
   return put([entry, ...listSnippets().filter((s) => s.name !== entry.name)]);
 }
 
@@ -62,7 +71,7 @@ export function saveSound(ids: string[], name: string): Snippet[] {
   if (!mods.length) return listSnippets();
   const kept = new Set(mods.map((m) => m.id));
   const cables = store.get().patch.cables.filter((c) => kept.has(c.from.module) && kept.has(c.to.module));
-  const entry: Snippet = { name: name.trim() || 'Sound', kind: 'sound', modules: mods.map((m) => { const { rack: _r, ...mod } = m; return clone({ ...mod, locked: false } as ModuleState); }), cables: clone(cables) };
+  const entry: Snippet = { name: name.trim() || 'Sound', kind: 'sound', modules: mods.map((m) => { const { rack: _r, ...mod } = m; return clone({ ...mod, locked: false } as ModuleState); }), cables: clone(cables), ...channelsOfModules(kept) };
   return put([entry, ...listSnippets().filter((s) => s.name !== entry.name)]);
 }
 
@@ -98,7 +107,13 @@ function placeSnippet(s: Snippet, x: number, y: number) {
   if (s.kind === 'part' && existingClock && modules[0] && modules[0].type !== 'clock' && SPECS[modules[0].type].ports.some((pt) => pt.id === 'clk' && pt.dir === 'in')) {
     cables.push({ id: newId('c'), from: { module: existingClock.id, port: 'out' }, to: { module: modules[0].id, port: 'clk' } });
   }
-  store.updatePatch((cur) => ({ ...cur, modules: [...cur.modules, ...modules], cables: [...cur.cables, ...cables] }));
+  const strips = Object.entries(typeof s.channels === 'object' && s.channels !== null ? s.channels : {}).flatMap(([id, c]) => (map.has(id) && Object.keys(cleanChannel(c)).length ? [[map.get(id)!, cleanChannel(c)]] : []));
+  store.updatePatch((cur) => ({
+    ...cur,
+    modules: [...cur.modules, ...modules],
+    cables: [...cur.cables, ...cables],
+    ...(strips.length ? { mixer: mixerWith(cur.mixer, { channels: { ...cur.mixer?.channels, ...Object.fromEntries(strips) } }) } : {}),
+  }));
 }
 
 /** The rack on screen as the text of a rack file (modules and cables, no output). Null when there is nothing to save. */
@@ -111,14 +126,14 @@ export function rackFileText(): string | null {
     const { rack: _r, ...mod } = m;
     return clone(mod as ModuleState);
   };
-  const file = { phaseRack: 1, modules: mods.map(strip), cables: clone(store.get().patch.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module))) };
+  const file = { phaseRack: 1, modules: mods.map(strip), cables: clone(store.get().patch.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module))), ...channelsOfModules(ids) };
   return JSON.stringify(file, null, 1);
 }
 
 /** Add the rack of a rack file to the rack on screen (one undo step). Returns how many modules came in; throws on a file that is not a rack. */
 export function addRackFileText(text: string, x: number, y: number): number {
-  const raw = JSON.parse(text) as { phaseRack?: number; modules?: ModuleState[]; cables?: Cable[] };
+  const raw = JSON.parse(text) as { phaseRack?: number; modules?: ModuleState[]; cables?: Cable[]; channels?: Snippet['channels'] };
   if (raw.phaseRack !== 1 || !Array.isArray(raw.modules) || !raw.modules.length) throw new Error('not a PHASE rack file');
-  placeSnippet({ name: 'file', kind: 'rack', modules: raw.modules, cables: Array.isArray(raw.cables) ? raw.cables : [] }, x, y);
+  placeSnippet({ name: 'file', kind: 'rack', modules: raw.modules, cables: Array.isArray(raw.cables) ? raw.cables : [], channels: raw.channels }, x, y);
   return raw.modules.length;
 }

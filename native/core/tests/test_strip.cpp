@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <functional>
+#include <tuple>
 
 using namespace phase;
 using namespace phase::test;
@@ -293,6 +294,86 @@ TEST_CASE("Master: the song turns its knobs, without steps, whatever the block s
     for (size_t k = 24000; k < 95000; ++k) peak = std::max(peak, std::fabs((double) held.left[k])), usual = std::max(usual, std::fabs((double) plain.left[k]));
     CHECK(sent == 1);
     CHECK(peak < 0.02 * usual);
+}
+
+TEST_CASE("Automation: what is read while rendering turns on the same sample whatever the block size, strip, plug module and master alike")
+{
+    const double bar = 60.0 / 128 * 4;
+    PatchSnapshot s;
+    s.bpm = 128;
+    s.modules = { fx(ModuleType::swarm, "sw", {}), strip("s"), outputModule() };
+    s.cables = { cable("a", "sw", "out", "s", "in"), cable("b", "s", "out", "out", "in") };
+    s.song.enabled = true;
+    SongPartSnapshot part;
+    part.bars = 4;
+    s.song.parts.push_back(part);
+    const Render dry = renderLive(s, 2.4, 1, 128);
+    double first = 0;
+    for (const auto& [module, param, usual] : { std::tuple { "s", "gain", 1.0 }, std::tuple { "sw", "level", 0.6 }, std::tuple { "strip:master", "volume", 0.8 } })
+    {
+        CAPTURE(module);
+        PatchSnapshot q = s;
+        setParam(q.modules[0], "level", 0.6), q.master.volume = 0.8;
+        const Render ref = renderLive(q, 2.4, 1, 128);
+        q.song.automation = { { module, param, { { 0, usual, true }, { 16, 0, false } } } };
+        const Render whole = renderLive(q, 2.4, 1, 128);
+        size_t i = 72000;
+        while (i < whole.left.size() && std::fabs(whole.left[i] - ref.left[i]) < 1e-6) ++i;
+        const double at = (double) i / 48000 - 0.08 - bar; // (playing starts after 80 ms)
+        CAPTURE(at);
+        CHECK(at > -0.0125);
+        CHECK(at < -0.010);
+        if (first == 0) first = at;
+        CHECK(at == doctest::Approx(first).epsilon(0.1));
+        for (int block : { 64, 100, 480, 1024 })
+        {
+            CAPTURE(block);
+            const Render o = renderLive(q, 2.4, 1, block);
+            double off = 0;
+            for (size_t k = 0; k < std::min(o.left.size(), whole.left.size()); ++k) off = std::max(off, std::fabs((double) o.left[k] - whole.left[k]));
+            CHECK(off == 0);
+        }
+    }
+}
+
+TEST_CASE("Strip: the sound does not depend on how the frames are cut up")
+{
+    TimeGrid grid;
+    grid.sr = 48000, grid.invSr = 1.0 / 48000;
+    StripParams from, to;
+    to.gain = 0.4, to.pan = 0.6, to.lowcut = 200, to.low = 9, to.mid = -7, to.midfreq = 500, to.high = 5, to.comp = 0.8;
+    const auto play = [&](int chunk) {
+        StripState st(1);
+        std::vector<float> l(9600), r(9600);
+        for (size_t i = 0; i < l.size(); ++i) l[i] = r[i] = (float) (0.5 * std::sin(0.03 * (double) i) + 0.2 * std::sin(0.41 * (double) i));
+        const int turns[] = { 0, 2005, 6001, 9600 };
+        for (int part = 0; part < 3; ++part)
+            for (int f = turns[part]; f < turns[part + 1];)
+            {
+                const int n = std::min(chunk, turns[part + 1] - f);
+                st.process(part == 1 ? to : from, l.data() + f, r.data() + f, true, n, grid, f);
+                f += n;
+            }
+        l.insert(l.end(), r.begin(), r.end());
+        return l;
+    };
+    const auto ref = play(128);
+    for (int chunk : { 1, 16, 37, 100, 512 }) CHECK(play(chunk) == ref);
+}
+
+TEST_CASE("Automation: a plug module keeps knowing which of its inputs have a cable")
+{
+    PatchSnapshot s;
+    s.bpm = 128;
+    s.modules = { fx(ModuleType::sequencer, "seq"), fx(ModuleType::swarm, "sw"), outputModule() };
+    s.cables = { cable("a", "seq", "nout", "sw", "note"), cable("b", "sw", "out", "out", "in") };
+    s.song.enabled = true;
+    SongPartSnapshot part;
+    part.bars = 4;
+    s.song.parts.push_back(part);
+    CHECK(rms(renderLive(s, 1.5).left, 9600, 72000) < 1e-6); // the sequencer plays nothing: neither does it
+    s.song.automation = { { "sw", "level", { { 0, 0.6, false } } } };
+    CHECK(rms(renderLive(s, 1.5).left, 9600, 72000) < 1e-6);
 }
 
 TEST_CASE("Strip: a send that joins while playing comes in from silence, in an export it is there at once")

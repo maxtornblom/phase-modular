@@ -18,13 +18,13 @@ const HEARD = /^(in\d*|inr|voice)$/;
 const typesOf = (p: Wired) => new Map(p.modules.map((m) => [m.id, m.type]));
 
 /** The cables that carry sound that is heard. */
-export function soundCables(p: Wired): Cable[] {
+export const soundCables = byWiring((p): Cable[] => {
   const type = typesOf(p);
   return p.cables.filter((c) => {
     const [a, b] = [type.get(c.from.module), type.get(c.to.module)];
     return a !== undefined && b !== undefined && HEARD.test(c.to.port) && portDef(a, c.from.port, 'out')?.type === 'audio';
   });
-}
+});
 
 // (asked at the call: patch.ts, song.ts and this file import each other)
 const isTrack = (t: ModuleType): boolean => SONG_TRACK_TYPES.includes(t);
@@ -33,7 +33,16 @@ export const SOUNDS: readonly string[] = ['drums', 'bass', 'lead', 'pad'];
 
 /** The modules that sound when a sequencer plays: what its gates and notes reach, by way of envelopes and the like. A gate that opens
  *  another sound (a VCA) takes that sound along; one that ducks another sound does not. Parts of their own are left out. */
-export function voicesOf(p: Wired, player: ModuleState): Set<string> {
+export function voicesOf(p: Wired, player: ModuleState): ReadonlySet<string> {
+  const known = voiceCache(p);
+  const had = known.get(player.id);
+  if (had) return had;
+  const out = findVoices(p, player);
+  known.set(player.id, out);
+  return out;
+}
+const voiceCache = byWiring(() => new Map<string, ReadonlySet<string>>());
+function findVoices(p: Wired, player: ModuleState): Set<string> {
   const byId = new Map(p.modules.map((m) => [m.id, m]));
   const sound = soundCables(p);
   const out = new Set<string>();
@@ -56,7 +65,7 @@ export function voicesOf(p: Wired, player: ModuleState): Set<string> {
 const isPlayer = (m: ModuleState): boolean => isTrack(m.type) && !SOUNDS.includes(m.type);
 
 /** All that makes the sound of a part. */
-export function soundsOf(p: Wired, m: ModuleState): Set<string> {
+export function soundsOf(p: Wired, m: ModuleState): ReadonlySet<string> {
   if (!SOUNDS.includes(m.type)) return voicesOf(p, m);
   return new Set([m.id, ...(canLead(m) ? voiceOfPart(p, m) : [])]);
 }
@@ -82,14 +91,19 @@ export const hasRest = (p: Wired): boolean => restOf(p).size > 0;
 export const outputs = (p: Wired) => p.modules.filter((m) => m.type === 'output' || m.type === 'masterout').map((m) => m.id);
 
 /** The knob that sets the level of a whole kit: the last mixer on the way of its voices that nothing else plays into, or without one
- *  the last distortion (its LEVEL comes after the drive). */
+ *  the last distortion (its LEVEL comes after the drive). None when a voice has a way out past it (then it is the gain of its strip). */
 export function faderOfKit(p: Wired, kit: ModuleState): { id: string; param: string } | undefined {
   const voices = voicesOf(p, kit);
   const sound = soundCables(p);
   const byId = new Map(p.modules.map((m) => [m.id, m]));
   const own = reach(voices, sound);
   const only = (id: string): boolean => [...reach([id], sound, true)].every((x) => own.has(x));
-  const last = (fits: (m: ModuleState) => boolean) => [...reach([...voices].slice(0, 1), sound)].filter((id) => fits(byId.get(id)!) && only(id)).pop();
+  const ends = outputs(p);
+  const all = (id: string): boolean => {
+    const past = reach(voices, sound.filter((c) => c.from.module !== id));
+    return !ends.some((o) => past.has(o));
+  };
+  const last = (fits: (m: ModuleState) => boolean) => [...reach([...voices].slice(0, 1), sound)].filter((id) => fits(byId.get(id)!) && only(id) && all(id)).pop();
   const mixer = last((m) => m.type === 'mixer' && m.params.part !== true);
   if (mixer) return { id: mixer, param: 'master' };
   const drive = last((m) => m.type === 'distortion');

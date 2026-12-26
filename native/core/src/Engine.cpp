@@ -1649,6 +1649,7 @@ struct Engine::Impl final : ModuleHost
      *  snapshot alone must carry the base's. Keep in sync with the cable loop in compile(). */
     static void copyCableFlags(const CompiledModule& base, CompiledModule& f) noexcept
     {
+        if (base.plugParams && f.plugParams) f.plugParams->patched = base.plugParams->patched;
         if (base.filterParams && f.filterParams) f.filterParams->bands = base.filterParams->bands;
         if (base.randmemParams && f.randmemParams)
         {
@@ -1697,8 +1698,20 @@ struct Engine::Impl final : ModuleHost
     };
     std::vector<KeptFrames> keptFrames, nextFrames; // of the last set / of the one being compiled
     // what every frame may depend on besides its module: another value drops them all
-    struct { std::vector<CableSnapshot> cables; double sr = 0, bpm = 0; int64_t total = 0; } keptFor;
+    struct { std::vector<CableSnapshot> cables; std::vector<std::pair<std::string, ModuleType>> modules; double sr = 0, bpm = 0; int64_t total = 0; } keptFor;
     bool keepFrames = true; // (off in the test that compares)
+
+    /** Modules whose knobs are read while they render and nowhere else. (The others take them when a step is planned, for its notes.) */
+    static bool readsLate(NodeKind k) noexcept
+    {
+        switch (k)
+        {
+            case NodeKind::strip: case NodeKind::plug: case NodeKind::mixer: case NodeKind::vca: case NodeKind::tone: case NodeKind::vco: case NodeKind::extra:
+            case NodeKind::rawvcf: case NodeKind::lpg: case NodeKind::multifold: case NodeKind::carve: case NodeKind::dualfilter: case NodeKind::morphfilter:
+            case NodeKind::morphxy: case NodeKind::sieve: case NodeKind::xmod: case NodeKind::resonator: return true;
+            default: return false;
+        }
+    }
 
     static uint32_t patternRevOf(const CompiledModule& m) noexcept
     {
@@ -1749,6 +1762,7 @@ struct Engine::Impl final : ModuleHost
             const ModuleSnapshot& ms = *snaps[(size_t) idx];
             AutoTrack t;
             t.module = idx;
+            t.late = readsLate(base.kind);
             if (share && variantIds && !variantIds->count(ms.id))
             {
                 for (const AutoTrack& o : share->automation)
@@ -2292,10 +2306,14 @@ struct Engine::Impl final : ModuleHost
         autoFrameCount = autoSlotCount = autoSharedTracks = autoKeptTracks = 0;
         int64_t total = 0;
         for (const SongPartSnapshot& part : s.song.parts) total += part.bars;
-        if (keptFor.sr != sr || keptFor.bpm != s.bpm || keptFor.total != total || !(keptFor.cables == s.cables))
+        // (what is at the other end of a cable counts too: frames carry what their module knows of its cables)
+        std::vector<std::pair<std::string, ModuleType>> there;
+        for (const ModuleSnapshot& m : s.modules) there.emplace_back(m.id, m.type);
+        if (keptFor.sr != sr || keptFor.bpm != s.bpm || keptFor.total != total || !(keptFor.cables == s.cables) || keptFor.modules != there)
         {
             keptFrames.clear();
             keptFor.cables = s.cables;
+            keptFor.modules = std::move(there);
             keptFor.sr = sr;
             keptFor.bpm = s.bpm;
             keptFor.total = total;
@@ -2342,7 +2360,6 @@ struct Engine::Impl final : ModuleHost
         CompiledGraph* old = currentRoot;
         if (current) restoreAutomation(*current); // the retired set gets its base params back (hygiene)
         currentRoot = g;
-        if (old) retire.push(old);
         // Song switched on mid-playback: part 1 starts on the next bar that has not been scheduled yet.
         if (transport.playing && !(old && old->songActive()) && g->songActive())
             songOrigin = (transport.globalStep + 15) / 16;
@@ -2350,11 +2367,10 @@ struct Engine::Impl final : ModuleHost
         curScene = transport.playing && lastStep >= 0 ? g->sceneAtStep(lastStep, songOrigin) : 0;
         current = curScene > 0 ? g->sceneTable[(size_t) curScene] : g;
         // ... and its automation at that step (adopted below), so a knob turn mid-song does not play a 16th at base
-        if (transport.playing && lastStep >= 0) lendAutomation(*current, lastStep);
+        if (transport.playing && lastStep >= 0) lendAutomation(*current, lastStep, false), lendAutomation(*current, lateStep, true);
         const double now = timeOf(frame);
         modAdopt(*g, now, engineSeed);
-        masterLent = masterFrameAt(transport.playing && lastStep >= 0 ? lastStep : kAutoBase);
-        masterWaits = false;
+        masterLent = masterFrameAt(transport.playing && lastStep >= 0 ? lateStep : kAutoBase);
         masterBus.adopt(masterNow(), now);
         for (CompiledModule& m : current->modules)
         {
@@ -2416,6 +2432,7 @@ struct Engine::Impl final : ModuleHost
             masterInit = true;
             masterGain = masterVolumeNow() * masterVolumeNow();
         }
+        if (old) retire.push(old); // last: from here on the message thread may delete it, and nothing above may hold the only copy of its curve
         if (pendingPlay) doPlay(timeOf(frame));
     }
 
@@ -2426,7 +2443,7 @@ struct Engine::Impl final : ModuleHost
         restoreAutomation(*current);
         current = to;
         curScene = scene;
-        if (transport.playing) lendAutomation(*to, step); // before the adopt: no glide to base and back
+        if (transport.playing) lendAutomation(*to, step, false), lendAutomation(*to, lateStep, true); // before the adopt: no glide to base and back
         for (CompiledModule& m : to->modules) adoptParams(m, to->bpm, t);
     }
 
@@ -2470,13 +2487,14 @@ struct Engine::Impl final : ModuleHost
     /** Swap the frames for global step `step` into g's automated modules (base when the song is off or step is
      *  kAutoBase). Returns whether any module changed; with `adoptAt` >= 0 the changed ones adopt their params at that
      *  time. Pointer swaps only. */
-    bool lendAutomation(CompiledGraph& g, int64_t step, double adoptAt = -1) noexcept
+    bool lendAutomation(CompiledGraph& g, int64_t step, bool late, double adoptAt = -1) noexcept
     {
         if (g.automation.empty()) return false;
         const int64_t ss = step == kAutoBase ? -1 : g.songStepAt(step, songOrigin);
         bool any = false;
         for (AutoTrack& t : g.automation)
         {
+            if (t.late != late) continue;
             const AutoFrames& f = *t.f;
             int want = -1;
             if (ss >= 0)
@@ -2498,9 +2516,6 @@ struct Engine::Impl final : ModuleHost
 
     // ---- the master's knobs, turned by the song (MasterFrames of the root graph; all scenes share the master) ----
     int masterLent = -1; // the frame that plays (-1: the knobs as they stand)
-    int masterNext = -1; // ... and the one that follows at masterNextAt, on that very sample (if masterWaits)
-    bool masterWaits = false;
-    double masterNextAt = 0;
     int masterFrameAt(int64_t step) const noexcept
     {
         const MasterFrames* f = currentRoot ? currentRoot->masterFrames.get() : nullptr;
@@ -2511,11 +2526,37 @@ struct Engine::Impl final : ModuleHost
     }
     const MasterParams& masterNow() const noexcept { return masterLent >= 0 ? currentRoot->masterFrames->frames[(size_t) masterLent].params : currentRoot->master; }
     double masterVolumeNow() const noexcept { return masterLent >= 0 ? currentRoot->masterFrames->frames[(size_t) masterLent].volume : currentRoot->masterVolume; }
-    void turnMaster(int64_t step, double at) noexcept
+    // The step whose late automation (readsLate, the master) plays, and the one that follows at lateAt: a chunk ends there (framesToTurn).
+    int64_t lateStep = kAutoBase, lateNext = kAutoBase;
+    bool lateWaits = false;
+    double lateAt = 0;
+    void turnLate(int64_t step, double at) noexcept
     {
-        masterNext = masterFrameAt(step);
-        masterWaits = masterNext != masterLent;
-        masterNextAt = at;
+        lateStep = step, lateWaits = false;
+        if (current) lendAutomation(*current, step, true, at);
+        if (const int want = masterFrameAt(step); want != masterLent)
+        {
+            masterLent = want;
+            masterBus.adopt(masterNow(), at);
+        }
+    }
+    void turnLateAt(int64_t step, double at) noexcept
+    {
+        if (lateWaits) turnLate(lateNext, timeOf(frame)); // (steps closer together than the lead: none is left out)
+        lateNext = step, lateAt = at, lateWaits = true;
+    }
+    /** How far the next chunk may go: up to the sample where the song turns something. Does the turn when that is now. */
+    int framesToTurn(int n) noexcept
+    {
+        if (!lateWaits) return n;
+        if (timeOf(frame) >= lateAt)
+        {
+            turnLate(lateNext, timeOf(frame));
+            return n;
+        }
+        for (int i = 1; i < n; ++i)
+            if (timeOf(frame + i) >= lateAt) return i;
+        return n;
     }
 
     /** Put the base params back into g's automated modules (stop, leaving a scene graph, graph swap). No adopt. */
@@ -2572,8 +2613,9 @@ struct Engine::Impl final : ModuleHost
         lastBar = -1;
         lastStep = from - 1;
         if (const int sc = currentRoot->sceneAtStep(from, songOrigin); sc != curScene) switchScene(sc, now, from);
-        lendAutomation(*current, from, now);
-        turnMaster(from, now);
+        lendAutomation(*current, from, false, now);
+        turnLate(from, now);
+        if (frame == 0) masterGain = masterVolumeNow() * masterVolumeNow(); // (nothing was heard yet: no glide from the knob)
         for (int ti : current->tracks)
             {
                 TrackState& st = *current->modules[(size_t) ti].track;
@@ -2613,7 +2655,7 @@ struct Engine::Impl final : ModuleHost
         pendingPlay = false;
         resumeStep = std::max<int64_t>(lastStep, 0);
         transport.stop();
-        if (current) lendAutomation(*current, kAutoBase, now), turnMaster(kAutoBase, now); // stopped: the automated knobs go back to their base values
+        if (current) lendAutomation(*current, kAutoBase, false, now), turnLate(kAutoBase, now); // stopped: the automated knobs go back to their base values
         if (current)
             for (int ti : current->tracks)
             {
@@ -2701,8 +2743,8 @@ struct Engine::Impl final : ModuleHost
     {
         lastStep = g;
         if (const int want = currentRoot->sceneAtStep(g, songOrigin); want != curScene) switchScene(want, std::max(chunkNow, time - kGateLead), g);
-        lendAutomation(*current, g, std::max(chunkNow, time - kGateLead));
-        turnMaster(g, std::max(chunkNow, time - kGateLead));
+        lendAutomation(*current, g, false, std::max(chunkNow, time - kGateLead));
+        turnLateAt(g, time - kGateLead);
         CompiledGraph& G = *current;
         const int64_t bar = g >= 0 ? g / 16 : -((-g + 15) / 16);
         if (bar != lastBar)
@@ -3208,25 +3250,11 @@ struct Engine::Impl final : ModuleHost
             const float hr = gMasterHeadroom.load(std::memory_order_relaxed);
             for (int i = 0; i < n; ++i) { mixL[i] *= hr; mixR[i] *= hr; }
         }
-        int turnAt = n; // where in this chunk the song turns the master
-        if (masterWaits && current)
-            for (int i = 0; i < n && turnAt == n; ++i)
-                if (grid.at(frame + i) >= masterNextAt) turnAt = i;
-        const bool bus = !gMasterBypass.load(std::memory_order_relaxed);
-        const double mWas = current ? masterVolumeNow() * masterVolumeNow() : masterGain;
-        if (bus && turnAt > 0) masterBus.processStereo(mixL, mixR, turnAt, grid, frame);
-        if (turnAt < n)
-        {
-            masterLent = masterNext, masterWaits = false;
-            masterBus.adopt(masterNow(), grid.at(frame + turnAt));
-            if (frame + turnAt == 0) masterGain = masterVolumeNow() * masterVolumeNow(); // (nothing was heard yet: no glide from the knob)
-            if (bus) masterBus.processStereo(mixL + turnAt, mixR + turnAt, n - turnAt, grid, frame + turnAt);
-        }
+        if (!gMasterBypass.load(std::memory_order_relaxed)) masterBus.processStereo(mixL, mixR, n, grid, frame);
         const double k = std::exp(-dt / kMasterTc);
-        const double mNow = current ? masterVolumeNow() * masterVolumeNow() : masterGain;
+        const double mTarget = current ? masterVolumeNow() * masterVolumeNow() : masterGain;
         for (int i = 0; i < n; ++i)
         {
-            const double mTarget = i < turnAt ? mWas : mNow;
             masterGain = mTarget + (masterGain - mTarget) * k;
             monitorGain = monitorTarget + (monitorGain - monitorTarget) * k;
             const float preL = (float) (mixL[i] * masterGain); // export / analyser tap point (pre-monitor)
@@ -3373,7 +3401,7 @@ void Engine::process(float* const* out, int numCh, int numFrames, NoteBlock& not
     const int64_t callStart = I.frame;
     for (int off = 0; off < numFrames;)
     {
-        const int n = std::min(kChunk, numFrames - off);
+        const int n = I.framesToTurn(std::min(kChunk, numFrames - off));
         I.renderChunk(out, numCh, off, n, callStart, notes);
         off += n;
     }

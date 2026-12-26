@@ -51,9 +51,9 @@ Rectangle {
         id: rev
         x: 8; y: 33; title: "Reverb"
         MixerStrip.ChannelKnob { objectName: "mx-revsize"; label: "Size"; unit: "s"; minimum: 0.3; maximum: 10; def: 3; exp: true; value: isNaN(root.sizeAt) ? root.num("revSize", 3) : root.sizeAt; onMoved: (v) => { root.sizeAt = v; if (!turning) settle.restart() } onReleased: root.commitSize() }
-        MixerStrip.ChannelKnob { autoKey: "revDamp"; automated: lanes.has("revDamp"); onTurningChanged: lanes.hold("revDamp", turning); label: "Damping"; def: 0.4; value: root.num("revDamp", 0.4); onMoved: (v) => root.set("revDamp", v) }
-        MixerStrip.ChannelKnob { autoKey: "revPre"; automated: lanes.has("revPre"); onTurningChanged: lanes.hold("revPre", turning); label: "Pre-delay"; unit: "s"; maximum: 0.2; def: 0.02; value: root.num("revPre", 0.02); onMoved: (v) => root.set("revPre", v) }
-        MixerStrip.ChannelKnob { autoKey: "revLevel"; automated: lanes.has("revLevel"); onTurningChanged: lanes.hold("revLevel", turning); label: "Level"; maximum: 2; def: 1; value: root.num("revLevel", 1); onMoved: (v) => root.set("revLevel", v) }
+        MixerStrip.ChannelKnob { autoKey: "revDamp"; automated: lanes.has("revDamp"); onGrabbed: lanes.hold("revDamp", true); onReleased: lanes.hold("revDamp", false); label: "Damping"; def: 0.4; value: root.num("revDamp", 0.4); onMoved: (v) => root.set("revDamp", v) }
+        MixerStrip.ChannelKnob { autoKey: "revPre"; automated: lanes.has("revPre"); onGrabbed: lanes.hold("revPre", true); onReleased: lanes.hold("revPre", false); label: "Pre-delay"; unit: "s"; maximum: 0.2; def: 0.02; value: root.num("revPre", 0.02); onMoved: (v) => root.set("revPre", v) }
+        MixerStrip.ChannelKnob { autoKey: "revLevel"; automated: lanes.has("revLevel"); onGrabbed: lanes.hold("revLevel", true); onReleased: lanes.hold("revLevel", false); label: "Level"; maximum: 2; def: 1; value: root.num("revLevel", 1); onMoved: (v) => root.set("revLevel", v) }
     }
     Box {
         x: root.beside ? 138 : 8; y: root.beside ? 33 : rev.y + rev.height + 6; title: "Delay"
@@ -73,8 +73,8 @@ Rectangle {
                 onWheel: (w) => { const i = Math.max(0, Math.min(root.times.length - 1, parent.index + Math.sign(w.angleDelta.y))); if (i !== parent.index) root.set("dlyTime", root.times[i][0]) }
             }
         }
-        MixerStrip.ChannelKnob { autoKey: "dlyFeedback"; automated: lanes.has("dlyFeedback"); onTurningChanged: lanes.hold("dlyFeedback", turning); label: "Feedback"; maximum: 0.76; def: 0.45; value: root.num("dlyFeedback", 0.45); onMoved: (v) => root.set("dlyFeedback", v) }
-        MixerStrip.ChannelKnob { autoKey: "dlyTone"; automated: lanes.has("dlyTone"); onTurningChanged: lanes.hold("dlyTone", turning); label: "Tone"; unit: "Hz"; minimum: 400; maximum: 12000; def: 3500; exp: true; value: root.num("dlyTone", 3500); onMoved: (v) => root.set("dlyTone", v) }
-        MixerStrip.ChannelKnob { autoKey: "dlyLevel"; automated: lanes.has("dlyLevel"); onTurningChanged: lanes.hold("dlyLevel", turning); label: "Level"; maximum: 2; def: 1; value: root.num("dlyLevel", 1); onMoved: (v) => root.set("dlyLevel", v) }
+        MixerStrip.ChannelKnob { autoKey: "dlyFeedback"; automated: lanes.has("dlyFeedback"); onGrabbed: lanes.hold("dlyFeedback", true); onReleased: lanes.hold("dlyFeedback", false); label: "Feedback"; maximum: 0.76; def: 0.45; value: root.num("dlyFeedback", 0.45); onMoved: (v) => root.set("dlyFeedback", v) }
+        MixerStrip.ChannelKnob { autoKey: "dlyTone"; automated: lanes.has("dlyTone"); onGrabbed: lanes.hold("dlyTone", true); onReleased: lanes.hold("dlyTone", false); label: "Tone"; unit: "Hz"; minimum: 400; maximum: 12000; def: 3500; exp: true; value: root.num("dlyTone", 3500); onMoved: (v) => root.set("dlyTone", v) }
+        MixerStrip.ChannelKnob { autoKey: "dlyLevel"; automated: lanes.has("dlyLevel"); onGrabbed: lanes.hold("dlyLevel", true); onReleased: lanes.hold("dlyLevel", false); label: "Level"; maximum: 2; def: 1; value: root.num("dlyLevel", 1); onMoved: (v) => root.set("dlyLevel", v) }
     }
 }

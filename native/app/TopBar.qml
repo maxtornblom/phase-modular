@@ -37,12 +37,13 @@ Rectangle {
         property real dflt: 0
         property real y0
         property real v0
+        property bool spent    // it was double-clicked: the rest of this press turns nothing
         signal moved(real v)
         function send(v) { moved(Math.max(from, Math.min(to, Math.round(v)))) }
         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeVerCursor
-        onPressed: (m) => { y0 = m.y; v0 = value }
-        onPositionChanged: (m) => { if (pressed) send(v0 + (y0 - m.y) / (m.modifiers & Qt.ShiftModifier ? 8 : 2)) }
-        onDoubleClicked: moved(dflt)
+        onPressed: (m) => { y0 = m.y; v0 = value; spent = false }
+        onPositionChanged: (m) => { if (pressed && !spent) send(v0 + (y0 - m.y) / (m.modifiers & Qt.ShiftModifier ? 8 : 2)) }
+        onDoubleClicked: { spent = true; moved(dflt) }
         onWheel: (w) => send(value + (w.angleDelta.y > 0 ? 1 : -1))
     }
     component Cell: Item { // a small name over its value
@@ -126,7 +127,7 @@ Rectangle {
                     width: 96; height: 44
                     Text { id: bpmText; x: 14; anchors.verticalCenter: parent.verticalCenter; text: Math.round(root.g.bpm || 120); color: bpm.containsMouse || bpm.pressed ? Theme.accent : Theme.text; font.pixelSize: 24; font.weight: Font.Medium; font.letterSpacing: -0.6; font.features: ({ "tnum": 1 }) }
                     Text { anchors.left: bpmText.right; anchors.leftMargin: 5; anchors.baseline: bpmText.baseline; text: "bpm"; color: Theme.dim; font.pixelSize: 11 }
-                    Drag { id: bpm; value: root.g.bpm || 120; from: 80; to: 180; dflt: 128; onMoved: (v) => root.engine.act("setGlobal", [{ bpm: v }]) }
+                    Drag { id: bpm; value: root.g.bpm || 120; from: 60; to: 200; dflt: 128; onMoved: (v) => root.engine.act("setGlobal", [{ bpm: v }]) }
                 }
                 Waves { anchors.verticalCenter: parent.verticalCenter; width: root.tight ? 96 : 128; height: 30; step: root.engine.playing ? root.step % 16 : -1 }
                 Text { // bar.beat.step

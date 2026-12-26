@@ -49,6 +49,21 @@ export function withChannel(m: Patch['mixer'], id: string, set: Record<string, P
 export function keepChannels(m: Patch['mixer'], keep: (id: string) => boolean): Patch['mixer'] {
   return m?.channels && Object.keys(m.channels).some((id) => !keep(id)) ? mixerWith(m, { channels: Object.fromEntries(Object.entries(m.channels).filter(([id]) => keep(id))) }) : m;
 }
+/** The mixer of a patch whose modules or cables changed. What is gone leaves it, and a solo ends when what it lets through makes no sound any
+ *  more: nothing would be heard, and no button would be there to end it. (Off may stay: it silences nothing else.) */
+export function settleMixer(p: Patch): Patch {
+  const m = p.mixer;
+  if (!m) return p;
+  const ids = new Set(p.modules.map((x) => x.id));
+  const racks = new Set(rackIds(p).map((r) => `rack:${r}`));
+  const there = (id: string) => ids.has(id) || id === REST || racks.has(id);
+  const heard = m.solo.length ? new Set([...soundingTracks(p).map((x) => x.id), ...(hasRest(p) ? [REST] : []), ...racks]) : ids;
+  const off = m.off.filter(there);
+  const solo = m.solo.filter((id) => heard.has(id));
+  const kept = keepChannels(m, there)!;
+  if (kept === m && off.length === m.off.length && solo.length === m.solo.length) return p;
+  return { ...p, mixer: mixerWith(kept, { off, solo }) };
+}
 /** The channels of copied parts and racks are copied too. */
 export function copyChannels(m: Patch['mixer'], copies: Map<string, string>): Patch['mixer'] {
   const more = Object.entries(m?.channels ?? {}).flatMap(([id, c]) => (copies.has(id) ? [[copies.get(id)!, c]] : []));

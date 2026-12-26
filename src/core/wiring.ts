@@ -10,6 +10,7 @@ export function byWiring<T>(ask: (p: Wired) => T): (p: Wired) => T {
   let answer: T;
   const same = (a: ModuleState, b: ModuleState) => a === b || (a.id === b.id && a.type === b.type && a.rack === b.rack && a.params.part === b.params.part);
   return (p) => {
+    if (last === p) return answer;
     if (!last || last.cables !== p.cables || last.modules.length !== p.modules.length || !p.modules.every((m, i) => same(m, last!.modules[i]))) answer = ask(p);
     last = p;
     return answer;

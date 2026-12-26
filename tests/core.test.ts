@@ -146,7 +146,7 @@ describe('serialization', () => {
   it('rejects garbage and repairs partial files', () => {
     expect(() => parsePatch('{"hello":1}')).toThrow();
     const p = parsePatch(JSON.stringify({ version: 1, bpm: 999, modules: [{ id: 'x', type: 'bass', x: 1, y: 2, params: { cutoff: 300 } }], cables: [{ id: 'c', from: { module: 'x', port: 'out' }, to: { module: 'nope', port: 'in' } }] }));
-    expect(p.bpm).toBe(180);
+    expect(p.bpm).toBe(200);
     expect(p.cables).toHaveLength(0);
     expect(p.modules.some((m) => m.type === 'output')).toBe(true);
     const bass = p.modules.find((m) => m.id === 'x')!;
