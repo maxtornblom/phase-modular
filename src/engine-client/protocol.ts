@@ -2,6 +2,8 @@
 import type { Cable, MasterState, ModuleType, ParamValue, Patch, Pattern, SongPart } from '../core/types';
 import { loopSong } from '../core/arrangement';
 import { automationValueAt } from '../core/automation';
+import { silentCables, voicesOf } from '../core/audible';
+import { insertStrips, turnNodes, type StripOptions } from '../core/channels';
 import { desks } from '../core/parts';
 import { VARIANT_TYPES, buildScenes, fadeGain, partWithScenes, type EnginePartScenes, type EngineScene } from './scenes';
 
@@ -22,7 +24,8 @@ export interface EngineAutomation {
 
 export interface EngineModuleState {
   id: string;
-  type: ModuleType;
+  /** `strip`: a channel strip of the mixer (core/channels.ts), no module of the rack */
+  type: ModuleType | 'strip';
   params: Record<string, ParamValue>;
   pattern?: Pattern;
 }
@@ -104,30 +107,42 @@ function sectionLane(p: Patch, desk: string, tracks: string[], drawn?: EngineAut
   return { module: desk, param: 'master', points };
 }
 
-/** `held`: ids of automation lanes the user is dragging a knob of right now; they are left out so the engine does not fight the hand. */
-export function toEnginePatch(whole: Patch, held?: ReadonlySet<string>): EnginePatch {
-  const p = whole.song.loop ? { ...whole, song: loopSong(whole.song) } : whole;
-  const built = buildScenes(p);
-  const chain = resolveMasterChain(p);
-  // Mixer off / solo: silenced tracks get level 0 on the way to the engine (their stored knobs stay untouched).
+/** Which modules the mixer silences: a part that is off, in a rack that is off, or left out of a solo. */
+export function silencedBy(p: Pick<Patch, 'modules' | 'cables' | 'mixer'>): (m: { id: string; type: string }) => boolean {
   const off = new Set(p.mixer?.off);
   const solo = new Set(p.mixer?.solo);
+  // (a soloed Euclid rhythm may open a gate a Bass runs through: that is its sound)
+  for (const m of p.modules) if (solo.has(m.id)) for (const id of voicesOf(p, m)) solo.add(id);
   const rackOf = new Map(p.modules.map((m) => [m.id, `rack:${m.rack ?? 'main'}`]));
-  const silenced = (m: { id: string; type: string }) => {
+  return (m) => {
     if (!(VARIANT_TYPES as readonly string[]).includes(m.type)) return false;
     const r = rackOf.get(m.id) ?? 'rack:main';
     return off.has(m.id) || off.has(r) || (solo.size > 0 && !solo.has(m.id) && !solo.has(r));
   };
+}
+
+/** `held`: ids of automation lanes the user is dragging a knob of right now; they are left out so the engine does not fight the hand.
+ *  `strips`: meters and glides for live playback (core/channels.ts); without it a neutral mixer adds nothing. */
+export function toEnginePatch(whole: Patch, held?: ReadonlySet<string>, strips?: StripOptions): EnginePatch {
+  const p = whole.song.loop ? { ...whole, song: loopSong(whole.song) } : whole;
+  const built = buildScenes(p);
+  // Mixer off / solo: silenced tracks get level 0 on the way to the engine (their stored knobs stay untouched), and what has no level of
+  // its own, such as the voices of a kit or a noise, is unplugged (core/audible.ts).
+  const cut = silentCables(p);
+  const mix = insertStrips(p, cut, strips);
+  const chain = resolveMasterChain({ ...p, cables: mix.cables });
+  const silenced = silencedBy(p);
   const quiet = <M extends EngineModuleState>(m: M): M => (silenced(m) ? { ...m, params: { ...m.params, level: 0 } } : m);
   // the mixer of a part (core/parts.ts) is silent when all that play into it are
   const owners = desks(p);
   const byId = new Map(p.modules.map((m) => [m.id, m]));
   const hush = <M extends EngineModuleState>(m: M): M => (owners.get(m.id)?.every((id) => silenced(byId.get(id)!)) ? { ...m, params: { ...m.params, master: 0 } } : quiet(m));
-  const automation: EngineAutomation[] = !p.song.enabled
+  const lanes: EngineAutomation[] = !p.song.enabled
     ? []
     : (p.song.automation ?? [])
         .filter((l) => l.points.length > 0 && !held?.has(l.id))
         .map((l) => ({ module: l.module, param: l.param, points: l.points.map((pt) => ({ step: pt.bar * 16, v: pt.v, hold: pt.hold === true })) }));
+  const automation = turnNodes(p, lanes, mix.turned);
   if (p.song.enabled) for (const [desk, tracks] of owners) {
     if (tracks.every((id) => silenced(byId.get(id)!))) continue;
     const own = automation.findIndex((l) => l.module === desk && l.param === 'master');
@@ -146,7 +161,7 @@ export function toEnginePatch(whole: Patch, held?: ReadonlySet<string>): EngineP
     song: { enabled: p.song.enabled, parts: p.song.parts.map((part) => partWithScenes(part, built.parts.get(part.id))), ...(automation.length ? { automation } : {}) },
     ...(built.scenes.length ? { scenes: built.scenes.map((sc) => ({ modules: sc.modules.map(hush) })) } : {}),
     cables: chain.cables,
-    modules: chain.modules.map((m) => hush({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })),
+    modules: [...chain.modules.map((m): EngineModuleState => hush({ id: m.id, type: m.type, params: m.params, ...(m.pattern ? { pattern: m.pattern } : {}) })), ...mix.nodes],
   };
 }
 

@@ -280,6 +280,56 @@ export function generateDrums(rng: Rng, style: string): DrumPattern {
       else offHats('chh', 1);
       if (rng.chance(0.4)) for (const s of rng.pick([[3, 11], [7, 15], [6, 14], [3, 6, 11, 14]])) set('perc', s, 0.8, 0.7);
       break;
+    case 'hardtechno':
+      // nothing but the kick on the floor: the open hat against it, sixteenths that roll on, a clap some of the time
+      four();
+      offHats('ohh', 1);
+      for (let s = 0; s < len; s++) if (s % 4 !== 2) set('chh', s, s % 4 === 0 ? 0.6 : 0.85, s % 2 ? 0.55 : 0.4);
+      if (rng.chance(0.6)) backbeat('clap', rng.range(0.7, 0.9));
+      if (rng.chance(0.35)) for (const s of rng.pick([[3, 11], [7, 15], [6, 14], [10]])) set('perc', s, 0.8, 0.65);
+      break;
+    case 'techhouse':
+      // the clap on two and four and nowhere else, the open hat against the kick, closed sixteenths that lean on the swung ones
+      four();
+      backbeat('clap', 1);
+      offHats('ohh', 1);
+      for (let s = 0; s < len; s++) set('chh', s, s % 2 ? 0.9 : 0.75, s % 2 ? rng.range(0.7, 0.85) : s % 4 === 2 ? 0.6 : 0.4);
+      percFigure(0.85);
+      break;
+    case 'hardgroove': {
+      // accented sixteenths, a light clap and a busy percussion figure that stays the same bar after bar
+      four();
+      const accents = rng.pick([[2, 5, 8, 11, 14], [3, 6, 11, 14], [2, 6, 10, 14], [3, 7, 11, 15]]);
+      for (let s = 0; s < len; s++) set('chh', s, 0.95, accents.includes(s) ? 0.85 : 0.4);
+      for (const s of [4, 12]) set('clap', s, 0.8, 0.5);
+      for (const s of rng.pick([[2, 3, 6, 9, 10, 13, 15], [1, 3, 6, 7, 11, 14, 15], [3, 5, 6, 10, 11, 13, 14], [2, 3, 7, 9, 11, 14]])) set('perc', s, 1, s % 2 ? 0.6 : 0.8);
+      break;
+    }
+    case 'classichouse':
+      // the clap on two and four, the open hat against every kick, light closed hats and a little percussion
+      four();
+      backbeat('clap', 1);
+      offHats('ohh', 1);
+      if (rng.chance(0.5)) for (let s = 1; s < len; s += 2) set('chh', s, rng.range(0.55, 0.85), 0.55);
+      else for (let s = 0; s < len; s++) { if (s % 4 !== 2) set('chh', s, 0.75, s % 4 === 0 ? 0.35 : 0.55); }
+      percFigure(0.7);
+      break;
+    case 'psytrance':
+      // the bass fills the gaps, so the top stays out of the way: hats against the kick or in sixteenths, a light clap
+      four();
+      for (const s of [4, 12]) set('clap', s, 0.7, 0.45);
+      if (rng.chance(0.5)) {
+        offHats('chh', 1);
+        if (rng.chance(0.5)) offHats('ohh', 0.9);
+      } else for (let s = 0; s < len; s++) { if (s % 4 !== 0) set('chh', s, 0.95, s % 4 === 2 ? 0.8 : 0.45); }
+      break;
+    case 'dubtechno':
+      // hardly more than the kick: a hat or two, a rim or a soft clap somewhere
+      four();
+      for (const s of rng.pick([[2, 10], [6, 14], [10], [6], [2, 6, 10, 14]])) set('chh', s, 0.85, rng.range(0.3, 0.5));
+      if (rng.chance(0.55)) for (const s of rng.pick([[12], [4, 12]])) set('clap', s, 0.7, 0.35);
+      for (const s of rng.pick([[7], [11], [3, 14], [13], [6, 9]])) set('perc', s, 0.75, rng.range(0.3, 0.5));
+      break;
     case 'sparse':
       set('kick', 0, rng.range(0.6, 1), 0.8);
       set('kick', rng.pick([10, 11]), rng.range(0.2, 0.45), 0.6);

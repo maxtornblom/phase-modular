@@ -9,15 +9,14 @@ import type { ModuleType, Patch } from '../core/types';
 import { patchToMidi } from '../core/midi';
 import { NOTE_NAMES, SCALES, degreeLabel } from '../core/theory';
 import { EFFECT_TYPES, SOURCE_TYPES, SPECS } from '../core/moduleSpecs';
-import { clipEnd, lanesOf, placeClip, splitAt } from '../core/arrangement';
-import { isVariantModule } from '../engine-client/scenes';
 import { automationValueAt } from '../core/automation';
-import { deskOf } from '../core/parts';
-import { songTotalBars, songTracks } from '../core/song';
+import { REST, hasRest, soundingTracks } from '../core/audible';
+import { rackName, stripsInUse } from '../core/channels';
+import { songTotalBars } from '../core/song';
 import * as songActions from '../state/songActions';
 import { parsePatch, serializePatch } from '../core/patch';
 import { toEnginePatch } from '../engine-client/protocol';
-import { VARIANT_TYPES } from '../engine-client/scenes';
+import { quietModules } from '../engine-client/quiet';
 import * as actions from '../state/actions';
 import type { MixGains } from '../core/generate/mixdown';
 import { exportStyles, importStyles, initStyles, removeCustomStyle, saveCustomStyle, setStyleHidden, styleList } from '../state/styles';
@@ -26,80 +25,58 @@ import { addRackFileText, addSnippet, listSnippets, rackFileText, removeSnippet,
 import { getSettings, initSettings, resetSettings, setSettings } from '../state/settings';
 import { store } from '../state/store';
 import { getRackView } from '../state/rackView';
+import { arrangeView, arrangementApi } from './arrange';
+import { mixerRacks, mixerTracks } from './mixer';
+import { inOrder, trackNames } from './names';
 import { patchView } from './view';
 
-/** Mixer strips: one per drum/bass/lead/pad part, in rack order, numbered like "Bass 2" when a type repeats. The fader level is not here (it is a knob value). */
-function mixerTracks(p: ReturnType<typeof store.get>['patch']) {
-  const racks = p.racks ?? [];
-  const rackIndex = (m: { rack?: string }) => (m.rack ? 1 + racks.findIndex((r) => r.id === m.rack) : 0);
-  const tracks = songTracks(p).filter((m) => (VARIANT_TYPES as readonly string[]).indexOf(m.type) >= 0).sort((a, b) => rackIndex(a) - rackIndex(b));
-  const off = p.mixer?.off ?? [];
-  const solo = p.mixer?.solo ?? [];
-  const counts: Record<string, number> = {};
-  tracks.forEach((t) => (counts[t.type] = (counts[t.type] ?? 0) + 1));
-  const seen: Record<string, number> = {};
-  return tracks.map((m) => {
-    seen[m.type] = (seen[m.type] ?? 0) + 1;
-    return {
-      id: m.id,
-      type: m.type,
-      label: counts[m.type] > 1 ? `${SPECS[m.type].label} ${seen[m.type]}` : SPECS[m.type].label,
-      color: SPECS[m.type].color,
-      rack: racks.length ? (m.rack ? racks.find((r) => r.id === m.rack)?.name ?? '' : 'Rack 1') : '',
-      off: off.indexOf(m.id) >= 0,
-      solo: solo.indexOf(m.id) >= 0,
-      hasPan: SPECS[m.type].params.some((d) => d.id === 'pan'),
-      // a part of several modules: the fader turns the MASTER of its mixer (core/parts.ts)
-      fader: { id: deskOf(p, m)?.id ?? m.id, param: deskOf(p, m) ? 'master' : 'level' },
-      variants: (m.variants ?? []).map((v) => ({ id: v.id, name: v.name })),
-    };
-  });
-}
+// The channel strips and sends used since this rack was loaded. They stay in the signal, neutral or not: a reset or an undo then glides
+// there, and nothing is unplugged while it sounds.
+const used = new Set<string>();
+let shown = new Set<string>();
+const stripsToKeep = (p: Patch): ReadonlySet<string> => {
+  const ids = new Set(p.modules.map((m) => m.id));
+  if (![...shown].some((id) => ids.has(id))) used.clear(); // another rack
+  shown = ids;
+  for (const id of stripsInUse(p)) used.add(id);
+  return used;
+};
 
-/** Arrange: the tracks (numbered like the mixer's), their clips, the sections, the loop region and the on/off of arrangement playback. */
-function arrangeView(p: ReturnType<typeof store.get>['patch']) {
-  const tracks = songTracks(p);
-  const counts: Record<string, number> = {};
-  tracks.forEach((t) => (counts[t.type] = (counts[t.type] ?? 0) + 1));
-  const seen: Record<string, number> = {};
-  const ids = tracks.map((t) => t.id);
-  return {
-    enabled: p.song.enabled,
-    total: songTotalBars(p.song),
-    bpm: p.bpm,
-    loop: p.song.loop ?? null,
-    parts: p.song.parts.map((x) => ({ id: x.id, name: x.name, bars: x.bars })),
-    lanes: lanesOf(p.song, ids),
-    automation: (p.song.automation ?? []).flatMap((l) => {
-      const m = p.modules.find((x) => x.id === l.module);
-      const d = m && SPECS[m.type].params.find((x) => x.id === l.param);
-      if (!m || !d) return [];
-      const same = p.modules.filter((x) => x.type === m.type);
-      return [{ id: l.id, module: l.module, param: l.param, label: SPECS[m.type].label + (same.length > 1 ? ' ' + (same.indexOf(m) + 1) : '') + ' · ' + d.label.toUpperCase(), color: SPECS[m.type].color, min: d.min ?? 0, max: d.max ?? 1, exp: d.curve === 'exp', collapsed: !!l.collapsed, points: l.points.map((q) => ({ bar: q.bar, v: q.v, hold: !!q.hold })) }];
-    }),
-    tracks: tracks.map((t) => {
-      seen[t.type] = (seen[t.type] ?? 0) + 1;
-      return {
-        id: t.id,
-        label: counts[t.type] > 1 ? `${SPECS[t.type].label} ${seen[t.type]}` : SPECS[t.type].label,
-        color: SPECS[t.type].color,
-        canVary: isVariantModule(t),
-        solo: (p.mixer?.solo ?? []).indexOf(t.id) >= 0,
-        off: (p.mixer?.off ?? []).indexOf(t.id) >= 0,
-        variants: (t.variants ?? []).map((v) => ({ id: v.id, name: v.name })),
-      };
-    }),
-  };
-}
-
-/** JSON of the current patch for the native side: engine fields, layout, values, patterns and the rack tabs. */
-const snapshotJson = (soloId?: string) => {
+/** JSON of the current patch for the native side: engine fields, layout, values, patterns and the rack tabs. `file`: for an export (of one
+ *  part when there is a `soloId`), without the meters of live playback. */
+const snapshot = (soloId?: string, file = !!soloId, layout = true) => {
   let p = store.get().patch;
-  if (soloId) p = { ...p, mixer: { off: [], solo: [soloId] } }; // export of one part: only it plays
+  const strips = file ? undefined : { taps: true, keep: stripsToKeep(p) };
+  if (soloId) p = { ...p, mixer: { ...p.mixer, off: [], solo: [soloId] } }; // export of one part: only it plays
   const off = p.mixer?.off ?? [];
   const solo = p.mixer?.solo ?? [];
-  const racks = [{ id: 'main', name: 'Rack 1' }, ...(p.racks ?? [])].map((r) => ({ ...r, off: off.indexOf(`rack:${r.id}`) >= 0, solo: solo.indexOf(`rack:${r.id}`) >= 0 }));
-  return JSON.stringify({ ...patchView(p, store.get().heldLanes), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p) }, arrange: arrangeView(p), master: p.master, notes: (p.notes ?? []).filter((n) => (n.rack ?? 'main') === getRackView()), globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { progression: p.harmony.progression, labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } });
+  const racks = [{ id: 'main', name: rackName(p, 'main') }, ...(p.racks ?? [])].map((r) => ({ ...r, off: off.indexOf(`rack:${r.id}`) >= 0, solo: solo.indexOf(`rack:${r.id}`) >= 0 }));
+  return { ...patchView(p, store.get().heldLanes, strips, layout), quiet: quietModules(p), rackView: getRackView(), racks, hasChain: p.modules.some((m) => m.type === 'masterin'), mixer: { tracks: mixerTracks(p), racks: mixerRacks(p) }, arrange: arrangeView(p), master: p.master, notes: (p.notes ?? []).filter((n) => (n.rack ?? 'main') === getRackView()), globals: { bpm: p.bpm, swing: p.swing, groove: p.groove, key: p.key, scale: p.scale, genre: p.genre }, harmony: { progression: p.harmony.progression, labels: p.harmony.progression.map(degreeLabel), barsPerChord: p.harmony.barsPerChord, locked: p.harmony.locked } };
+};
+
+const snapshotJson = (soloId?: string, file?: boolean) => JSON.stringify(snapshot(soloId, file));
+
+/** The same for the running app, which asks after every step of a knob: the parts that did not change since the text `have` are only named
+ *  in `same`. Most of the text is the drawing of the panels, which no knob touches: that is not even worked out again. */
+const PIECES = ['layout', 'rackCables', 'patterns', 'arrange', 'mixer', 'quiet', 'notes'] as const;
+let sent: { rev: number; drawn: string; cables: unknown; text: Partial<Record<(typeof PIECES)[number], string>> } = { rev: 0, drawn: '', cables: null, text: {} };
+const liveJson = (have: number) => {
+  const p = store.get().patch;
+  const drawn = p.modules.map((m) => [m.id, m.type, m.x, m.y, m.rack ?? '', m.locked].join()).join(';');
+  const known = have > 0 && have === sent.rev;
+  const still = known && drawn === sent.drawn;
+  const view: Record<string, unknown> = snapshot(undefined, false, !still);
+  const same: string[] = [];
+  const text: typeof sent.text = {};
+  for (const key of PIECES) {
+    const kept = (key === 'layout' && still) || (key === 'rackCables' && known && p.cables === sent.cables);
+    text[key] = kept ? sent.text[key] : JSON.stringify(view[key]);
+    if (known && text[key] === sent.text[key]) same.push(key);
+  }
+  for (const key of PIECES) delete view[key];
+  sent = { rev: sent.rev + 1, drawn, cables: p.cables, text };
+  const rest = JSON.stringify({ ...view, rev: sent.rev, same });
+  return rest.slice(0, -1) + PIECES.filter((k) => same.indexOf(k) < 0 && text[k] !== undefined).map((k) => `,"${k}":${text[k]}`).join('') + '}';
 };
 
 /** The engine's view of the rack a Random press with this seed would give (see actions.auditionKey). */
@@ -113,8 +90,11 @@ const auditionStemsJson = (seed: number, genre?: string) => {
 /** What the Export dialog needs: bars of the song, the parts (stems), and a name for the files. */
 const exportInfo = () => {
   const p = store.get().patch;
-  const tracks = songTracks(p);
-  return { songBars: songTotalBars(p.song), tracks: tracks.map((t) => ({ id: t.id, label: SPECS[t.type].label })), genre: p.genre, bpm: p.bpm, racks: [{ id: 'main', name: 'Rack 1' }, ...(p.racks ?? [])].map((r) => ({ id: 'rack:' + r.id, label: r.name })) };
+  const parts = inOrder(p, soundingTracks(p));
+  const names = trackNames(p, parts);
+  const tracks = parts.map((t) => ({ id: t.id, label: names.get(t.id)! }));
+  if (hasRest(p)) tracks.push({ id: REST, label: 'Rest' }); // what belongs to no part, or the files would not add up to the mix
+  return { songBars: songTotalBars(p.song), tracks, genre: p.genre, bpm: p.bpm, racks: [{ id: 'main', name: rackName(p, 'main') }, ...(p.racks ?? [])].map((r) => ({ id: 'rack:' + r.id, label: r.name })) };
 };
 const midiBytes = (bars: number) => {
   const bytes = patchToMidi(store.get().patch, bars);
@@ -209,10 +189,11 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   store,
   actions,
   song: songActions,
-  arrangement: { placeClip, splitAt, clipEnd },
+  arrangement: arrangementApi,
   toEnginePatch: (p: Patch) => toEnginePatch(p, store.get().heldLanes),
   automationValueAt,
   snapshotJson,
+  liveJson,
   auditionJson,
   auditionStemsJson,
   widths: Object.fromEntries(Object.entries(SPECS).map(([t, s]) => [t, s.width])),

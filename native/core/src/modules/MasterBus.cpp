@@ -55,7 +55,7 @@ void MasterBusState::process(float* buf, int count, const TimeGrid& grid, int64_
         float x = buf[i];
         if (!std::isfinite(x)) x = 0; // native guard: NaN would poison the filter state
         x = high.process(low.process(x));
-        const float shaped = shaper.process(x, cv, cn);
+        const float shaped = shaper.process(x, x, cv, cn);
         buf[i] = dg[i] * x + wg[i] * shaped;
     }
     for (int done = 0; done < count;)
@@ -105,12 +105,12 @@ void MasterBusState::processStereo(float* bufL, float* bufR, int count, const Ti
         float x = bufL[i];
         if (!std::isfinite(x)) x = 0; // native guard: NaN would poison the filter state
         x = high.process(low.process(x));
-        const float shaped = shaper.process(x, cv, cn);
+        const float shaped = shaper.process(x, x, cv, cn);
         bufL[i] = dg[i] * x + wg[i] * shaped;
         float xr = bufR[i];
         if (!std::isfinite(xr)) xr = 0;
         xr = highR.process(lowR.process(xr));
-        const float shapedR = shaperR.process(xr, cv, cn);
+        const float shapedR = shaperR.process(xr, xr, cv, cn);
         bufR[i] = dg[i] * xr + wg[i] * shapedR;
     }
     for (int done = 0; done < count;)

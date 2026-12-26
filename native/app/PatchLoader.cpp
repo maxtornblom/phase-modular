@@ -171,19 +171,23 @@ LoadedPatch loadPatchJson(const QByteArray& json)
         s.cables.push_back(std::move(cs));
     }
     // drawn cables: every cable of the rack (`rackCables`), not the resolved ones the engine plays
-    for (const auto& cv : (p.contains("rackCables") ? p["rackCables"] : p["cables"]).toArray()) r.cables.append(cv.toObject().toVariantMap());
+    const bool drawn = p.contains("rackCables") || p.contains("rev"); // (a live text says so when they are as before)
+    for (const auto& cv : (drawn ? p["rackCables"] : p["cables"]).toArray()) r.cables.append(cv.toObject().toVariantMap());
     for (const auto& lv : p["layout"].toArray()) r.layout.append(lv.toObject().toVariantMap());
     r.values = p["values"].toObject().toVariantMap();
     r.patterns = p["patterns"].toObject().toVariantMap();
     r.racks = p["racks"].toArray().toVariantList();
     r.rackView = p["rackView"].toString("main");
     r.mixer = p["mixer"].toObject().toVariantMap();
+    r.quiet = p["quiet"].toObject().toVariantMap();
     r.arrange = p["arrange"].toObject().toVariantMap();
     r.master = p["master"].toObject().toVariantMap();
     r.notes = p["notes"].toArray().toVariantList();
     r.globals = p["globals"].toObject().toVariantMap();
     r.harmony = p["harmony"].toObject().toVariantMap();
     r.hasChain = p["hasChain"].toBool(false);
+    r.rev = p["rev"].toInt();
+    for (const auto& name : p["same"].toArray()) r.same.append(name.toString());
     r.ok = true;
     return r;
 }

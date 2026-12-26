@@ -341,3 +341,34 @@ TEST_CASE("Automation: frame footprint (report)")
                                      << sizeof(BassParams) << " B, LeadParams " << sizeof(LeadParams) << " B");
     CHECK(sizeof(CompiledModule) > 0);
 }
+
+TEST_CASE("frames kept between snapshots: the same sound, bit for bit, as compiling them all again")
+{
+    PatchSnapshot s = oscSong(4);
+    s.modules.insert(s.modules.begin() + 1, ModuleSnapshot { "lp", ModuleType::lowpass, { { "cutoff", 800.0 } }, {} });
+    s.modules.insert(s.modules.begin() + 2, ModuleSnapshot { "dist", ModuleType::distortion, { { "drive", 0.3 } }, {} });
+    s.cables = { cable("a", "osc", "out", "lp", "in"), cable("b", "lp", "out", "dist", "in"), cable("c", "dist", "out", "out", "in") };
+    s.song.automation = { lane("osc", "level", { { 0, 0.1 }, { 63, 0.9 } }), lane("lp", "cutoff", { { 0, 200 }, { 63, 4000 } }), lane("dist", "drive", { { 0, 0.1 }, { 63, 0.8 } }) };
+    const auto run = [&](bool keep) {
+        PatchSnapshot now = s;
+        int n = 0;
+        return renderLive(s, 9.0, 1, 256, [&](Engine& e, int64_t pos) {
+            if (pos == 0) e.keepAutomationFramesForTests(keep);
+            if (pos % (256 * 40) != 0) return;
+            const int k = n++ % 8;
+            if (k == 0) now.master.volume = 0.3 + 0.01 * n; // touches no module
+            if (k == 1) now.modules[1].params[0].second = 700.0 + n; // the automated knob itself
+            if (k == 2) now.modules[2].params.emplace_back("mix", 0.9 - 0.001 * n); // another knob of an automated module
+            if (k == 3) now.song.automation[0].points[1].v = 0.9 - 0.005 * n; // a curve
+            if (k == 4) now.cables[2] = cable("c", n % 16 < 8 ? "lp" : "dist", "out", "out", "in"); // a cable
+            if (k == 5) now.bpm = kBpm + n % 3;
+            if (k == 6) now = s; // undo
+            e.setSnapshot(now);
+        });
+    };
+    const Render kept = run(true), fresh = run(false);
+    CHECK(rms(fresh.left, 0, fresh.left.size()) > 0.01);
+    REQUIRE(kept.left.size() == fresh.left.size());
+    CHECK(kept.left == fresh.left);
+    CHECK(kept.right == fresh.right);
+}

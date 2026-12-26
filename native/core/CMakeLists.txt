@@ -109,6 +109,7 @@ if(PHASE_CORE_TESTS)
     tests/test_drums.cpp
     tests/test_engine.cpp
     tests/test_automation.cpp
+    tests/test_strip.cpp
     tests/test_rack_score.cpp
     tests/test_theory_bass.cpp
     tests/test_lead.cpp

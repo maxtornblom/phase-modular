@@ -148,7 +148,8 @@ constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "
                                    "stepseq", "seq16", "sliderseq", "metroseq", "quantizer", "coin", "twindrum", "randmem", "harmony", "multiseq",
                                    "swarm", "waveshelf", "choir", "weather", "hertz", "ceiling", "fourheads", "graincloud", "risefall", "roamer",
                                    "funnel", "gaterule", "fourhills", "stagepath", "gargle", "foldpair", "voiceprint", "stairwell", "frost", "bigair",
-                                   "howl", "chimebox", "pitchdust", "warmwash", "roundtape", "threemoons", "binder", "cloudlab", "stumble", "sendsteps" };
+                                   "howl", "chimebox", "pitchdust", "warmwash", "roundtape", "threemoons", "binder", "cloudlab", "stumble", "sendsteps",
+                                   "strip" };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == (size_t) ModuleType::unknown, "kNames must list every ModuleType");
 } // namespace
 
@@ -194,6 +195,7 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::transient:
         case ModuleType::width: return L(pFxLR);
         case ModuleType::distortion: return L(pDist);
+        case ModuleType::strip: return L(pFx);
         case ModuleType::bitcrusher: return L(pCrush);
         case ModuleType::fold: return L(pFold);
         case ModuleType::ringmod: return L(pRing);

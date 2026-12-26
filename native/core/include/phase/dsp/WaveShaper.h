@@ -44,9 +44,9 @@ class Oversampler2x
 {
 public:
     static constexpr int kTaps = 31;
-    /** Chromium's WaveShaperNode delays the oversampled signal by 128 frames (oversample '2x') or 192 ('4x'); the shorter
-     *  FIR here is padded with a plain delay to `totalLatency` so a dry + shaped parallel sum (master drive, distortion
-     *  mix) combs exactly as in the Web Audio engine. 0 = no padding (just the filter latency). */
+    /** (Kick and bass only, which are all driven. What blends dry and driven sound uses DrivenBlend below.) Chromium's WaveShaperNode delays the oversampled signal by 128 frames (oversample '2x') or 192 ('4x'); the shorter
+     *  FIR here is padded with a plain delay to `totalLatency` so a dry + shaped parallel sum combs exactly as in
+     *  the Web Audio engine. 0 = no padding (just the filter latency). */
     static constexpr int kChromium2x = 128, kChromium4x = 192;
 
     explicit Oversampler2x(int totalLatency = 0) : pad(std::max(0, totalLatency - (kTaps - 1) / 2))
@@ -124,5 +124,28 @@ private:
     std::array<double, kTaps> h {};
     Line up {}, down {};
     int upPos = 0, downPos = 0;
+};
+
+/** A driven sound to be mixed with the dry one: process() gives the driven sample and turns `x` into the dry one of the same moment. The
+ *  oversampling filters come out 15 frames late; without the same delay the two would cancel at some frequencies (this used to be 128 or
+ *  192 frames, as in a browser: a hole at 190 or 125 Hz, in the middle of kicks and basses). */
+class DrivenBlend
+{
+public:
+    float process(float& x, float in, const float* curve, int n) noexcept
+    {
+        const float y = shaper.process(in, curve, n);
+        const float late = line[(size_t) at];
+        line[(size_t) at] = x;
+        at = at + 1 == kLate ? 0 : at + 1;
+        x = late;
+        return y;
+    }
+
+private:
+    static constexpr int kLate = Oversampler2x::latencySamples();
+    Oversampler2x shaper;
+    std::array<float, (size_t) kLate> line {};
+    int at = 0;
 };
 } // namespace phase::dsp

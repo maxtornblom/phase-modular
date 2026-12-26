@@ -5,7 +5,7 @@ import { createModule, estimateHeight, newId } from '../patch';
 import type { Rng } from '../rng';
 import type { DrumPattern, ModuleState, ModuleType, Patch } from '../types';
 
-const CHANCE: Record<string, number> = { berlin: 0.75, industrial: 0.65, detroit: 0.5, acid: 0.65 };
+const CHANCE: Record<string, number> = { berlin: 0.75, industrial: 0.65, hardtechno: 0.85, hardgroove: 0.25, detroit: 0.5, acid: 0.65 };
 
 /** Does this take get one? (Asked before the rack is filled up, which leaves room for it.) */
 export const wantsRumble = (g: Genre, rng: Rng): boolean => rng.chance(CHANCE[g.family ?? g.id] ?? 0);

@@ -19,6 +19,7 @@ Item {
     signal moved(real v)
     signal pressedDown
     signal released
+    property bool ownMenu: true              // false: the right button is for what the knob sits on
     signal menuRequested(real sx, real sy)   // right button: the owner opens the knob's menu
     property bool automated: false           // a dot in the corner
     // a dial for panels with a face of their own: a light cap of this radius with tick marks around it (0 = the arc knob)
@@ -189,7 +190,7 @@ Item {
     MouseArea {
         id: area
         anchors.fill: parent
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        acceptedButtons: root.ownMenu ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
         hoverEnabled: true
         cursorShape: Qt.SizeVerCursor
         ToolTip.visible: containsMouse && !pressed && root.help !== ""

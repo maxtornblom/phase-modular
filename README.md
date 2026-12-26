@@ -15,18 +15,18 @@ PHASE is a free random rack generator for modular music. Pick a style, press Ran
 - **Lines with phrases** — bass and lead play two- or four-bar phrases with an answer and a turn at the end, on instruments picked per style; hard styles can add a rumble under the kick
 - **Sections that develop** — the arrangement does not just drop parts out: later sections answer the tune and lift the drums, strips and breaks thin them, and fills lead from one section to the next. Every version follows the part itself, so a knob you turn or a step you edit is heard in all of them
 - **Tidy racks** — every module is the same height and stands in rows like a hardware rack: clock and sequencers on top, each voice next to its effects, output last. Press T (or the Tidy button) to sort a rack you patched yourself
-- **Knob automation** — right click any knob and choose Automate: a lane opens in the Arrange view where you draw the curve (click to add points, drag to move, double click to delete, hold points for steps). The knob follows it while the song plays and in exports, and dragging the knob by hand overrides it until you let go
+- **Knob automation** — right click any knob and choose Automate: a lane opens in the Arrange view where you draw the curve (click to add points, drag to move, double click to delete, hold points for steps). The knob follows it while the song plays and in exports, and dragging the knob by hand overrides it until you let go. The mixer and the master can be automated too, and their faders and knobs move along
 - **One-click generation** — Random builds a complete patch biased toward the selected genre, and makes it move: an arrangement of sections (groove, full, break, drop, strip, sized per genre) that drops parts out and brings them back, slow 4-8 bar filter sweeps, livelier pattern variation, and in many styles an extra layer from the modular modules (a Euclid polyrhythm on Perc Quad, a Chord Arp pluck through a low pass gate and stereo delay, or a sweeping noise texture). An arrangement you made yourself is kept; turn the song off to loop the rack
 - **Modular rack** — drums, bass, lead, pad, sequencer, LFO, and effects modules connected by virtual cables
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
 - **Cables** — each in its own colour (or coloured by signal), hanging or tidied into lanes between the rows
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
-- **Genres** — 25 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
+- **Genres** — 31 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
 - **Export** — mix, per-part stems, per-rack stems or MIDI; 16 or 24 bit WAV, rendered faster than real time in the background
-- **Arrange** — build a track from parts (name, bars) with per-part mutes for drums, bass, lead and pad; Auto-arrange builds one from the rack; recording can capture the whole arrangement
+- **Arrange** — clips per part on a timeline with named sections: move, copy, trim, split and fade them, give a clip its own variation, loop a stretch. Auto-arrange builds the whole song from the rack
 - **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on Random), interface (knob sensitivity, cable style, meters, sound display), light and dark theme, autosave
-- **Mixer** — a strip per part with dB fader and meter, variations, on/off and solo, and a master chain you can patch like any rack
-- **Rack tabs, notes, saved parts and racks, style manager** — several racks on one clock, notes pinned on the canvas, your own styles
+- **Mixer** — a strip per part and per rack with dB fader, meter, pan, EQ, compressor and sends to a shared reverb and delay, variations, on/off and solo, and a master chain you can patch like any rack
+- **Rack tabs, notes, saved parts and racks, style manager** — several racks on one clock, each with a name and a level, notes pinned on the canvas, your own styles
 - **Save / load patches** — JSON patch files preserve the full rack state
 - **Stereo mixes** — generated racks pan hats, percussion and leads and run most delays, choruses and reverbs in stereo; kick, bass and the drum kit stay centred. A pan survives a mono effect after it
 - **Panels like hardware** — every module is a metal front panel with fluted knobs, switches and chrome jacks, the outputs on a field of their own. Filter curves, step grids and tempo show on small orange displays
@@ -65,21 +65,27 @@ PHASE is a free random rack generator for modular music. Pick a style, press Ran
 | Acid Techno | 130–140 | TB-303-style acid bass with slides and resonant filter sweeps |
 | Deep House | 118–124 | Heavily swung house drums, chord stabs, chorus and reverb |
 | Progressive House | 122–128 | Rolling and pulsing bass, arpeggios, filter sweeps on the bass |
+| House | 120–126 | Four on the floor with the clap on 2 and 4, a shaker, a warm round bass and offbeat chord stabs, two to four chords |
 | Trance | 136–142 | Offbeat open hats, pulsing bass, arpeggios, harmonic minor |
+| Psytrance | 138–146 | A short kick with the bass on the three 16ths between, twisting acid, FM and howling leads, zaps, one chord |
 | Hardstyle | 150–160 | Distorted kicks with a tuned tail that follows the chords, reverse bass, supersaw anthems |
+| Hard Techno | 148–158 | A short overdriven kick on every beat over a loud rumble, screeching stabs and riffs, mostly one chord |
+| Tech House | 124–130 | Swung, dry drums with the clap on 2 and 4, a short bouncing bass, stabs and riffs, one or two chords |
+| Hard Groove | 135–145 | Rolling toms, congas and ride over accented sixteenths, rolling bass, one chord |
 | Ambient | 80–100 | Sparse drums in half the patches, sub bass, swelling pads, lots of reverb |
 | Synth Pop | 110–124 | Pop drum machine, octave and 8th-note bass, melodic leads |
 | Electro | 120–132 | Syncopated 808-style kicks, arpeggiated bass |
 | Motorik | 116–130 | Steady Neu!-style beat, driving 8th-note bass, major and mixolydian |
 | Italo Disco | 116–126 | Four-on-the-floor with tom fills, octave bass, melodic leads |
 | Minimal Wave | 100–120 | Motorik, electro or synth-pop drums, square and triangle waves, phrygian |
-| Drum & Bass | 160–175 | Jungle and broken breakbeats, reese bass |
+| Drum & Bass | 165–175 | Jungle and broken breakbeats, reese bass |
 | UK Garage | 130–136 | Swung 2-step drums, syncopated stepbass |
 | EBM | 125–145 | Marching kick patterns, driving 8th-note bass, distortion |
 | Big Beat | 110–130 | Breakbeats, distortion and flanger, blues scale |
 | Krautrock | 108–128 | Kraftwerk-style machine beats, octave-jumping sequenced bass, bar-locked melodic cells, no swing or per-bar variation |
 | Dub | 68–82 | One-drop and steppers drums, round bass lines with holes in them, bright stabs in long regenerating delay and reverb |
 | Berlin Techno | 128–140 | Dark, hypnotic and rolling, long chord changes, distortion, phrygian |
+| Dub Techno | 116–124 | Soft deep kick, one minor chord stab into a long echo and a big dark room, deep sub, very sparse hats |
 | Chaos | 90–180 | Glitchy and unstable: broken breaks, random note dropping, fast wild LFOs, bitcrusher, locrian and blues |
 | Any (no rules) | 60–200 | Free-form: a random pile of sources and effects wired at random, knobs anywhere in their range, every scale |
 | Modular | 100–140 | Free-form but musical: a clock, a few sources, effects and LFOs patched at random, mostly minor scales |

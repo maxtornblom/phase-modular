@@ -3,6 +3,7 @@ import { addLayers, addTransitions, addMotion, addSong } from './evolve';
 import { finish, finishFree } from './finish';
 import { getGenre, type Genre } from '../genres';
 import { SPECS } from '../moduleSpecs';
+import { idFits } from '../strips';
 import { tidy } from '../layout';
 import { cableKey, createModule, estimateHeight, newId, unstack } from '../patch';
 import { deskOf, dissolvePart } from '../parts';
@@ -10,11 +11,11 @@ import { Rng } from '../rng';
 import type { Cable, ModuleState, ModuleType, NotePattern, Patch } from '../types';
 import { generateProgression } from './melodic';
 import { crowding, type Tonal } from './lines';
-import { hardKick, isHardstyle, kickChain, kickTune } from './hardstyle';
+import { hardKick, hardTechnoKick, isHardstyle, isHardTechno, kickChain, kickTune } from './hardstyle';
 import { bestOf, musicality } from './phrases';
 import { generateAcidLine, randomizeModule, regeneratePattern } from './params';
 import { addBreak, breaks } from './breaks';
-import { addRumble, wantsRumble } from './rumble';
+import { addRumble, kickPitch, wantsRumble } from './rumble';
 import { dress, dressRack } from './sounds';
 
 const COL = { ctl: 40, srcA: 250, srcB: 620, fx1: 960, fx2: 1190, out: 1420 };
@@ -104,6 +105,27 @@ class Builder {
     }
     this.connect(cur, 'out', out, 'in');
   }
+}
+
+/** Where the chord stabs fall in a bar: never on a beat. */
+const HOUSE_STABS = [[2, 6, 10, 14], [3, 6, 11, 14], [2, 7, 10], [3, 6, 10, 14], [2, 5, 10, 13], [3, 7, 10, 14]];
+
+/** Writes the chord rhythm of house (a figure of one or two bars) or dub techno (one stab every bar or two) into a Sequencer. */
+function stabs(seq: ModuleState, pad: ModuleState, fam: string, rng: Rng): void {
+  const dub = fam === 'dubtechno';
+  let hits: number[];
+  let length = 16;
+  if (dub) {
+    length = rng.pick([16, 32, 32]);
+    hits = [rng.pick([2, 3, 6, 10, 11, 14])];
+  } else {
+    const a = rng.pick(HOUSE_STABS);
+    length = rng.chance(0.5) ? 32 : 16;
+    hits = length === 32 ? [...a, ...rng.pick(HOUSE_STABS).map((s) => s + 16)] : a;
+  }
+  const steps = Array.from({ length }, (_, s) => ({ w: hits.includes(s) ? 1 : 0, deg: 0, oct: 0, len: dub ? 3 : 1, acc: false, slide: false }));
+  seq.params = { ...seq.params, length: String(length), mode: 'melodic', rhythm: 'free', density: 1, prob: 0, evolve: 0, octave: Number(pad.params.octave), gate: dub ? 1.2 : 0.6 };
+  seq.pattern = { kind: 'notes', length, steps };
 }
 
 /** 'any' style: move about a third of the knobs to a random spot in their full range (levels, resonance, drive and feedback stay musical). */
@@ -271,7 +293,7 @@ function fitLines(p: Patch, rng: Rng): Patch {
 }
 
 /** Styles that live on the bottom octave. */
-const DEEP = ['detroit', 'berlin', 'industrial', 'electro', 'trance', 'minimal', 'melodic', 'proghouse', 'dnb', 'ukg', 'hardstyle'];
+const DEEP = ['detroit', 'berlin', 'industrial', 'electro', 'trance', 'minimal', 'melodic', 'proghouse', 'dnb', 'ukg', 'hardstyle', 'hardtechno', 'techhouse', 'hardgroove', 'psytrance', 'dubtechno'];
 /** Puts the root of a bass where a sub sits, 41 to 78 Hz: the upper keys go down an octave, and their octave-below oscillator with them
  *  nearly out, which would only be felt as mud there. */
 function depth(p: Patch, m: ModuleState): ModuleState['params'] {
@@ -321,7 +343,7 @@ function withLanes(p: Patch, was: ModuleState): Patch {
   if (!p.song.automation) return p;
   const now = p.modules.find((m) => m.id === was.id)!;
   const ids = new Set(p.modules.map((m) => m.id));
-  const automation = p.song.automation.filter((l) => ids.has(l.module)).map((l) => {
+  const automation = p.song.automation.filter((l) => idFits(l.module, (id) => ids.has(id))).map((l) => {
     const [a, b, d] = [was.params[l.param], now.params[l.param], SPECS[now.type].params.find((x) => x.id === l.param)];
     if (l.module !== was.id || typeof a !== 'number' || typeof b !== 'number' || a <= 0 || !d || d.min === undefined || d.max === undefined) return l;
     return { ...l, points: l.points.map((pt) => ({ ...pt, v: Math.round(Math.min(d.max!, Math.max(d.min!, (pt.v * b) / a)) * 1000) / 1000 })) };
@@ -370,8 +392,8 @@ function splitAcid(p: Patch, rng: Rng): Patch {
   return { ...p, modules: all, cables };
 }
 
-const HARD_KITS = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'hardstyle'];
-const DEEP_KITS = ['dub', 'minimal', 'deephouse', 'ambient', 'krautrock'];
+const HARD_KITS = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'hardstyle', 'hardtechno', 'hardgroove'];
+const DEEP_KITS = ['dub', 'minimal', 'deephouse', 'ambient', 'krautrock', 'dubtechno'];
 const KIT_PORT: Record<string, string> = { kick: 'bd', snare: 'sd', clap: 'cp', chh: 'ch', ohh: 'oh', perc: 'pc' };
 
 /** Sometimes plays a generated drum machine as separate voices instead, the way a modular rack does it: a drum
@@ -382,23 +404,27 @@ function splitKit(p: Patch, g: Genre, rng: Rng, often = 1): Patch {
   const fam = g.family ?? g.id;
   const chance = isHardstyle(g) ? 1 : HARD_KITS.includes(fam) ? 0.6 : DEEP_KITS.includes(fam) ? 0.5 : 0.35;
   const drums = p.modules.find((m) => m.type === 'drums' && !m.locked && m.rack !== 'master');
-  if (!drums || !rng.chance(chance * often)) return p; // (`often`: less in a rack that gets a rumble too, which is large enough)
+  // (`often`: less in a rack that gets a rumble too, which is large enough; hard techno needs its kick chain either way)
+  if (!drums || !rng.chance(isHardTechno(g) ? 1 : chance * often)) return p;
   const R = (a: number, b: number) => Math.round(rng.range(a, b) * 1000) / 1000;
   const dp = drums.params as Record<string, number | string | boolean>;
   const num = (k: string, d: number) => (typeof dp[k] === 'number' ? (dp[k] as number) : d);
   const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
   const pattern = drums.pattern as { length?: number; lanes?: Record<string, { w: number[] }> } | undefined;
   const used = (lane: string) => !pattern?.lanes || (pattern.lanes[lane]?.w ?? []).some((w) => w > 0);
-  const kickType: ModuleType = HARD_KITS.includes(fam) ? 'hardkick' : DEEP_KITS.includes(fam) ? 'deepkick' : rng.chance(0.5) ? 'deepkick' : 'kick';
+  const kickType: ModuleType = HARD_KITS.includes(fam) ? 'hardkick' : DEEP_KITS.includes(fam) || fam === 'psytrance' ? 'deepkick' : rng.chance(0.5) ? 'deepkick' : 'kick';
   const tune = num('kickTune', 46), kdec = num('kickDecay', 0.5), kdrv = num('kickDrive', 0.2);
   const hatTune = R(0.3, 0.7);
-  const chain = isHardstyle(g) ? kickChain(p, rng) : undefined;
+  // (the kit's kick rings a little longer than the drum machine's, but not where the style keeps its own length)
+  const ownKick = ['techhouse', 'hardgroove', 'house', 'psytrance', 'dubtechno'].includes(fam);
+  const chain = isHardstyle(g) || isHardTechno(g) ? kickChain(p, rng, isHardTechno(g)) : undefined;
   const voice = (lane: string): [ModuleType, Record<string, number | string>] => {
     switch (lane) {
       case 'kick':
+        if (chain && isHardTechno(g)) return ['hardkick', hardTechnoKick(rng, kickPitch(p.key)) as Record<string, number>];
         if (chain) return ['hardkick', hardKick(rng, kickTune(p, chain)) as Record<string, number>];
-        if (kickType === 'hardkick') return ['hardkick', { pitch: clamp(tune, 35, 80), punch: R(0.4, 0.8), ptime: R(0.015, 0.05), decay: clamp(kdec * 1.1, 0.2, 2), dist: fam === 'industrial' ? R(0.5, 0.9) : R(0.2, 0.6), tailAt: R(0.012, 0.03), tailTone: R(400, 1500), clip: R(0.1, 0.5), level: 1 }];
-        if (kickType === 'deepkick') return ['deepkick', { tune: clamp(tune, 30, 70), sweep: R(0.3, 0.7), pdecay: R(0.03, 0.1), decay: clamp(kdec * 1.3, 0.15, 2.5), click: R(0.1, 0.5), drive: clamp(kdrv * 0.6, 0, 1), level: 1 }];
+        if (kickType === 'hardkick') return ['hardkick', { pitch: clamp(tune, 35, 80), punch: R(0.4, 0.8), ptime: R(0.015, 0.05), decay: clamp(kdec * (ownKick ? 1 : 1.1), 0.2, 2), dist: fam === 'industrial' ? R(0.5, 0.9) : R(0.2, 0.6), tailAt: R(0.012, 0.03), tailTone: R(400, 1500), clip: R(0.1, 0.5), level: 1 }];
+        if (kickType === 'deepkick') return ['deepkick', { tune: clamp(tune, 30, 70), sweep: R(0.3, 0.7), pdecay: R(0.03, 0.1), decay: clamp(kdec * (ownKick ? 1 : 1.3), 0.15, 2.5), click: fam === 'psytrance' ? R(0.55, 0.85) : R(0.1, 0.5), drive: clamp(kdrv * 0.6, 0, 1), level: 1 }];
         return ['kick', { tune: clamp(tune, 35, 80), decay: clamp(kdec, 0.1, 1.2), drive: kdrv, level: 1 }];
       case 'snare':
         return ['asnare', { tune: R(160, 240), decay: R(0.15, 0.3), snappy: R(0.4, 0.8), tone: num('snareTone', 0.5), drop: R(0.1, 0.5), level: 0.6 }];
@@ -554,12 +580,34 @@ function buildRack(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleTy
     if (reverb) fx.push(reverb);
     b.chain(src.lead, fx, out);
   }
+  const fam = g.family ?? g.id;
   if (src.pad) {
     const fx: ModuleState[] = [];
     if (fxOn('chorus')) fx.push(b.get('chorus', COL.fx1));
+    // dub techno's chord goes dark and into a long echo (the lead, which would have used them, is not there)
+    if (fam === 'dubtechno') {
+      if (fxOn('lowpass')) fx.push((filterForLfo = b.get('lowpass', COL.fx1)));
+      fx.push(b.get('eq', COL.fx1)); // (the pad's knob only goes to full: the body of the stab is lifted here)
+      if (fxOn('delay')) fx.push(b.get('delay', COL.fx1));
+    }
     if (duckOn) fx.push(b.get('duck', COL.fx2));
     if (reverb) fx.push(reverb);
     b.chain(src.pad, fx, out);
+  }
+
+  // house and dub techno: the chords are the hook, played in a written offbeat rhythm
+  if (src.pad && (fam === 'house' || fam === 'dubtechno') && !src.pad.locked && !b.hasIn(src.pad, 'note')) {
+    const seq = b.fresh('sequencer', COL.ctl);
+    stabs(seq, src.pad, fam, rng);
+    b.connect(clock, 'out', seq, 'clk');
+    b.connect(seq, 'nout', src.pad, 'note');
+    // a warm held chord behind the stabs, some of the time
+    if (fam === 'house' && rng.chance(0.35)) {
+      const warm = b.fresh('pad', COL.srcB);
+      warm.params = { ...warm.params, movement: 'sustain', wave: rng.pick(['triangle', 'saw']), attack: 0.6, release: 1.5, cutoff: Math.round(rng.range(700, 1400)), level: Math.round(rng.range(0.2, 0.28) * 100) / 100 };
+      b.connect(clock, 'out', warm, 'clk');
+      b.chain(warm, reverb ? [reverb] : [], out);
+    }
   }
 
   // sequencer drives the lead or adds a percussion layer

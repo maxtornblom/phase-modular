@@ -1,4 +1,6 @@
 // Patch construction, ids, validation and (de)serialization.
+import { REST, hasRest, soundingTracks } from './audible';
+import { cleanChannel, cleanFx, mixerWith } from './channels';
 import { PANEL_H, SPECS, defaultParams } from './moduleSpecs';
 import { defaultSong, normalizeSong } from './song';
 import type { Cable, ModuleState, ModuleType, Patch, Rack, RackNote, Variant } from './types';
@@ -106,9 +108,10 @@ export function parsePatch(json: string): Patch {
     modules,
     cables,
     ...(racks.length ? { racks } : {}),
+    ...(typeof raw.firstRack === 'string' && raw.firstRack.trim() ? { firstRack: raw.firstRack.trim().slice(0, 40) } : {}),
     ...parseNotes(p.notes),
     song: normalizeSong(p.song, ids, new Map(modules.map((m) => [m.id, m.type]))),
-    ...parseMixer(p.mixer, ids),
+    ...parseMixer(p.mixer, ids, { modules, cables }),
   };
 }
 
@@ -133,11 +136,13 @@ function parseVariants(raw: unknown): { variants: Variant[] } | Record<string, n
   return variants.length ? { variants } : {};
 }
 
-function parseMixer(raw: unknown, ids: Set<string>): { mixer: NonNullable<Patch['mixer']> } | Record<string, never> {
+function parseMixer(raw: unknown, ids: Set<string>, p: Pick<Patch, 'modules' | 'cables'>): { mixer: NonNullable<Patch['mixer']> } | Record<string, never> {
   if (!isObj(raw)) return {};
-  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && ids.has(x)) : []);
-  const mixer = { off: list(raw.off), solo: list(raw.solo) };
-  return mixer.off.length || mixer.solo.length ? { mixer } : {};
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && (ids.has(x) || x === REST)) : []);
+  const strips = new Set([...soundingTracks(p).map((m) => m.id), ...(hasRest(p) ? [REST] : []), ...[...ids].filter((id) => id.startsWith('rack:'))]);
+  const channels = Object.entries(isObj(raw.channels) ? raw.channels : {}).flatMap(([id, c]) => (strips.has(id) && Object.keys(cleanChannel(c)).length ? [[id, cleanChannel(c)]] : []));
+  const mixer = mixerWith(undefined, { off: list(raw.off), solo: list(raw.solo), channels: Object.fromEntries(channels), fx: cleanFx(raw.fx) });
+  return mixer.off.length || mixer.solo.length || mixer.channels || mixer.fx ? { mixer } : {};
 }
 
 function clampNum(v: unknown, lo: number, hi: number, def: number): number {

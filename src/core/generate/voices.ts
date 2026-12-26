@@ -3,7 +3,8 @@ import { createModule, estimateHeight, newId } from '../patch';
 import type { ModuleState, ModuleType, Patch } from '../types';
 import type { Rng } from '../rng';
 import { getGenre } from '../genres';
-import { hardKick, isHardstyle, tailPitch } from './hardstyle';
+import { hardKick, hardTechnoKick, isHardstyle, isHardTechno, tailPitch } from './hardstyle';
+import { kickPitch } from './rumble';
 
 export type VoicePart = 'kick' | 'snare' | 'clap' | 'hat' | 'perc' | 'atmos';
 
@@ -82,7 +83,8 @@ export function addVoice(p: Patch, voice: VoicePart, rng: Rng): Patch {
     perc: { steps: rng.pick([7, 9, 11, 13, 16]), pulses: rng.int(3, 5), rotate: rng.int(0, 5), prob: R(0.75, 1) },
   };
   const sound: Record<Exclude<VoicePart, 'atmos'>, [ModuleType, Record<string, number | string | boolean>]> = {
-    kick: isHardstyle(getGenre(p.genre)) ? ['hardkick', hardKick(rng, tailPitch(p.key)) as Record<string, number>] : ['deepkick', {}],
+    kick: isHardstyle(getGenre(p.genre)) ? ['hardkick', hardKick(rng, tailPitch(p.key)) as Record<string, number>]
+      : isHardTechno(getGenre(p.genre)) ? ['hardkick', hardTechnoKick(rng, kickPitch(p.key)) as Record<string, number>] : ['deepkick', {}],
     snare: ['asnare', { level: R(0.5, 0.65) }],
     clap: ['aclap', { level: R(0.45, 0.6) }],
     hat: ['metal', { metalMode: rng.pick(['closed', 'closed', 'open']), tune: R(0.5, 0.9), decay: R(0.08, 0.3), tone: R(0.6, 0.9), level: R(0.34, 0.46), pan: R(-0.5, 0.5) }],

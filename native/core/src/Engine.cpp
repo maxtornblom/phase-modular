@@ -159,6 +159,7 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::mixer: return NodeKind::mixer;
         case ModuleType::acid: return NodeKind::bass; // BassState / BassParams, played from `gate` / `cv`
         case ModuleType::width: return NodeKind::width;
+        case ModuleType::strip: return NodeKind::strip;
         case ModuleType::hardkick:
         case ModuleType::deepkick:
         case ModuleType::asnare:
@@ -423,6 +424,7 @@ struct Engine::Impl final : ModuleHost
         std::shared_ptr<DrumSeqState> drumseq;
         std::shared_ptr<MixerState> mixer;
         std::shared_ptr<WidthState> width;
+        std::shared_ptr<StripState> strip;
         std::shared_ptr<SynthDrumState> sdrum;
         std::shared_ptr<VcoState> vco;
         std::shared_ptr<AdsrState> adsr;
@@ -1074,6 +1076,19 @@ struct Engine::Impl final : ModuleHost
                 WidthParams { num(ms, "width", 1), num(ms, "bassHz", 120), num(ms, "haas", 0) });
             cm.width = lv.width;
         }
+        else if (cm.kind == NodeKind::strip)
+        {
+            auto p = std::make_unique<StripParams>();
+            const auto in = [&](const char* key, double def, double lo, double hi) { return std::clamp(finiteOr(num(ms, key, def), def), lo, hi); };
+            p->gain = in("gain", 1, 0, 8), p->pan = panClamp(num(ms, "pan", 0));
+            p->lowcut = in("lowcut", StripParams::kNoCut, StripParams::kNoCut, 2000);
+            p->low = in("low", 0, -24, 24), p->mid = in("mid", 0, -24, 24), p->high = in("high", 0, -24, 24);
+            p->midfreq = in("midfreq", 1000, 40, 16000), p->comp = in("comp", 0, 0, 1), p->sens = in("sens", 1, 0.01, 100);
+            p->fade = flag(ms, "fade");
+            if (p->pan != 0 || panHint.count(ms.id)) lv.panned = true;
+            cm.stripParams = std::move(p);
+            cm.strip = lv.strip;
+        }
         else if (cm.kind == NodeKind::vco)
         {
             auto p = std::make_unique<VcoParams>();
@@ -1611,7 +1626,7 @@ struct Engine::Impl final : ModuleHost
             cm.carryPan = lv.panState;
         }
         // the mixer has no PanState (its pan gains live in MixerState); `panned` marks it stereo below
-        if (cm.kind == NodeKind::mixer && lv.panned) cm.stereoOut = true;
+        if ((cm.kind == NodeKind::mixer || cm.kind == NodeKind::strip) && lv.panned) cm.stereoOut = true;
     }
 
     // ---------------- knob automation (message thread) ----------------
@@ -1666,7 +1681,34 @@ struct Engine::Impl final : ModuleHost
     }
 
     // stats of the last compileSet (tests / perf)
-    size_t autoFrameCount = 0, autoSlotCount = 0, autoSharedTracks = 0;
+    size_t autoFrameCount = 0, autoSlotCount = 0, autoSharedTracks = 0, autoKeptTracks = 0;
+
+    /** Frames kept from one compileSet to the next: a turned knob compiles its own module again, not hundreds of frames of all the others.
+     *  Only the pointer is taken over. The audio thread puts the base params back (restoreAutomation) before it leaves a graph for the next,
+     *  so what it lends out of shared frames is always whole; the message thread never looks into them. */
+    struct KeptFrames
+    {
+        ModuleSnapshot module;
+        std::vector<AutoLaneSnapshot> lanes;
+        uint32_t handle = 0, patternRev = 0;
+        bool panned = false;
+        size_t cap = 0;
+        std::shared_ptr<AutoFrames> f;
+    };
+    std::vector<KeptFrames> keptFrames, nextFrames; // of the last set / of the one being compiled
+    // what every frame may depend on besides its module: another value drops them all
+    struct { std::vector<CableSnapshot> cables; double sr = 0, bpm = 0; int64_t total = 0; } keptFor;
+    bool keepFrames = true; // (off in the test that compares)
+
+    static uint32_t patternRevOf(const CompiledModule& m) noexcept
+    {
+        if (m.bassParams) return m.bassParams->patternRev;
+        if (m.leadParams) return m.leadParams->patternRev;
+        if (m.drumsParams) return m.drumsParams->patternRev;
+        if (m.seqParams) return m.seqParams->patternRev;
+        if (m.drumseqParams) return m.drumseqParams->patternRev;
+        return 0;
+    }
 
     /**
      * Automation frames of graph `g` (compiled from `s`; `snaps[i]` = snapshot of module i). Runs after the cable pass
@@ -1725,6 +1767,31 @@ struct Engine::Impl final : ModuleHost
             // frames left in the set's budget (scene variants build their own): coarser slots when short
             if (autoFrameCount >= kAutoMaxSetFrames) continue;
             const size_t cap = std::min(kAutoMaxFrames, kAutoMaxSetFrames - autoFrameCount);
+            KeptFrames kept;
+            kept.module = ms;
+            for (const AutoLaneSnapshot* l : lanes) kept.lanes.push_back(*l);
+            kept.handle = base.handle;
+            kept.patternRev = patternRevOf(base);
+            kept.panned = live[ms.id].panned;
+            kept.cap = cap;
+            const bool keep = keepFrames && base.kind != NodeKind::reverb; // (a reverb's frames hold rooms from a cache of their own)
+            if (keep)
+            {
+                const auto same = [&](const KeptFrames& k) {
+                    return k.handle == kept.handle && k.patternRev == kept.patternRev && k.panned == kept.panned && k.cap == cap && k.module == kept.module && k.lanes == kept.lanes;
+                };
+                const auto old = std::find_if(keptFrames.begin(), keptFrames.end(), same);
+                if (old != keptFrames.end())
+                {
+                    t.f = kept.f = old->f;
+                    nextFrames.push_back(std::move(kept));
+                    autoFrameCount += t.f->frames.size();
+                    autoSlotCount += t.f->slot.size();
+                    ++autoKeptTracks;
+                    g.automation.push_back(std::move(t));
+                    continue;
+                }
+            }
             int stride = 1;
             while (total / stride > kAutoMaxSlots) stride *= 2;
             std::map<std::vector<double>, uint16_t> distinct;
@@ -1783,8 +1850,58 @@ struct Engine::Impl final : ModuleHost
             autoFrameCount += f->frames.size();
             autoSlotCount += f->slot.size();
             t.f = std::move(f);
+            if (keep)
+            {
+                kept.f = t.f;
+                nextFrames.push_back(std::move(kept));
+            }
             g.automation.push_back(std::move(t));
         }
+    }
+
+    std::map<int, std::shared_ptr<const std::vector<float>>> masterCurves; // of an automated DRIVE, by its step of kAutoCurveQuantum (at most 201)
+
+    /** The master's settings along the song. */
+    void buildMasterFrames(CompiledGraph& g, const PatchSnapshot& s)
+    {
+        if (!g.songActive()) return;
+        const char* const names[] = { "volume", "lowcut", "highcut", "drive", "glue" };
+        const double lo[] = { 0, 10, 1000, 0, 0 }, hi[] = { 1, 400, 20000, 1, 1 };
+        const AutoLaneSnapshot* lanes[5] = {};
+        bool any = false;
+        for (const AutoLaneSnapshot& l : s.song.automation)
+            if (l.module == "strip:master" && !l.points.empty()
+                && std::all_of(l.points.begin(), l.points.end(), [](const AutoPointSnapshot& p) { return std::isfinite(p.step) && std::isfinite(p.v); }))
+                for (int k = 0; k < 5; ++k)
+                    if (l.param == names[k] && !lanes[k]) lanes[k] = &l, any = true;
+        if (!any) return;
+        const double base[] = { g.masterVolume, g.master.lowcut, g.master.highcut, g.master.drive, g.master.glue };
+        auto f = std::make_unique<MasterFrames>();
+        const int64_t total = (int64_t) g.songTotal * 16;
+        while (total / f->stride > kAutoMaxSlots) f->stride *= 2;
+        std::map<std::array<double, 5>, uint16_t> distinct;
+        for (int64_t step = 0; step < total; step += f->stride)
+        {
+            std::array<double, 5> v;
+            for (size_t k = 0; k < 5; ++k) v[k] = lanes[k] ? std::clamp(automationValueAt(lanes[k]->points, (double) step), lo[k], hi[k]) : base[k];
+            const int drive = (int) std::lround(v[3] / kAutoCurveQuantum);
+            if (lanes[3]) v[3] = drive * kAutoCurveQuantum;
+            const auto [it, fresh] = distinct.try_emplace(v, (uint16_t) f->frames.size());
+            f->slot.push_back(it->second);
+            if (!fresh) continue;
+            MasterFrames::Frame m;
+            m.volume = v[0];
+            m.params.lowcut = v[1], m.params.highcut = v[2], m.params.drive = v[3], m.params.glue = v[4];
+            m.params.curve = g.master.curve;
+            if (lanes[3])
+            {
+                auto& c = masterCurves[drive];
+                if (!c) c = std::make_shared<const std::vector<float>>(dsp::shaperCurve(v[3] * 0.5, 0));
+                m.params.curve = c;
+            }
+            f->frames.push_back(std::move(m));
+        }
+        g.masterFrames = std::move(f);
     }
 
     CompiledGraph* compile(const PatchSnapshot& s, const CompiledGraph* share = nullptr,
@@ -1851,6 +1968,7 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::extra) lv.extra = std::make_shared<ExtraFxState>(cm.handle);
                 if (cm.kind == NodeKind::tone) lv.tone = std::make_shared<ToneGenState>(cm.handle);
                 if (cm.kind == NodeKind::width) lv.width = std::make_shared<WidthState>(cm.handle);
+                if (cm.kind == NodeKind::strip) lv.strip = std::make_shared<StripState>(cm.handle);
                 if (cm.kind == NodeKind::synthdrum) lv.sdrum = std::make_shared<SynthDrumState>(cm.handle);
                 if (cm.kind == NodeKind::vco) lv.vco = std::make_shared<VcoState>(cm.handle);
                 if (cm.kind == NodeKind::adsr) lv.adsr = std::make_shared<AdsrState>(cm.handle);
@@ -2069,6 +2187,16 @@ struct Engine::Impl final : ModuleHost
                 case NodeKind::bypass: m.stereoOut = anyStereo; break;
                 case NodeKind::silent: m.stereoOut = false; break;
                 case NodeKind::width: m.stereoOut = true; break;
+                case NodeKind::strip:
+                {   // a strip tells the effects behind it where its sound is, as a panned source does, or they would centre it
+                    const CompiledModule* src = m.audioInputs.size() == 1 ? &g->modules[(size_t) m.audioInputs[0]] : nullptr;
+                    m.carried = src && src->pan && src->stereoOut;
+                    if (m.carried || m.stereoOut) m.pan = m.carryPan;
+                    m.panPos = panClamp(m.stripParams->pan + (m.carried ? src->panPos : 0));
+                    m.stereoIn = anyStereo;
+                    m.stereoOut = m.stereoOut || anyStereo; // (already set when panned)
+                    break;
+                }
                 case NodeKind::tap: m.stereoOut = false; break;
                 case NodeKind::plug:
                     m.stereoOut = plugDef(m.type)->stereo;
@@ -2161,8 +2289,25 @@ struct Engine::Impl final : ModuleHost
                 if (pan && std::any_of(lane.points.begin(), lane.points.end(), [](const AutoPointSnapshot& p) { return panClamp(p.v) != 0; }))
                     panHint.insert(lane.module);
             }
-        autoFrameCount = autoSlotCount = autoSharedTracks = 0;
+        autoFrameCount = autoSlotCount = autoSharedTracks = autoKeptTracks = 0;
+        int64_t total = 0;
+        for (const SongPartSnapshot& part : s.song.parts) total += part.bars;
+        if (keptFor.sr != sr || keptFor.bpm != s.bpm || keptFor.total != total || !(keptFor.cables == s.cables))
+        {
+            keptFrames.clear();
+            keptFor.cables = s.cables;
+            keptFor.sr = sr;
+            keptFor.bpm = s.bpm;
+            keptFor.total = total;
+        }
+        nextFrames.clear();
+        struct Keep // the frames of this set are the ones the next can take over, however this one ends
+        {
+            Impl& i;
+            ~Keep() { i.keptFrames.swap(i.nextFrames); i.nextFrames.clear(); }
+        } keepAfter { *this };
         std::unique_ptr<CompiledGraph> root(compile(s));
+        buildMasterFrames(*root, s);
         if (s.scenes.empty()) return root.release();
         constexpr size_t kMaxScenes = 512;
         PatchSnapshot variant = s;
@@ -2208,7 +2353,9 @@ struct Engine::Impl final : ModuleHost
         if (transport.playing && lastStep >= 0) lendAutomation(*current, lastStep);
         const double now = timeOf(frame);
         modAdopt(*g, now, engineSeed);
-        masterBus.adopt(g->master, now);
+        masterLent = masterFrameAt(transport.playing && lastStep >= 0 ? lastStep : kAutoBase);
+        masterWaits = false;
+        masterBus.adopt(masterNow(), now);
         for (CompiledModule& m : current->modules)
         {
             adoptParams(m, g->bpm, now);
@@ -2267,7 +2414,7 @@ struct Engine::Impl final : ModuleHost
         if (!masterInit)
         {
             masterInit = true;
-            masterGain = g->masterVolume * g->masterVolume;
+            masterGain = masterVolumeNow() * masterVolumeNow();
         }
         if (pendingPlay) doPlay(timeOf(frame));
     }
@@ -2313,7 +2460,8 @@ struct Engine::Impl final : ModuleHost
         for (int idx : g.audioOrder)
         {
             CompiledModule& m = g.modules[(size_t) idx];
-            if (m.carried && !m.audioInputs.empty()) m.panPos = g.modules[(size_t) m.audioInputs[0]].panPos;
+            if (m.carried && !m.audioInputs.empty()) m.panPos = panClamp(g.modules[(size_t) m.audioInputs[0]].panPos + (m.strip ? m.stripParams->pan : 0));
+            else if (m.strip) m.panPos = panClamp(m.stripParams->pan);
         }
     }
 
@@ -2346,6 +2494,28 @@ struct Engine::Impl final : ModuleHost
         }
         if (any) refreshCarriedPans(g); // a frame's own panPos is 0 on a carried effect: re-derive from the source
         return any;
+    }
+
+    // ---- the master's knobs, turned by the song (MasterFrames of the root graph; all scenes share the master) ----
+    int masterLent = -1; // the frame that plays (-1: the knobs as they stand)
+    int masterNext = -1; // ... and the one that follows at masterNextAt, on that very sample (if masterWaits)
+    bool masterWaits = false;
+    double masterNextAt = 0;
+    int masterFrameAt(int64_t step) const noexcept
+    {
+        const MasterFrames* f = currentRoot ? currentRoot->masterFrames.get() : nullptr;
+        const int64_t ss = !f || step == kAutoBase ? -1 : currentRoot->songStepAt(step, songOrigin);
+        if (ss < 0) return -1;
+        const auto k = (size_t) (ss / f->stride);
+        return k < f->slot.size() ? f->slot[k] : -1;
+    }
+    const MasterParams& masterNow() const noexcept { return masterLent >= 0 ? currentRoot->masterFrames->frames[(size_t) masterLent].params : currentRoot->master; }
+    double masterVolumeNow() const noexcept { return masterLent >= 0 ? currentRoot->masterFrames->frames[(size_t) masterLent].volume : currentRoot->masterVolume; }
+    void turnMaster(int64_t step, double at) noexcept
+    {
+        masterNext = masterFrameAt(step);
+        masterWaits = masterNext != masterLent;
+        masterNextAt = at;
     }
 
     /** Put the base params back into g's automated modules (stop, leaving a scene graph, graph swap). No adopt. */
@@ -2403,6 +2573,7 @@ struct Engine::Impl final : ModuleHost
         lastStep = from - 1;
         if (const int sc = currentRoot->sceneAtStep(from, songOrigin); sc != curScene) switchScene(sc, now, from);
         lendAutomation(*current, from, now);
+        turnMaster(from, now);
         for (int ti : current->tracks)
             {
                 TrackState& st = *current->modules[(size_t) ti].track;
@@ -2442,7 +2613,7 @@ struct Engine::Impl final : ModuleHost
         pendingPlay = false;
         resumeStep = std::max<int64_t>(lastStep, 0);
         transport.stop();
-        if (current) lendAutomation(*current, kAutoBase, now); // stopped: the automated knobs go back to their base values
+        if (current) lendAutomation(*current, kAutoBase, now), turnMaster(kAutoBase, now); // stopped: the automated knobs go back to their base values
         if (current)
             for (int ti : current->tracks)
             {
@@ -2531,6 +2702,7 @@ struct Engine::Impl final : ModuleHost
         lastStep = g;
         if (const int want = currentRoot->sceneAtStep(g, songOrigin); want != curScene) switchScene(want, std::max(chunkNow, time - kGateLead), g);
         lendAutomation(*current, g, std::max(chunkNow, time - kGateLead));
+        turnMaster(g, std::max(chunkNow, time - kGateLead));
         CompiledGraph& G = *current;
         const int64_t bar = g >= 0 ? g / 16 : -((-g + 15) / 16);
         if (bar != lastBar)
@@ -2988,6 +3160,11 @@ struct Engine::Impl final : ModuleHost
                         sumInputsStereo(G, m, n);
                         m.width->process(m.buf, m.bufR, n, grid, frame);
                         break;
+                    case NodeKind::strip:
+                        if (m.stereoOut) sumInputsStereo(G, m, n);
+                        else sumInputs(G, m, n);
+                        m.strip->process(*m.stripParams, m.buf, m.stereoOut ? m.bufR : nullptr, m.stereoIn, n, grid, frame);
+                        break;
                     case NodeKind::bypass:
                     case NodeKind::output:
                         if (m.stereoOut) sumInputsStereo(G, m, n);
@@ -3019,7 +3196,7 @@ struct Engine::Impl final : ModuleHost
                     }
                 }
                 // a panned source: split its mono render into L / R (the DSP classes stay mono)
-                if (m.pan && m.stereoOut) m.pan->apply(m.panPos, m.buf, m.bufR, n, grid);
+                if (m.pan && m.stereoOut && !m.strip) m.pan->apply(m.panPos, m.buf, m.bufR, n, grid);
             }
             collectGates(G);
         }
@@ -3030,12 +3207,26 @@ struct Engine::Impl final : ModuleHost
         {
             const float hr = gMasterHeadroom.load(std::memory_order_relaxed);
             for (int i = 0; i < n; ++i) { mixL[i] *= hr; mixR[i] *= hr; }
-            masterBus.processStereo(mixL, mixR, n, grid, frame);
+        }
+        int turnAt = n; // where in this chunk the song turns the master
+        if (masterWaits && current)
+            for (int i = 0; i < n && turnAt == n; ++i)
+                if (grid.at(frame + i) >= masterNextAt) turnAt = i;
+        const bool bus = !gMasterBypass.load(std::memory_order_relaxed);
+        const double mWas = current ? masterVolumeNow() * masterVolumeNow() : masterGain;
+        if (bus && turnAt > 0) masterBus.processStereo(mixL, mixR, turnAt, grid, frame);
+        if (turnAt < n)
+        {
+            masterLent = masterNext, masterWaits = false;
+            masterBus.adopt(masterNow(), grid.at(frame + turnAt));
+            if (frame + turnAt == 0) masterGain = masterVolumeNow() * masterVolumeNow(); // (nothing was heard yet: no glide from the knob)
+            if (bus) masterBus.processStereo(mixL + turnAt, mixR + turnAt, n - turnAt, grid, frame + turnAt);
         }
         const double k = std::exp(-dt / kMasterTc);
-        const double mTarget = current ? current->masterVolume * current->masterVolume : masterGain;
+        const double mNow = current ? masterVolumeNow() * masterVolumeNow() : masterGain;
         for (int i = 0; i < n; ++i)
         {
+            const double mTarget = i < turnAt ? mWas : mNow;
             masterGain = mTarget + (masterGain - mTarget) * k;
             monitorGain = monitorTarget + (monitorGain - monitorTarget) * k;
             const float preL = (float) (mixL[i] * masterGain); // export / analyser tap point (pre-monitor)
@@ -3230,6 +3421,18 @@ void Engine::moduleMeters(std::vector<std::pair<std::string, float>>& out) const
         if (lv.compressor) out.emplace_back(id, lv.compressor->reduction());
 }
 
+void Engine::stripPeaks(std::vector<StripPeak>& out)
+{
+    out.clear();
+    for (const auto& [id, lv] : impl->live)
+    {
+        if (!lv.strip) continue;
+        StripPeak p { &id, 0, 0 };
+        lv.strip->takePeaks(p.l, p.r);
+        out.push_back(p);
+    }
+}
+
 TransportView Engine::transport() const
 {
     const Impl& I = *impl;
@@ -3265,6 +3468,8 @@ MeterView Engine::meters() const
 int Engine::activeVoices() const { return impl->voiceCount.load(std::memory_order_relaxed); }
 uint64_t Engine::droppedActivity() const { return impl->dropped.load(std::memory_order_relaxed); }
 void Engine::collectGarbage() { impl->collect(); }
+void Engine::keepAutomationFramesForTests(bool on) { impl->keepFrames = on; }
+
 Engine::AutomationStats Engine::automationStats() const
 {
     return AutomationStats { impl->autoFrameCount, impl->autoSlotCount, impl->autoSharedTracks };

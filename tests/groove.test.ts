@@ -66,8 +66,9 @@ describe('lines', () => {
         if (m?.pattern?.kind !== 'notes' || fed(p, m)) continue;
         all++;
         if (m.pattern.length > 16) long++;
-        expect(pitches(m.pattern), `${id} ${type} ${tonal.scale}`).toBeGreaterThan(1);
-        if (type === 'bass' && even(m.pattern) && id !== 'krautrock') flat++;
+        // (psytrance rolls on the root: that is its bass)
+        if (!(type === 'bass' && id === 'psytrance')) expect(pitches(m.pattern), `${id} ${type} ${tonal.scale}`).toBeGreaterThan(1);
+        if (type === 'bass' && even(m.pattern) && id !== 'krautrock' && id !== 'psytrance') flat++;
       }
     }
     expect(long).toBe(all);
@@ -154,7 +155,7 @@ describe('the rumble', () => {
         const knob = p && mixKnobs(p).find((k) => k.role === 'rumble');
         if (!p || !knob) continue;
         seen++;
-        expect(['berlin', 'detroit', 'acid', 'industrial']).toContain(id);
+        expect(['berlin', 'detroit', 'acid', 'industrial', 'hardtechno', 'hardgroove']).toContain(id);
         const low = p.modules.find((m) => m.type === 'lowpass' && (m.params.cutoff as number) < 150)!;
         const duck = p.modules.find((m) => m.type === 'duck' && p.cables.some((c) => c.from.module === low.id && c.to.module === m.id))!;
         const kicks = p.cables.filter((c) => c.to.module === knob.module && c.to.port === 'trig').map((c) => c.from);

@@ -1,74 +1,76 @@
 import QtQuick
 
-// A dB fader like the web Mixer's: travel is linear in dB (top 0 dB, bottom -60 dB, the very bottom is silence), a dB
-// scale on the left, a cap on a slot, the stereo level on the right. Drag (Shift = fine), wheel, double-click = 0 dB.
+// A dB fader with its scale and the stereo meter beside it, all three on one scale up to +6 dB, so that they line up from strip to strip,
+// also where the fader itself ends at 0 dB. The very bottom is silence.
+// Drag (Shift = fine), wheel, double-click = 0 dB.
 Item {
     id: root
     objectName: "fader"
-    property real value: 1          // gain, 0..1
-    property real meterLevel: 0     // 0..1 gain-like level shown by the meter (the left bar, or both)
-    property real meterLevelR: -1   // the right bar when >= 0 (a panned strip); -1 = both bars show meterLevel
+    property real value: 1          // gain
+    property real topGain: 1        // 1 (0 dB), or 2 (+6 dB)
+    property alias meter: level
+    property string finish: "plain" // the cap's picture, as on the modules (see Fader1)
     signal moved(real gain)
+    readonly property alias holding: grab.pressed
+    property string autoKey: ""      // see MixerLanes
 
-    readonly property real floorDb: -60
-    readonly property var scale: [0, -6, -12, -18, -24, -36, -48]
-    function toPos(g) { return g <= 0 ? 0 : Math.min(1, Math.max(0, 1 - 20 * Math.log(g) / Math.LN10 / floorDb)) }
-    function toGain(p) { return p <= 0.005 ? 0 : Math.pow(10, (1 - p) * floorDb / 20) }
-    function set(p) { moved(Math.round(toGain(Math.min(1, Math.max(0, p))) * 1000) / 1000) }
-    readonly property real pos: toPos(value)
+    readonly property real topPos: level.posOf(topGain > 1 ? 6 : 0)
+    readonly property int capH: 16
+    readonly property real span: height - capH      // what the middle of the cap travels
+    readonly property real pos: level.pos(value)
+    function set(p) { moved(p <= 0.004 ? 0 : Math.min(topGain, Math.round(Math.pow(10, level.dbAt(Math.min(topPos, p)) / 20) * 10000) / 10000)) }
+    function nudge(db) { set(level.posOf(Math.max(-60, value <= 0.001 ? -60 : 20 * Math.log(value) / Math.LN10) + db)) }
 
-    implicitWidth: 78
+    implicitWidth: 80
     implicitHeight: 220
 
-    Repeater { // dB scale; only every other number where it is low
-        model: root.scale
-        Text {
-            required property real modelData
-            required property int index
-            visible: root.height > 190 || (root.height > 90 ? index % 2 === 0 : index === 0 || index === 6)
-            x: 0; y: 9 + modelData / root.floorDb * (root.height - 18) - height / 2
-            text: modelData === 0 ? "0" : String(-modelData)
-            color: Theme.dim; font.pixelSize: 11; font.features: ({ "tnum": 1 })
+    Repeater { // the scale; fewer numbers where it is low
+        model: [6, 0, -6, -12, -18, -24, -36, -48]
+        Item {
+            id: mark
+            required property int modelData
+            visible: root.span > 200 || (root.span > 110 ? modelData % 12 === 0 || modelData === 6 : root.span > 60 ? modelData === 0 || modelData === -12 || modelData === -36 : modelData === 0)
+            y: Math.round(root.capH / 2 + (1 - level.posOf(modelData)) * root.span)
+            Text { width: 17; horizontalAlignment: Text.AlignRight; y: -height / 2; text: mark.modelData > 0 ? "+" + mark.modelData : String(Math.abs(mark.modelData)); color: mark.modelData === 0 ? Theme.text2 : Theme.dim; font.pixelSize: 10; font.features: ({ "tnum": 1 }) }
+            Rectangle { x: 21; width: 7; height: 1; color: mark.modelData === 0 ? Theme.dim : Theme.ringOff }
         }
     }
-    Rectangle { // the slot, filled up to the cap
+    Rectangle { // the slot, cut like those of the modules
         id: slot
-        x: 40; y: 0; width: 4; height: root.height; radius: 2; color: Theme.ringOff
-        Rectangle { anchors.bottom: parent.bottom; width: 4; radius: 2; height: root.pos * (root.height - 18) + 9; color: Theme.dim }
+        x: 40; y: Math.round(root.capH / 2 + (1 - root.topPos) * root.span) - 3; width: 6; height: Math.round(root.topPos * root.span) + 6; radius: 3
+        color: "#0B0B0C"; border.width: 1; border.color: "#77808080"
     }
-    Repeater { // the level, left and right, in the accent colour; red at the very top
-        model: 2
-        Rectangle {
-            required property int index
-            readonly property real v: root.toPos(index === 1 && root.meterLevelR >= 0 ? root.meterLevelR : root.meterLevel)
-            x: 66 + index * 7; width: 4; height: root.height; radius: 2; color: Theme.ringOff
-            Rectangle { anchors.bottom: parent.bottom; width: 4; radius: 2; height: parent.v * parent.height; color: parent.v > 0.985 ? "#FF3B30" : Theme.accent }
-        }
+    LevelMeter {
+        id: level
+        x: root.width - width; y: root.capH / 2; width: 13; height: root.span; topDb: 6
+        visible: Prefs.showMeters
     }
-    Rectangle { // the cap
-        id: thumb
-        x: slot.x + 2 - width / 2; y: (1 - root.pos) * (root.height - height); width: 32; height: 18; radius: 5
-        color: grab.pressed || grab.containsMouse ? Qt.lighter(Theme.text, 1.1) : Theme.text
-        Rectangle { anchors.centerIn: parent; width: 20; height: 2.5; radius: 1; color: Theme.accent }
+    Image { // the cap with its shadow: the picture the modules use
+        objectName: "fader-cap"
+        x: 25; y: Math.round((1 - root.pos) * root.span) - 3; width: 36; height: 22; mipmap: true
+        source: "art/cap-" + root.finish + ".png"
+        Rectangle { x: 4; y: 4; width: 28; height: 13; radius: 2; color: "white"; opacity: grab.pressed ? 0.22 : grab.containsMouse ? 0.12 : 0 }   // lights up under the mouse
     }
 
     MouseArea {
         id: grab
-        anchors.fill: parent; hoverEnabled: true
-        property real startY
-        property real startPos
+        anchors.fill: parent; hoverEnabled: true; preventStealing: true
+        property real lastY
+        property real at    // where the drag has got to
         onDoubleClicked: root.moved(1)
         onPressed: (m) => {
-            const clicked = 1 - m.y / root.height
-            // a click on the track jumps there; a grab near the thumb drags from where it is
-            const start = Math.abs(clicked - root.pos) < 0.06 ? root.pos : clicked
-            if (start !== root.pos) root.set(start)
-            startY = m.y; startPos = start
+            const clicked = 1 - (m.y - root.capH / 2) / root.span
+            // a click on the track jumps there; a grab near the cap drags from where it is
+            at = Math.abs(clicked - root.pos) * root.span <= root.capH ? root.pos : Math.max(0, Math.min(root.topPos, clicked))
+            if (at !== root.pos) root.set(at)
+            lastY = m.y
         }
         onPositionChanged: (m) => {
-            if (!pressed) return
-            root.set(startPos + (startY - m.y) / root.height * ((m.modifiers & Qt.ShiftModifier) ? 0.2 : 1))
+            if (!pressed || m.y === lastY) return
+            at = Math.max(0, Math.min(root.topPos, at + (lastY - m.y) / root.span * ((m.modifiers & Qt.ShiftModifier) ? 0.15 : 1)))
+            lastY = m.y
+            root.set(at)
         }
-        onWheel: (w) => root.set(root.pos + (w.angleDelta.y > 0 ? 1 : -1) * ((w.modifiers & Qt.ShiftModifier) ? 0.005 : 0.02))
+        onWheel: (w) => root.nudge((w.angleDelta.y || w.angleDelta.x) / 120 * ((w.modifiers & Qt.ShiftModifier) ? 0.1 : 1))   // (some systems turn Shift + wheel sideways)
     }
 }

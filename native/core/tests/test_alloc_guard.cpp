@@ -734,3 +734,42 @@ TEST_CASE("process() performs zero heap allocations/frees in every plug module (
         CHECK(frees.exchange(0) == 0);
     }
 }
+
+TEST_CASE("process() performs zero heap allocations/frees in the mixer's strips (meters, all sections, sends, graph swaps)")
+{
+    const auto module = [](const char* id, ModuleType type, std::vector<std::pair<std::string, ParamValue>> params = {}) {
+        ModuleSnapshot m;
+        m.id = id, m.type = type, m.params = std::move(params);
+        return m;
+    };
+    PatchSnapshot s;
+    s.bpm = 120;
+    s.modules = { module("osc", ModuleType::osc), outputModule(), module("strip:osc", ModuleType::strip), module("strip:rack:main", ModuleType::strip) };
+    s.cables = { cable("a", "osc", "out", "out", "in"), cable("b", "osc", "out", "strip:osc", "in"), cable("c", "osc", "out", "strip:rack:main", "in") };
+    PatchSnapshot used = s;
+    used.modules[2].params = { { "gain", 0.7 }, { "pan", 0.4 }, { "lowcut", 90.0 }, { "low", 4.0 }, { "mid", -3.0 }, { "high", 2.0 }, { "comp", 0.6 } };
+    used.modules.push_back(module("send", ModuleType::strip, { { "gain", 0.5 }, { "fade", true } }));
+    used.modules.push_back(module("bus", ModuleType::reverb, { { "mix", 1.0 }, { "stereo", std::string("stereo") } }));
+    used.cables = { cable("a", "strip:osc", "out", "out", "in"), cable("b", "osc", "out", "strip:osc", "in"), cable("c", "strip:osc", "out", "strip:rack:main", "in"),
+                    cable("d", "strip:osc", "out", "send", "in"), cable("e", "send", "out", "bus", "in"), cable("f", "bus", "out", "out", "in") };
+    Engine e;
+    e.prepare(48000, 480);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> a(480), b(480);
+    float* out[2] = { a.data(), b.data() };
+    std::vector<NoteOut> nb(16);
+    NoteBlock notes { nb.data(), (int) nb.size(), 0 };
+    for (int i = 0; i < 120; ++i)
+    {
+        if (i % 30 == 15) e.setSnapshot(i % 60 == 15 ? used : s);
+        armed = true;
+        e.process(out, 2, (i % 7 == 0) ? 333 : 480, notes);
+        armed = false;
+        e.takeStripPeaks([](const std::string&, float, float) {});
+        e.drainActivity([](const ActivityOut&) {});
+        e.collectGarbage();
+    }
+    CHECK(allocations.exchange(0) == 0);
+    CHECK(frees.exchange(0) == 0);
+}

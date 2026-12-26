@@ -137,7 +137,7 @@ Rectangle {
                 Split {}
                 Item { width: 4; height: 1 }
                 Bare { icon: "metronome"; tip: "Metronome (M): a click on every beat, not in recordings"; on: root.engine.settings.metronome === true; onClicked: root.engine.setSetting("metronome", root.engine.settings.metronome !== true) }
-                Bare { icon: "record"; tip: "Record to a file"; onClicked: root.exportRequested() }
+                Bare { icon: "record"; tip: "Export to a file (Ctrl+E)"; onClicked: root.exportRequested() }
             }
         }
 

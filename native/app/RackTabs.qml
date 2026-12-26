@@ -7,6 +7,7 @@ Rectangle {
     property var engine
     property var rack
     signal menuRequested(var items, real sx, real sy)
+    property string renaming: ""   // the rack whose name is being typed
     height: 38
     color: Theme.group
     topLeftRadius: 12; topRightRadius: 12
@@ -51,7 +52,23 @@ Rectangle {
                 Row {
                     id: row
                     x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 5
-                    Text { anchors.verticalCenter: parent.verticalCenter; rightPadding: 5; text: tab.modelData.name; color: tab.modelData.off ? Theme.faint : tab.current ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: Font.DemiBold }
+                    Loader { // its name, being typed
+                        active: root.renaming === tab.modelData.id
+                        visible: active
+                        anchors.verticalCenter: parent.verticalCenter
+                        sourceComponent: TextInput {
+                            objectName: "rack-name"
+                            width: Math.max(70, contentWidth + 8); color: Theme.text; font.pixelSize: 12; font.weight: Font.DemiBold; selectByMouse: true; selectionColor: Theme.accent; maximumLength: 40
+                            text: tab.modelData.name
+                            property bool done: false
+                            function finish(keep) { if (done) return; done = true; const id = tab.modelData.id, old = tab.modelData.name, name = text.trim(); root.renaming = ""; if (keep && name !== "" && name !== old) root.engine.act("renameRack", [id, name]) }
+                            Component.onCompleted: { forceActiveFocus(); selectAll() }
+                            onAccepted: finish(true)
+                            Keys.onEscapePressed: finish(false)
+                            onActiveFocusChanged: if (!activeFocus) finish(true)
+                        }
+                    }
+                    Text { visible: root.renaming !== tab.modelData.id; anchors.verticalCenter: parent.verticalCenter; rightPadding: 5; text: tab.modelData.name; color: tab.modelData.off ? Theme.faint : tab.current ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: Font.DemiBold }
                     Rectangle { // on / off
                         anchors.verticalCenter: parent.verticalCenter
                         width: 20; height: 19; radius: 6
@@ -68,15 +85,46 @@ Rectangle {
                         Text { anchors.centerIn: parent; text: "S"; color: tab.modelData.solo ? "white" : Theme.text; font.pixelSize: 10; font.weight: Font.DemiBold }
                         MouseArea { anchors.fill: parent; onClicked: (m) => root.engine.act("toggleTrackSolo", ["rack:" + tab.modelData.id, (m.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0]) }
                     }
+                    Item { // its level, once there are more racks to balance: drag up and down, scroll, double-click for 0 dB
+                        id: lv
+                        objectName: "tab-level"
+                        visible: root.engine.racks.length > 1
+                        anchors.verticalCenter: parent.verticalCenter; width: 32; height: 19
+                        readonly property string strip: "strip:rack:" + tab.modelData.id
+                        property real gain: 1
+                        function read() { const v = root.engine.valuesOf(strip).gain; gain = v === undefined ? 1 : Number(v) }
+                        readonly property real db: gain <= 0.001 ? -60 : 20 * Math.log(gain) / Math.LN10
+                        function put(d) { root.engine.setParam(strip, "gain", d <= -60 ? 0 : Math.round(Math.pow(10, Math.min(6, d) / 20) * 10000) / 10000) }
+                        Component.onCompleted: read()
+                        Connections {
+                            target: root.engine
+                            function onStructureChanged() { lv.read() }
+                            function onParamChanged(id, key, value) { if (id === lv.strip && key === "gain") lv.gain = Number(value) }
+                        }
+                        Text { anchors.centerIn: parent; text: lv.gain <= 0.001 ? "-inf" : lv.db.toFixed(1).replace("-0.0", "0.0"); color: lvm.containsMouse || lvm.pressed ? Theme.accent : Theme.dim; font.pixelSize: 11; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
+                        Tip { text: "Level of this rack in dB: drag up or down, Shift for fine, double-click for 0"; shown: lvm.containsMouse && !lvm.pressed }
+                        MouseArea {
+                            id: lvm
+                            anchors.fill: parent; hoverEnabled: true; preventStealing: true; cursorShape: Qt.SizeVerCursor
+                            property real lastY
+                            property real at
+                            onPressed: (m) => { lastY = m.y; at = lv.db }
+                            onPositionChanged: (m) => { if (!pressed || m.y === lastY) return; at = Math.max(-60, Math.min(6, at + (lastY - m.y) * (m.modifiers & Qt.ShiftModifier ? 0.05 : 0.25))); lastY = m.y; lv.put(at) }
+                            onDoubleClicked: { lv.put(0); at = 0 }
+                            onWheel: (w) => lv.put(Math.max(-60, lv.db + Math.sign(w.angleDelta.y || w.angleDelta.x) * (w.modifiers & Qt.ShiftModifier ? 0.1 : 1)))
+                        }
+                    }
                 }
                 MouseArea {
                     anchors.fill: parent; z: -1
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    objectName: "tab-area"
+                    onDoubleClicked: (m) => { if (m.button === Qt.LeftButton) root.renaming = tab.modelData.id }
                     onClicked: (m) => {
                         if (m.button === Qt.RightButton) {
                             const g = mapToItem(null, m.x, m.y)
                             const id = tab.modelData.id
-                            const items = [{ heading: tab.modelData.name }, { label: "Duplicate rack", run: () => root.engine.act("duplicateRack", [id]) }]
+                            const items = [{ heading: tab.modelData.name }, { label: "Rename", hint: "double-click", run: () => root.renaming = id }, { label: "Duplicate rack", run: () => root.engine.act("duplicateRack", [id]) }]
                             if (id !== "main") items.push({ label: "Delete rack", danger: true, run: () => root.engine.act("removeRack", [id]) })
                             root.menuRequested(items, g.x, g.y)
                         } else root.engine.act("showRack", [tab.modelData.id])

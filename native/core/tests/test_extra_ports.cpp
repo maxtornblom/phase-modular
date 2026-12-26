@@ -273,6 +273,30 @@ void changesButStaysSane(ModuleType t, std::vector<std::pair<std::string, ParamV
 }
 } // namespace
 
+TEST_CASE("COMP MIX keeps the bottom: the dry sound is as late as the compressed one")
+{
+    // far under the threshold with no makeup the two are the same sound, but for a fixed gain: their levels must add up (82 Hz used to cancel)
+    for (const char* stereo : { "mono", "stereo" })
+        for (double coarse : { -24.0, -20.0, -12.0 })
+        {
+            CAPTURE(stereo);
+            CAPTURE(coarse);
+            const auto level = [&](double mix)
+            {
+                PatchSnapshot s;
+                s.bpm = 120;
+                s.modules = { mod("vco", ModuleType::vco, { { "wave", std::string("sine") }, { "coarse", coarse }, { "level", 0.05 } }),
+                              mod("fx", ModuleType::compressor, { { "threshold", -10.0 }, { "makeup", 0.0 }, { "knee", 0.0 }, { "cmix", mix }, { "stereo", std::string(stereo) } }),
+                              outputModule() };
+                s.cables = { cable("a1", "vco", "out", "fx", "in"), cable("a2", "fx", "out", "out", "in") };
+                return rmsRange(renderLive(s, 1.0, 3, 256).left, 24000, 48000);
+            };
+            const double dry = level(0), full = level(1);
+            REQUIRE(dry > 1e-4);
+            for (double mix : { 0.35, 0.5 }) CHECK(level(mix) / (dry * (1 - mix) + full * mix) == doctest::Approx(1).epsilon(0.02));
+        }
+}
+
 TEST_CASE("EQ cuts / Q / shelf corners, TRANSIENT SPEED / OUT, COMP KNEE / MIX, DELAY DRIVE / WOW, DIST types and BIAS")
 {
     changesButStaysSane(ModuleType::eq, { { "lowcut", 20.0 }, { "highcut", 20000.0 }, { "q", 0.9 }, { "lowfreq", 140.0 }, { "highfreq", 6500.0 } },

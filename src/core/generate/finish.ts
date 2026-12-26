@@ -19,10 +19,10 @@ import { moves, rides } from './movement';
 import { MOST_MODULES, slim } from './slim';
 import { fader, mixKnobs, roleOffset, turnKnobs, type MixRole } from './mixdown';
 
-const HARD = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'hardstyle'];
-const SOFT = ['dub', 'ambient', 'deephouse', 'krautrock'];
+const HARD = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'hardstyle', 'hardtechno', 'hardgroove'];
+const SOFT = ['dub', 'ambient', 'deephouse', 'krautrock', 'dubtechno'];
 /** Styles whose kick marks every beat: a clocked duck lands with it. */
-const FOUR = ['minimal', 'detroit', 'melodic', 'industrial', 'acid', 'deephouse', 'proghouse', 'trance', 'italo', 'berlin', 'hardstyle'];
+const FOUR = ['minimal', 'detroit', 'melodic', 'industrial', 'acid', 'deephouse', 'proghouse', 'trance', 'italo', 'berlin', 'hardstyle', 'hardtechno', 'techhouse', 'hardgroove', 'house'];
 
 type P = ModuleState['params'];
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -39,13 +39,15 @@ function shape(m: ModuleState, fam: string): P | null {
   const [lo, hi] = hard ? [0.32, 0.75] : fam === 'ambient' ? [0.3, 0.9] : [0.32, 0.7];
   const dirt = hard ? 0.55 : 0.35;
   const short = (k: string, d: number) => r3(clamp(val(m, k, d) * len, lo, hi));
-  const air = ['dub', 'ambient', 'dnb', 'ukg'].includes(fam) ? 0 : SOFT.includes(fam) ? 0.12 : 0.2;
+  // (some styles keep the kick as long as the style itself says)
+  const kick = (k: string, d: number) => (['techhouse', 'hardgroove', 'house', 'psytrance', 'dubtechno'].includes(fam) ? val(m, k, d) : short(k, d));
+  const air = ['dub', 'ambient', 'dnb', 'ukg', 'dubtechno'].includes(fam) ? 0 : SOFT.includes(fam) ? 0.12 : 0.2;
   const bright = (k: string) => r3(Math.min(0.9, val(m, k, 0.5) + air));
   switch (m.type) {
-    case 'drums': return { kickDecay: short('kickDecay', 0.45), kickDrive: r3(val(m, 'kickDrive', 0.2) * dirt), hatTone: bright('hatTone'), hatDecay: r3(Math.min(0.7, val(m, 'hatDecay', 0.3) * 1.2)) };
-    case 'kick': return { decay: short('decay', 0.45), drive: r3(val(m, 'drive', 0.2) * dirt) };
-    case 'deepkick': return { decay: short('decay', 0.6), drive: r3(val(m, 'drive', 0.2) * dirt) };
-    case 'hardkick': return fam === 'hardstyle' ? null : { decay: short('decay', 0.6), dist: r3(val(m, 'dist', 0.4) * dirt), clip: r3(val(m, 'clip', 0.3) * dirt) };
+    case 'drums': return { kickDecay: kick('kickDecay', 0.45), kickDrive: r3(val(m, 'kickDrive', 0.2) * dirt), hatTone: bright('hatTone'), hatDecay: r3(Math.min(0.7, val(m, 'hatDecay', 0.3) * 1.2)) };
+    case 'kick': return { decay: kick('decay', 0.45), drive: r3(val(m, 'drive', 0.2) * dirt) };
+    case 'deepkick': return { decay: kick('decay', 0.6), drive: r3(val(m, 'drive', 0.2) * dirt) };
+    case 'hardkick': return fam === 'hardstyle' || fam === 'hardtechno' ? null : { decay: kick('decay', 0.6), dist: r3(val(m, 'dist', 0.4) * dirt), clip: r3(val(m, 'clip', 0.3) * dirt) };
     case 'hat':
     case 'metal': return { tone: bright('tone'), decay: r3(Math.min(0.75, val(m, 'decay', 0.3) * 1.25)) };
     case 'bass': return m.params.style === 'acid' || m.params.octave === 0 ? null : { sub: r3(Math.min(0.95, val(m, 'sub', 0.6) + 0.18)) };
@@ -155,7 +157,7 @@ function room(p: Patch, fam: string, fresh: (m: ModuleState) => boolean, rng: Rn
     const m = createModule(type, x, 40);
     return { ...m, ...(out.rack ? { rack: out.rack } : {}), params: { ...m.params, ...params } };
   };
-  const wide = fam === 'dub' || fam === 'ambient';
+  const wide = fam === 'dub' || fam === 'ambient' || fam === 'dubtechno';
   const size = wide ? rng.range(2.4, 3.8) : HARD.includes(fam) ? rng.range(0.9, 1.8) : rng.range(0.8, 1.5);
   const desk = put('mixer', 620, { master: 0.8 });
   const verb = put('reverb', 960, { size: r2(size), damp: r2(rng.range(0.25, 0.5)), predelay: r3(rng.range(0.008, 0.025)), mix: 1, stereo: 'stereo' });
@@ -226,13 +228,15 @@ export const FINISH_MASTER: Partial<MasterState> = { volume: 0.95, glue: 0.45, d
 const FREE_MASTER: Partial<MasterState> = { volume: 0.8, glue: 0.2, drive: 0.1 };
 /** Hardstyle is one loud block: the master holds it together and adds an edge of its own. */
 const HARDSTYLE_MASTER: Partial<MasterState> = { volume: 0.95, glue: 0.8, drive: 0.35 };
+/** Dub techno has few loud hits to carry it: a little more glue and level. */
+const DUBTECHNO_MASTER: Partial<MasterState> = { volume: 0.97, glue: 0.65, drive: 0.15 };
 const same = (a: MasterState, b: Partial<MasterState>) => (Object.keys(b) as (keyof MasterState)[]).every((k) => a[k] === b[k]);
 /** True for a master nobody has touched: the app's default, or what a Random press left there (now or in earlier versions). */
 export function masterUntouched(m: MasterState): boolean {
   const d = createEmptyPatch().master;
-  return same(m, d) || same(m, { ...d, ...FREE_MASTER }) || same(m, { ...d, ...FINISH_MASTER }) || same(m, { ...d, ...HARDSTYLE_MASTER });
+  return same(m, d) || same(m, { ...d, ...FREE_MASTER }) || same(m, { ...d, ...FINISH_MASTER }) || same(m, { ...d, ...HARDSTYLE_MASTER }) || same(m, { ...d, ...DUBTECHNO_MASTER });
 }
-const finishedMaster = (m: MasterState, fam: string): MasterState => (masterUntouched(m) ? { ...m, ...(fam === 'hardstyle' ? HARDSTYLE_MASTER : FINISH_MASTER) } : m);
+const finishedMaster = (m: MasterState, fam: string): MasterState => (masterUntouched(m) ? { ...m, ...(fam === 'hardstyle' ? HARDSTYLE_MASTER : fam === 'dubtechno' ? DUBTECHNO_MASTER : FINISH_MASTER) } : m);
 
 // ---------- the song ----------
 
@@ -299,7 +303,9 @@ export function finish(p: Patch, before: Patch, g: Genre, rng: Rng, whole = true
   q = stir(q, fresh);
   q = pump(q, fam, fresh, rng.fork(0x90b9a3c5));
   q = room(q, fam, fresh, rng.fork(0x2007be11));
-  q = slim(q, fresh, MOST_MODULES, fam === 'hardstyle');
+  // (hard groove's percussion voices and ride are the tune: something else makes room)
+  const spare = fam === 'hardgroove' ? (m: ModuleState) => fresh(m) && m.type !== 'perc4' && m.params.metalMode !== 'ride' : fresh;
+  q = slim(q, spare, MOST_MODULES, fam === 'hardstyle' || fam === 'hardtechno'); // (their ducks stay)
   q = openUp(q, fam, fresh, rng.fork(0x0be4a9c7));
   if (moves(g)) q = rides(q, fresh, rng.fork(0x51de5a1e));
   return { ...q, master: finishedMaster(before.master, fam) };

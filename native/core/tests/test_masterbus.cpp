@@ -11,7 +11,7 @@ using namespace phase;
 
 namespace
 {
-double run(double glueAmt, double driveAmt, double amp, float* reduction)
+double run(double glueAmt, double driveAmt, double amp, float* reduction, double hz = 150)
 {
     MasterBusState bus;
     MasterParams p;
@@ -27,7 +27,7 @@ double run(double glueAmt, double driveAmt, double amp, float* reduction)
     for (int block = 0; block < 400; ++block)
     {
         float buf[kChunk];
-        for (int i = 0; i < kChunk; ++i) buf[i] = (float) (amp * std::sin(2 * std::numbers::pi * 150 * (double) (f + i) / 48000));
+        for (int i = 0; i < kChunk; ++i) buf[i] = (float) (amp * std::sin(2 * std::numbers::pi * hz * (double) (f + i) / 48000));
         bus.process(buf, kChunk, g, f);
         f += kChunk;
         if (block >= 300)
@@ -51,16 +51,30 @@ TEST_CASE("MasterBus: glue compresses a steady loud tone")
 TEST_CASE("MasterBus: steady-tone levels match the Web Audio MasterBus")
 {
     struct Row { double glue, drive, amp, web; };
-    const Row rows[] = {
-        { 0.4, 0.1, 0.05, 0.0336 }, { 0.4, 0.1, 0.1, 0.0673 }, { 0.4, 0.1, 0.24, 0.1633 }, { 0.4, 0.1, 0.5, 0.3438 }, { 0.4, 0.1, 1, 0.6625 },
+    const Row rows[] = { // (without DRIVE: there the web version loses what DRIVE is measured for below)
         { 0, 0, 0.05, 0.0399 }, { 0, 0, 0.1, 0.0799 }, { 0, 0, 0.24, 0.1917 }, { 0, 0, 0.5, 0.3993 }, { 0, 0, 1, 0.6742 },
         { 1, 0, 0.05, 0.0719 }, { 1, 0, 0.1, 0.1372 }, { 1, 0, 0.24, 0.2795 }, { 1, 0, 0.5, 0.4427 }, { 1, 0, 1, 0.5610 },
-        { 0.4, 0.8, 0.05, 0.2995 }, { 0.4, 0.8, 0.1, 0.4624 }, { 0.4, 0.8, 0.24, 0.5647 }, { 0.4, 0.8, 0.5, 0.5378 }, { 0.4, 0.8, 1, 0.4621 },
     };
     for (const Row& r : rows)
     {
         const double n = run(r.glue, r.drive, r.amp, nullptr);
         MESSAGE("glue " << r.glue << " drive " << r.drive << " amp " << r.amp << ": native " << n << " web " << r.web);
         CHECK(n == doctest::Approx(r.web).epsilon(0.03));
+    }
+}
+
+TEST_CASE("MasterBus: DRIVE takes no frequency out (dry and driven sound arrive together)")
+{
+    for (double drive : { 0.05, 0.1, 0.5, 1.0 })
+    {
+        CAPTURE(drive);
+        const double at500 = run(0, drive, 0.005, nullptr, 500);
+        CHECK(at500 > run(0, 0, 0.005, nullptr, 500));
+        for (double hz : { 100.0, 150.0, 190.0, 300.0, 570.0, 940.0 })
+        {
+            CAPTURE(hz);
+            // (against the bus without DRIVE at that frequency: its low cut is not flat)
+            CHECK(run(0, drive, 0.005, nullptr, hz) / run(0, 0, 0.005, nullptr, hz) == doctest::Approx(at500 / run(0, 0, 0.005, nullptr, 500)).epsilon(0.02));
+        }
     }
 }

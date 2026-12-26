@@ -3,7 +3,7 @@ import type { Genre } from '../genres';
 import { Rng } from '../rng';
 import { DRUM_LANES, type DrumPattern, type ModuleState, type NotePattern, type ParamValue } from '../types';
 import { generateDrums } from './drums';
-import { hardKick, isHardstyle } from './hardstyle';
+import { hardKick, hardTechnoKick, isHardstyle, isHardTechno } from './hardstyle';
 import type { Tonal } from './lines';
 import { bestOf, musicality, writeAcid, writeAcidPhrase } from './phrases';
 import { bassTone } from './sounds';
@@ -96,7 +96,10 @@ export function regeneratePattern(m: ModuleState, rng: Rng, tonal?: Tonal): Modu
   }
 }
 
-const LOW_KICK = ['detroit', 'berlin', 'industrial', 'acid', 'trance', 'electro'];
+const LOW_KICK = ['detroit', 'berlin', 'industrial', 'acid', 'trance', 'electro', 'hardtechno'];
+
+/** How much longer a generated kick rings than the style's range says; some styles (tech house, house, psytrance...) take theirs as written. */
+const ring = (g: Genre): number => (['techhouse', 'hardgroove', 'house', 'psytrance', 'dubtechno'].includes(g.family ?? g.id) ? 1 : 1.35);
 
 export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
   const R = (a: number, b: number) => r2(rng.range(a, b));
@@ -113,7 +116,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     case 'kick':
       // a lower, longer kick and more bass sub: generated mixes sat about 4 dB light below 60 Hz and heavy at
       // 60-250 Hz next to reference techno demos (same draws as before, only the ranges moved)
-      Object.assign(p, { tune: R(36, 51), decay: Math.min(1.2, R(g.kickDecay[0], g.kickDecay[1]) * 1.35), drive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35), level: R(0.85, 0.95) });
+      Object.assign(p, { tune: R(36, 51), decay: Math.min(1.2, R(g.kickDecay[0], g.kickDecay[1]) * ring(g)), drive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35), level: R(0.85, 0.95) });
       break;
     case 'snare':
       Object.assign(p, { tone: R(0.2, 0.8), level: R(0.45, 0.65) });
@@ -133,7 +136,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     case 'drums':
       Object.assign(p, {
         style: rng.pick(g.drumStyles), density: Math.min(1, dens() + 0.1), prob: R(0.05, 0.35), variation: R(0.4, 0.8),
-        kickTune: R(36, 51), kickDecay: Math.min(1.2, R(g.kickDecay[0], g.kickDecay[1]) * 1.35), kickDrive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35),
+        kickTune: R(36, 51), kickDecay: Math.min(1.2, R(g.kickDecay[0], g.kickDecay[1]) * ring(g)), kickDrive: (g.family ?? g.id) === 'industrial' ? R(0.4, 0.9) : R(0, 0.35),
         snareTone: R(0.2, 0.8), hatDecay: R(0.1, 0.5), hatTone: R(0.3, 0.8), percTune: R(0.1, 0.9),
         kickLevel: R(0.85, 0.95), snareLevel: R(0.45, 0.65), clapLevel: R(0.45, 0.65), hatLevel: R(0.35, 0.55), ohhLevel: R(0.3, 0.45), percLevel: R(0.3, 0.5),
       });
@@ -273,6 +276,47 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     if (m.type === 'lead') p.cutoff = R(3500, 9000);
     // the chords stay out of the way of the bass: an octave up, and open
     if (m.type === 'pad') Object.assign(p, { cutoff: R(3500, 8000), octave: 4, wave: rng.pick(['saw', 'square']) });
+  }
+  if (isHardTechno(g)) {
+    // the kick stops short of the next one and everything above it is brief; little bass
+    if (m.type === 'hardkick') Object.assign(p, hardTechnoKick(rng, Number(p.pitch)));
+    if (m.type === 'drums') Object.assign(p, { prob: 0, variation: R(0.05, 0.2), kickDecay: R(0.25, 0.4), kickDrive: R(0.85, 1) });
+    if (m.type === 'drumseq') Object.assign(p, { prob: 0, variation: R(0.05, 0.2) });
+    if (m.type === 'bass') Object.assign(p, { density: R(0.3, 0.5), decay: R(0.08, 0.18) });
+    if (m.type === 'lead') Object.assign(p, { octave: 4, cutoff: R(2500, 6000), res: R(8, 14), decay: R(0.06, 0.18) });
+  }
+  if ((g.family ?? g.id) === 'techhouse') {
+    // a busy, short bass in front; nothing rings on
+    if (m.type === 'bass') Object.assign(p, { density: R(0.62, 0.78), decay: R(0.08, 0.2) });
+    if (m.type === 'lead') p.decay = R(0.06, 0.2);
+  }
+  if ((g.family ?? g.id) === 'hardgroove') {
+    // the figures repeat as written
+    if (m.type === 'drums' || m.type === 'drumseq') Object.assign(p, { prob: 0, variation: R(0.05, 0.15) });
+  }
+  if ((g.family ?? g.id) === 'house') {
+    // a round bass under bright chords
+    if (m.type === 'bass') Object.assign(p, { density: R(0.62, 0.78), decay: R(0.14, 0.3) });
+    if (m.type === 'pad') Object.assign(p, { voicing: rng.pick(['triad', 'seventh', 'seventh']), wave: rng.pick(['square', 'triangle', 'saw']), octave: 3, detune: R(4, 9), attack: 0.01, release: R(0.15, 0.3), cutoff: Math.round(rng.range(2200, 4800)), res: R(0, 2), space: R(0.2, 0.4), level: R(0.36, 0.46) });
+    if (m.type === 'reverb') Object.assign(p, { size: R(1.6, 2.8), mix: R(0.22, 0.34) });
+  }
+  if ((g.family ?? g.id) === 'psytrance') {
+    // every bass note is played, short and dry; the leads twist
+    if (m.type === 'drums' || m.type === 'drumseq') Object.assign(p, { prob: 0, variation: R(0.03, 0.12) });
+    if (m.type === 'drums') Object.assign(p, { kickDrive: R(0.15, 0.4), clapLevel: R(0.3, 0.45) });
+    if (m.type === 'bass') Object.assign(p, { density: 1, prob: 0, variation: 0, decay: R(0.07, 0.13), envAmt: R(0.5, 0.8), glide: 0 });
+    if (m.type === 'lead') Object.assign(p, { prob: 0, variation: R(0.04, 0.12), octave: 4, decay: R(0.06, 0.18), cutoff: Math.round(rng.range(1500, 4500)), res: R(7, 13), envAmt: R(0.5, 0.9), modDest: 'cutoff', modDepth: R(0.25, 0.55), fmAmt: R(0.2, 0.55) });
+    if (m.type === 'delay') Object.assign(p, { time: rng.pick(['0.75', '0.5']), feedback: R(0.3, 0.5), mix: R(0.18, 0.3) });
+  }
+  if ((g.family ?? g.id) === 'dubtechno') {
+    // quiet top, deep sub, and the echo and the room do the playing
+    if (m.type === 'drums') Object.assign(p, { prob: 0, kickDrive: R(0, 0.15), hatDecay: R(0.05, 0.2), hatTone: R(0.2, 0.45), hatLevel: R(0.22, 0.34), percLevel: R(0.25, 0.38), clapLevel: R(0.3, 0.45) });
+    if (m.type === 'bass') Object.assign(p, { sub: R(0.55, 0.75), decay: R(0.35, 0.7) });
+    if (m.type === 'pad') Object.assign(p, { voicing: rng.pick(['triad', 'seventh', 'seventh']), wave: rng.pick(['saw', 'saw', 'square']), octave: 4, detune: R(5, 12), attack: 0.01, release: R(0.4, 0.65), cutoff: Math.round(rng.range(1100, 2100)), res: R(0.5, 3), chorus: R(0.2, 0.45), space: R(0.75, 0.9), level: R(0.45, 0.55) });
+    if (m.type === 'lowpass') Object.assign(p, { cutoff: Math.round(rng.range(800, 1500)), res: R(1, 4) });
+    if (m.type === 'eq') Object.assign(p, { low: R(-3, -1), mid: R(0.5, 2.5), freq: Math.round(rng.range(380, 480)), high: R(-3, -1) });
+    if (m.type === 'delay') Object.assign(p, { time: '0.75', feedback: R(0.58, 0.74), tone: R(1800, 3200), mix: R(0.5, 0.62), pingpong: true });
+    if (m.type === 'reverb') Object.assign(p, { size: R(5, 7.5), damp: R(0.45, 0.7), mix: R(0.45, 0.58) });
   }
   if (isHardstyle(g)) {
     // everything at full weight, every time: nothing is dropped, nothing is polite

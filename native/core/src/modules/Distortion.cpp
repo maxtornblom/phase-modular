@@ -53,8 +53,8 @@ void DistortionState::process(const DistortionParams& p, float* buf, int count, 
             lastRez = p.rez;
             tone.setLowpass(lastF, grid.sr, p.rez); // Q default 1 (dB): REZ
         }
-        const float x = buf[i];
-        float s = shaper.process(driveCv ? (float) (x * std::exp2(std::clamp(driveCv[i] * 2.0, -4.0, 4.0))) : x, curve, curveN);
+        float x = buf[i];
+        float s = shaper.process(x, driveCv ? (float) (x * std::exp2(std::clamp(driveCv[i] * 2.0, -4.0, 4.0))) : x, curve, curveN);
         if (p.dcBlock()) // one pole at ~10 Hz
         {
             const double y = s - dcX + 0.9987 * dcY;

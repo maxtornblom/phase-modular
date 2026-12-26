@@ -241,6 +241,7 @@ export class AudioEngine {
     this.master.update(patch.master);
     const seen = new Set<string>();
     for (const ms of patch.modules) {
+      if (ms.type === 'strip') continue; // (the mixer's channel strips are native only)
       seen.add(ms.id);
       let m = this.modules.get(ms.id);
       if (m && m.type !== ms.type) {

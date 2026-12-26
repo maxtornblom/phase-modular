@@ -9,6 +9,8 @@ import { keepBody } from '../core/generate/sounds';
 import { GENRES, getGenre } from '../core/genres';
 import { SPECS, portDef } from '../core/moduleSpecs';
 import { clearBelow, freeSpot, overlapping, snap, tidy } from '../core/layout';
+import { REST, restOf } from '../core/audible';
+import { FX, STRIP, copyChannels, keepChannels, mixerWith, rackIds, rackName, withChannel } from '../core/channels';
 import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
 import { canLead, deskOf, dissolvePart } from '../core/parts';
 import { Rng } from '../core/rng';
@@ -35,7 +37,7 @@ export function setGlobal(part: Partial<Pick<Patch, 'bpm' | 'swing' | 'groove' |
 }
 
 export function setMaster(part: Partial<MasterState>) {
-  store.updatePatch((p) => ({ ...p, master: { ...p.master, ...part } }));
+  store.updatePatch((p) => ({ ...p, master: { ...p.master, ...part } }), { coalesce: `master:${Object.keys(part).sort().join(',')}` });
 }
 
 export function setView(view: ViewState) {
@@ -49,6 +51,17 @@ export function select(id: string | null) {
 /** The rack the part buttons, RANDOM and friends act on: the one on screen (the master chain isn't a track rack). */
 const currentRack = (): RackView => (getRackView() === 'master' ? 'main' : getRackView());
 
+/** The mixer once parts were replaced: a strip goes with its part, and what was set for the rest goes when none of it is left. */
+function mixerAfter(p: Patch, modules: ModuleState[], cables: Patch['cables']): Patch['mixer'] {
+  const ids = new Set(modules.map((m) => m.id));
+  const mixer = keepChannels(p.mixer, (id) => id.startsWith('rack:') || id === REST || ids.has(id));
+  if (!mixer || !(mixer.channels?.[REST] || mixer.off.includes(REST) || mixer.solo.includes(REST))) return mixer;
+  const before = restOf(p);
+  if ([...restOf({ modules, cables })].some((id) => before.has(id))) return mixer;
+  const other = (id: string) => id !== REST;
+  return keepChannels(mixerWith(mixer, { off: mixer.off.filter(other), solo: mixer.solo.filter(other) }), other);
+}
+
 /** Run a whole-patch generator on one rack only; the other racks and the master chain stay as they are. */
 function inRack(p: Patch, rack: RackView, fn: (sub: Patch) => Patch): Patch {
   const mine = (m: ModuleState) => rackOf(m) === rack;
@@ -60,7 +73,7 @@ function inRack(p: Patch, rack: RackView, fn: (sub: Patch) => Patch): Patch {
   };
   const modules = [...p.modules.filter((m) => !mine(m)), ...r.modules.map(tag)];
   const cables = [...p.cables.filter((c) => !ids.has(c.from.module) && !ids.has(c.to.module)), ...r.cables];
-  return { ...r, racks: p.racks, notes: p.notes, mixer: p.mixer, song: pruneSong(p.song, new Set(modules.map((m) => m.id))), modules, cables };
+  return { ...r, racks: p.racks, ...(p.firstRack ? { firstRack: p.firstRack } : {}), notes: p.notes, mixer: mixerAfter(p, modules, cables), song: pruneSong(p.song, new Set(modules.map((m) => m.id))), modules, cables };
 }
 
 /** True for the modules of the master chain rack (MASTER IN, MASTER OUT and the effects between). */
@@ -111,6 +124,7 @@ export function duplicateModule(id: string) {
   store.updatePatch((p) => ({
     ...p,
     modules: [...p.modules, copy],
+    mixer: copyChannels(p.mixer, new Map([[id, copy.id]])),
     song: { ...p.song, parts: p.song.parts.map((part) => (part.muted.includes(id) ? { ...part, muted: [...part.muted, copy.id] } : part)) },
   }));
   store.set({ selected: copy.id });
@@ -149,6 +163,7 @@ export function duplicateModules(ids: string[]) {
   store.updatePatch((p) => ({
     ...p,
     modules: [...p.modules, ...copies],
+    mixer: copyChannels(p.mixer, map),
     cables: [
       ...p.cables,
       ...p.cables
@@ -181,7 +196,13 @@ export function tidyRack() {
   requestFit();
 }
 
+/** A knob of a module, or of a mixer channel (`strip:<channel>`, the shared effects are `strip:fx`). */
 export function setParam(id: string, key: string, value: ParamValue) {
+  if (id.startsWith(STRIP)) {
+    const channel = id.slice(STRIP.length);
+    store.updatePatch((p) => (isChannel(p, channel) ? { ...p, mixer: withChannel(p.mixer, channel, { [key]: value }) } : p), { coalesce: `param:${id}:${key === 'midfreq' ? 'mid' : key}` }); // (the middle point of the EQ turns both at once)
+    return;
+  }
   mapModule(id, (m, p) => {
     const next = { ...m, params: { ...m.params, [key]: value } };
     if (STRUCTURAL[m.type]?.includes(key)) next.pattern = regeneratePattern(next, new Rng(), tonalOf(p));
@@ -193,6 +214,13 @@ export function setParam(id: string, key: string, value: ParamValue) {
     }
     return next;
   }, { coalesce: `param:${id}:${key}` });
+}
+
+const isChannel = (p: Patch, id: string) => id === FX || id === REST || id === 'rack:main' || p.modules.some((m) => m.id === id) || !!p.racks?.some((r) => id === `rack:${r.id}`);
+
+/** Mixer: a channel's strip back to neutral (`fx`: the shared effects). */
+export function resetChannel(id: string) {
+  store.updatePatch((p) => (id === FX ? p.mixer?.fx : p.mixer?.channels?.[id]) ? { ...p, mixer: withChannel(p.mixer, id, null) } : p);
 }
 
 const isStructural = (m: ModuleState, key: string) => STRUCTURAL[m.type]?.includes(key) ?? false;
@@ -337,7 +365,7 @@ const toggleIn = (list: string[], id: string) => (list.includes(id) ? list.filte
 
 /** Mixer: switch a track off / on. */
 export function toggleTrackOff(id: string) {
-  store.updatePatch((p) => ({ ...p, mixer: { off: toggleIn(p.mixer?.off ?? [], id), solo: p.mixer?.solo ?? [] } }));
+  store.updatePatch((p) => ({ ...p, mixer: mixerWith(p.mixer, { off: toggleIn(p.mixer?.off ?? [], id) }) }));
 }
 
 /** Mixer: solo a track. A plain click switches the solo to this track; `add` (Ctrl+click) solos several. */
@@ -345,7 +373,7 @@ export function toggleTrackSolo(id: string, add = false) {
   store.updatePatch((p) => {
     const cur = p.mixer?.solo ?? [];
     const solo = add ? toggleIn(cur, id) : cur.length === 1 && cur[0] === id ? [] : [id];
-    return { ...p, mixer: { off: p.mixer?.off ?? [], solo } };
+    return { ...p, mixer: mixerWith(p.mixer, { solo }) };
   });
 }
 
@@ -459,13 +487,15 @@ export function showRack(v: RackView) {
   requestFit();
 }
 
-const rackName = (p: Patch, id: RackView) => (id === 'main' ? 'Rack 1' : p.racks?.find((r) => r.id === id)?.name ?? 'Rack');
 
 /** A new empty rack (its own Output) as another tab, shown right away. One undo step. */
 export function addRack(): string {
   const id = newId('rack');
   store.updatePatch((p) => {
-    const rack: Rack = { id, name: `Rack ${(p.racks?.length ?? 0) + 2}` };
+    const taken = rackIds(p).map((r) => rackName(p, r));
+    let n = (p.racks?.length ?? 0) + 2;
+    while (taken.includes(`Rack ${n}`)) n++;
+    const rack: Rack = { id, name: `Rack ${n}` };
     return { ...p, racks: [...(p.racks ?? []), rack], modules: [...p.modules, { ...createModule('output', 1420, 300), rack: id }] };
   });
   store.set({ selected: null });
@@ -476,7 +506,7 @@ export function addRack(): string {
 export function renameRack(id: string, name: string) {
   const n = name.trim().slice(0, 40);
   if (!n) return;
-  store.updatePatch((p) => ({ ...p, racks: p.racks?.map((r) => (r.id === id ? { ...r, name: n } : r)) }), { coalesce: `rack-name-${id}` });
+  store.updatePatch((p) => (id === 'main' ? { ...p, firstRack: n } : { ...p, racks: p.racks?.map((r) => (r.id === id ? { ...r, name: n } : r)) }), { coalesce: `rack-name-${id}` });
 }
 
 /** Copy a rack with all its modules and cables as a new tab. */
@@ -488,7 +518,7 @@ export function duplicateRack(id: RackView) {
     const map = new Map(src.map((m) => [m.id, newId(m.type)]));
     const modules = src.map((m) => ({ ...m, id: map.get(m.id)!, rack: newRack, locked: false, params: { ...m.params } }));
     const cables = p.cables.filter((c) => map.has(c.from.module) && map.has(c.to.module)).map((c) => ({ id: newId('c'), from: { ...c.from, module: map.get(c.from.module)! }, to: { ...c.to, module: map.get(c.to.module)! } }));
-    return { ...p, racks: [...(p.racks ?? []), { id: newRack, name: `${rackName(p, id)} copy` }], modules: [...p.modules, ...modules], cables: [...p.cables, ...cables] };
+    return { ...p, racks: [...(p.racks ?? []), { id: newRack, name: `${rackName(p, id)} copy` }], mixer: copyChannels(p.mixer, new Map([...map, [`rack:${id}`, `rack:${newRack}`]])), modules: [...p.modules, ...modules], cables: [...p.cables, ...cables] };
   });
   showRack(newRack);
 }
@@ -500,8 +530,13 @@ export function removeRack(id: string) {
     const gone = new Set(p.modules.filter((m) => m.rack === id).map((m) => m.id));
     const modules = p.modules.filter((m) => !gone.has(m.id));
     const key = `rack:${id}`;
-    const mixer = p.mixer ? { off: p.mixer.off.filter((x) => x !== key && !gone.has(x)), solo: p.mixer.solo.filter((x) => x !== key && !gone.has(x)) } : undefined;
-    return { ...p, racks: p.racks.filter((r) => r.id !== id), modules, cables: p.cables.filter((c) => !gone.has(c.from.module) && !gone.has(c.to.module)), song: pruneSong(p.song, new Set(modules.map((m) => m.id))), mixer, notes: p.notes?.filter((n) => n.rack !== id) };
+    const left = (x: string) => x !== key && !gone.has(x);
+    // (the last rack has no strip of its own on screen: its settings go too)
+    const last = p.racks.length === 1;
+    const lanes = p.song.automation?.filter((l) => l.module !== STRIP + key && !(last && l.module === `${STRIP}rack:main`));
+    const withoutRack = (song: Song): Song => (lanes ? { ...song, automation: lanes } : song);
+    const mixer = p.mixer && keepChannels(mixerWith(p.mixer, { off: p.mixer.off.filter(left), solo: p.mixer.solo.filter(left) }), (x) => left(x) && !(last && x === 'rack:main'));
+    return { ...p, racks: p.racks.filter((r) => r.id !== id), modules, cables: p.cables.filter((c) => !gone.has(c.from.module) && !gone.has(c.to.module)), song: pruneSong(withoutRack(p.song), new Set(modules.map((m) => m.id))), mixer, notes: p.notes?.filter((n) => n.rack !== id) };
   });
   if (getRackView() === id) showRack('main');
 }

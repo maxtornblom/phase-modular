@@ -13,6 +13,7 @@
 #include <QJSEngine>
 #include <QSettings>
 #include <QObject>
+#include <QPointF>
 #include <QtQml/qqmlregistration.h>
 #include <QTextStream>
 #include <QTimer>
@@ -23,6 +24,7 @@
 
 #include <deque>
 #include <QHash>
+#include <QSet>
 #include <functional>
 #include <memory>
 #include <tuple>
@@ -76,8 +78,10 @@ public:
     QVariantMap harmony() const { return harmony_; }
     QVariantMap globals() const { return globals_; }
     QVariantList notes() const { return rackNotes_; }
+    /** Peak of a mixer channel (track id, `rest` or `rack:<id>`): x = left, y = right, linear, decaying as levelL / levelR, 0 when stopped. */
+    Q_INVOKABLE QPointF channelPeak(const QString& id) const { return playing_ ? peaks_.value(id) : QPointF(); }
     /** Live meter of a module (compressor: gain reduction in dB, LFO: -1..1); 0 for modules without one. */
-    Q_INVOKABLE double meter(const QString& id) const { return meters_.value(id, 0.0); }
+    Q_INVOKABLE double meter(const QString& id) const { return quiet_.contains(id) ? 0.0 : meters_.value(id, 0.0); }
     QVariantMap arrange() const { return arrange_; }
     /** Calls a pure function of the logic bundle, e.g. call("arrangement.placeClip", [clips, clip]), and returns its result. */
     Q_INVOKABLE QVariant call(const QString& path, const QVariantList& args);
@@ -206,6 +210,8 @@ signals:
     void masterChanged();
     /** A module did something (a step played, a beat ticked) at the moment it sounds. */
     void activity(const QString& id, double value);
+    /** A module fell silent (off, solo, a muted section): it shows no activity until it sounds again. */
+    void quieted(const QString& id);
     /** A knob value changed (a drag, undo, a new random rack that kept the same modules...). */
     void paramChanged(const QString& id, const QString& key, const QVariant& value);
     /** A step pattern changed (a step toggled, a new pattern rolled). */
@@ -227,6 +233,8 @@ private:
     QString lastRun_;
     bool logic_ = false;
     void deliverActivity();
+    void readPeaks();
+    void updateQuiet();
 
     std::deque<phase::ActivityOut> pending_; // events scheduled ahead of the audio; released when their time comes
 
@@ -248,6 +256,7 @@ private:
     QString path_;
     QString logicPath_;
     QVariantList layout_;
+    LoadedPatch shown_; // the last patch from the logic: what a live text leaves out is taken from here
     QVariantList cables_;
     QVariantMap values_;
     QVariantMap patterns_;
@@ -287,6 +296,11 @@ private:
     phase::MasterAnalyser analyser_;
     QVariantList rackNotes_;
     QHash<QString, double> meters_;
+    QHash<QString, QPointF> peaks_; // by mixer channel
+    // modules that make no sound (src/engine-client/quiet.ts); quiet_ is the set in force at songBar_
+    QSet<QString> alwaysQuiet_, quiet_;
+    std::vector<std::pair<int, QSet<QString>>> quietParts_; // bars, ids
+    int songBar_ = -1; // bar of the song being heard, -1 before the first one
     QVariantMap arrange_;
     QVariantMap mixer_;
     QVariantMap master_;

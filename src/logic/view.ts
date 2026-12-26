@@ -3,6 +3,7 @@
 import { faceOf } from '../core/faces';
 import { SPECS, panelParams, portOffset } from '../core/moduleSpecs';
 import { PANEL_H } from '../core/faces';
+import { channelValues, type StripOptions } from '../core/channels';
 import type { Patch } from '../core/types';
 import { toEnginePatch } from '../engine-client/protocol';
 
@@ -28,7 +29,7 @@ export function rackLayout(p: Patch) {
   }));
 }
 
-/** The engine patch with `layout` (every module), `rackCables` (every cable, resolved or not) `values` (every module's knob values, as stored) and `patterns` (step patterns) attached. */
-export function patchView(p: Patch, held?: ReadonlySet<string>) {
-  return { ...toEnginePatch(p, held), layout: rackLayout(p), rackCables: p.cables, values: Object.fromEntries(p.modules.map((m) => [m.id, m.params])), patterns: Object.fromEntries(p.modules.filter((m) => m.pattern).map((m) => [m.id, m.pattern])) };
+/** The engine patch with `layout` (every module), `rackCables` (every cable, resolved or not) `values` (every module's knob values, as stored, and every channel strip's as `strip:<channel>`) and `patterns` (step patterns) attached. */
+export function patchView(p: Patch, held?: ReadonlySet<string>, strips?: StripOptions, layout = true) {
+  return { ...toEnginePatch(p, held, strips), layout: layout ? rackLayout(p) : [], rackCables: p.cables, values: { ...Object.fromEntries(p.modules.map((m) => [m.id, m.params])), ...channelValues(p) }, patterns: Object.fromEntries(p.modules.filter((m) => m.pattern).map((m) => [m.id, m.pattern])) };
 }

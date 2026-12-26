@@ -17,7 +17,8 @@ import type { AutoLane, AutoPoint, Cable, Development, ModuleState, ModuleType, 
 /** How likely each melodic part gets its own slow cutoff LFO, per genre family (default 0.55). */
 const MOTION: Record<string, number> = {
   ambient: 0.9, dub: 0.8, melodic: 0.75, trance: 0.7, proghouse: 0.7, deephouse: 0.65, minimal: 0.65, detroit: 0.6, acid: 0.7,
-  industrial: 0.45, ebm: 0.45, chaos: 0.6, berlin: 0.55,
+  house: 0.45, psytrance: 0.9, dubtechno: 0.9,
+  industrial: 0.45, hardtechno: 0.15, hardgroove: 0.35, ebm: 0.45, chaos: 0.6, berlin: 0.55,
 };
 const CUT_TARGETS: ModuleType[] = ['bass', 'acid', 'lead', 'pad', 'lowpass', 'highpass', 'drone', 'noise'];
 
@@ -54,7 +55,7 @@ export function addMotion(p: Patch, g: Genre, rng: Rng): Patch {
 type Section = { name: string; bars: number; plays: ModuleType[] };
 
 /** Styles made of figures that repeat exactly: fills are rare there. */
-const STEADY = ['krautrock', 'motorik', 'ambient', 'minimalwave'];
+const STEADY = ['krautrock', 'motorik', 'ambient', 'minimalwave', 'dubtechno'];
 const DEVELOPS: ModuleType[] = ['drums', 'drumseq', 'bass', 'acidseq', 'lead', 'chordarp'];
 
 /**
@@ -91,7 +92,7 @@ function developSections(p: Patch, song: Song, g: Genre, rng: Rng): Patch {
       const s: SongPart = h === 0 ? { ...part, bars } : { ...createSongPart(`${part.name} +`, bars, part.muted) };
       const pass = big + h; // how often the band has played: first as written, then answered, then lifted too
       if (loud && pass > 0) {
-        if (pass > 1 && fam !== 'ambient') for (const m of drums) use(s, m, 'lift');
+        if (pass > 1 && fam !== 'ambient' && fam !== 'dubtechno') for (const m of drums) use(s, m, 'lift');
         for (const m of tune) if (!sung(m) && (pass % 2 === 1 || pass > 2)) use(s, m, 'answer');
         for (const m of bass) use(s, m, pass % 2 === 1 ? 'answer' : 'lift');
       } else if (/Strip/.test(part.name)) for (const m of [...drums, ...bass]) use(s, m, 'strip');
@@ -147,9 +148,41 @@ function plan(g: Genre, rng: Rng): Section[] {
       { name: 'Drop', bars: 16, plays: all },
       { name: 'Strip', bars: 4, plays: ['drums', 'bass'] },
     ];
+  if (fam === 'hardtechno')
+    return [
+      { name: 'Groove', bars: 8, plays: ['drums', 'bass'] },
+      { name: 'Full', bars: 16, plays: all },
+      { name: 'Break', bars: 4, plays: ['lead', 'pad'] },
+      { name: 'Drop', bars: 16, plays: all },
+      { name: 'Strip', bars: 4, plays: ['drums'] },
+    ];
+  if (fam === 'techhouse')
+    return [
+      { name: 'Groove', bars: 8, plays: ['drums', 'bass'] },
+      { name: 'Full', bars: 16, plays: all },
+      { name: 'Break', bars: 4, plays: ['bass', 'lead', 'pad'] },
+      { name: 'Drop', bars: 16, plays: all },
+      { name: 'Strip', bars: 4, plays: ['drums'] },
+    ];
+  if (fam === 'hardgroove')
+    return [
+      { name: 'Groove', bars: 8, plays: ['drums', 'bass'] },
+      { name: 'Full', bars: 16, plays: all },
+      { name: 'Strip', bars: 4, plays: ['drums'] },
+      { name: 'Drop', bars: 16, plays: all },
+      { name: 'Break', bars: 4, plays: ['bass', 'lead', 'pad'] },
+    ];
+  if (fam === 'dubtechno')
+    return [
+      { name: 'Groove', bars: 8, plays: ['drums', 'bass'] },
+      { name: 'Full', bars: 16, plays: all },
+      { name: 'Strip', bars: 8, plays: ['drums', 'pad'] },
+      { name: 'Drop', bars: 16, plays: all },
+      { name: 'Break', bars: 8, plays: ['bass', 'pad'] },
+    ];
   const breakPlays: ModuleType[] = rng.pick([['pad', 'lead'], ['pad', 'lead', 'bass'], ['drums', 'pad']] as ModuleType[][]);
   const strip: ModuleType[] = rng.pick([['drums', 'bass'], ['drums', 'bass', 'pad'], ['drums']] as ModuleType[][]);
-  const long = fam === 'trance' || fam === 'proghouse' || fam === 'melodic' ? 16 : 8;
+  const long = fam === 'trance' || fam === 'proghouse' || fam === 'melodic' || fam === 'psytrance' ? 16 : 8;
   return [
     { name: 'Groove', bars: 8, plays: ['drums', 'bass', 'pad'] },
     { name: 'Full', bars: long, plays: all },
@@ -184,7 +217,7 @@ export function arrangeSong(p: Patch, g: Genre, rng: Rng): Song {
 }
 
 /** Styles that play their chords as short stabs, or as a rhythmic pulse; the others hold them. */
-const STABS = ['deephouse', 'dub', 'detroit', 'minimal', 'electro', 'ukg', 'industrial', 'ebm', 'acid'];
+const STABS = ['deephouse', 'dub', 'detroit', 'minimal', 'electro', 'ukg', 'industrial', 'ebm', 'acid', 'hardtechno'];
 const PULSES = ['trance', 'melodic', 'proghouse', 'synthpop', 'italo', 'hardstyle'];
 
 /**
@@ -222,8 +255,16 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
   const dub = fam === 'dub';
   const broken = fam === 'dnb' || fam === 'ukg'; // (their chords sit higher, out of the way of the bass)
 
+  // hard techno stays bare: its own drums roll in sixteenths already, and the room belongs to the kick, the rumble and the screech
+  const bare = fam === 'hardtechno';
+  // hard groove: its percussion is the hook, so it gets voices of its own below, and no shaker, drifting figure, chords or filler line
+  const rolls = fam === 'hardgroove';
+  // psytrance and dub techno have their own top end; house brings its open hat and its hook itself
+  const psy = fam === 'psytrance';
+  const echo = fam === 'dubtechno';
+  const house = fam === 'house';
   if (beat) {
-    if (!broken && fam !== 'hardstyle') { // (a broken beat has the pulse of its second drummer: breaks.ts; hardstyle keeps its top end for the claps and the open hats)
+    if (!psy && !echo && !broken && !bare && !rolls && fam !== 'hardstyle') { // (a broken beat has the pulse of its second drummer: breaks.ts; hardstyle keeps its top end for the claps and the open hats)
       const shaker = add('euclid', 250, { steps: 16, pulses: dub ? rng.int(5, 7) : rng.int(9, 13), rotate: rng.int(0, 3), prob: R(0.85, 1) });
       const sh = add('metal', 620, { metalMode: 'closed', tune: R(0.6, 0.9), decay: R(0.06, 0.18), tone: R(0.65, 0.9), grit: R(0.1, 0.5), level: R(0.34, 0.46), pan: side * R(0.45, 0.75) });
       wire(clock, 's16', shaker, 'clk');
@@ -232,7 +273,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
       row(['euclid', 'metal']);
     }
     const full = lean && mod.length > 28;
-    if (!has('drums', 'drumseq') || (rng.chance(0.3) && !full)) {
+    if (!has('drums', 'drumseq') || (!bare && !psy && !echo && !house && rng.chance(0.3) && !full)) {
       const off = add('euclid', 250, { steps: 4, pulses: 1, rotate: 2, prob: 1 });
       const oh = add('metal', 620, { metalMode: 'open', tune: R(0.45, 0.7), decay: R(0.2, 0.4), tone: R(0.55, 0.8), grit: R(0.1, 0.3), level: R(0.28, 0.38), pan: -side * R(0.35, 0.6) });
       wire(clock, 's16', off, 'clk');
@@ -240,7 +281,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
       wire(oh, 'out', out, 'in');
       row(['euclid', 'metal']);
     }
-    if (!has('perc4') && !full && fam !== 'hardstyle') {
+    if (!has('perc4') && !full && !bare && !rolls && !psy && !echo && fam !== 'hardstyle') {
       const steps = rng.pick([5, 7, 9, 11, 13]);
       const eu = add('euclid', 250, { steps, pulses: Math.max(2, Math.round(steps * R(0.35, 0.55))), rotate: rng.int(0, steps - 1), prob: R(0.75, 1) });
       const pc = add('perc4', 620, { tune: R(140, 520), pspread: R(0.3, 0.8), fm: R(0.2, 0.6), decay: R(0.15, 0.4), noise: R(0.1, 0.4), vari: rng.int(0, 7), level: R(0.26, 0.36), pan: -side * R(0.45, 0.75) });
@@ -250,9 +291,36 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
       wire(pc, 'out', out, 'in');
       row(['euclid', 'perc4']);
     }
+    if (psy && !full) {
+      // zaps: a short, hard FM drop that comes round against the bar
+      const eu = add('euclid', 250, { steps: rng.pick([11, 13, 15]), pulses: rng.int(1, 2), rotate: rng.int(1, 9), prob: R(0.7, 1) });
+      const zap = add('fmdrum', 620, { pitch: Math.round(rng.range(350, 900)), fm: R(0.6, 0.9), modRatio: R(1.5, 4), decay: R(0.06, 0.16), snap: R(0.6, 0.9), drive: R(0.1, 0.4), level: R(0.24, 0.34), pan: side * R(0.35, 0.65) });
+      wire(clock, 's16', eu, 'clk');
+      wire(eu, 'hit', zap, 'trig');
+      wire(zap, 'out', out, 'in');
+      row(['euclid', 'fmdrum']);
+    }
+    if (rolls) {
+      // toms low to one side, congas to the other, each sixteen steps long so that the bar comes round the same
+      for (const [port, pulses, lo, hi, where] of [['trig1', [3, 5], 85, 140, side], ['trig2', [7, 9], 210, 330, -side]] as [string, number[], number, number, number][]) {
+        const eu = add('euclid', 250, { steps: 16, pulses: rng.pick(pulses), rotate: rng.int(1, 7), prob: 1 });
+        const pc = add('perc4', 620, { tune: Math.round(rng.range(lo, hi)), pspread: R(0.2, 0.45), fm: R(0.1, 0.3), fdbk: R(0, 0.15), decay: R(0.18, 0.35), noise: R(0.03, 0.15), vari: rng.int(0, 7), level: R(0.42, 0.52), pan: where * R(0.35, 0.6) });
+        wire(clock, 's16', eu, 'clk');
+        wire(eu, 'hit', pc, port);
+        wire(pc, 'out', out, 'in');
+        row(['euclid', 'perc4']);
+      }
+      const beats = add('euclid', 250, { steps: 4, pulses: 1, rotate: 2, prob: 1 });
+      const ride = add('metal', 620, { metalMode: 'ride', tune: R(0.45, 0.7), decay: R(0.2, 0.4), tone: R(0.55, 0.8), grit: R(0.1, 0.3), level: R(0.26, 0.34), pan: side * R(0.2, 0.4) });
+      wire(clock, 's16', beats, 'clk');
+      wire(beats, 'hit', ride, 'trig');
+      wire(ride, 'out', out, 'in');
+      row(['euclid', 'metal']);
+    }
   }
 
-  if (!has('pad')) {
+  // (tech house is dry: it has chords only when the rack brought its own)
+  if (!has('pad') && !bare && !rolls && !psy && !echo && !house && fam !== 'techhouse') {
     const movement = STABS.includes(fam) ? 'stab' : PULSES.includes(fam) ? 'pulse' : 'swell';
     const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: broken ? 4 : rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(dub ? rng.range(1800, 3800) : broken ? rng.range(3500, 7500) : rng.range(900, 2600)), level: dub ? R(0.34, 0.44) : R(0.22, 0.32) });
     const rv = add('reverb', 960, { size: R(2, 4.5), mix: R(0.3, 0.45), stereo: 'stereo' });
@@ -266,7 +334,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
     row(['pad', 'reverb']);
   }
 
-  if (!has('lead', 'chordarp', 'multiseq', 'acid')) {
+  if (!has('lead', 'chordarp', 'multiseq', 'acid') && !rolls && !echo && !house) {
     const random = rng.chance(0.4);
     const src = random
       ? add('randmem', 250, { memory: 0.5, length: rng.pick([6, 8, 12, 16]), tmode: rng.pick(['drums', 'cluster', 'coin']), xspread: R(0.3, 0.6), xbias: R(0.45, 0.65) })
@@ -294,8 +362,8 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
     row(['vca', 'delay']);
   }
 
-  if (!has('noise', 'drone') && !lean && fam !== 'hardstyle') {
-    if (fam === 'ambient' || rng.chance(0.25)) {
+  if (!has('noise', 'drone') && (!lean || ((psy || echo) && mod.length < 30)) && !bare && fam !== 'hardstyle') {
+    if (fam === 'ambient' || rng.chance(rolls ? 0.08 : psy ? 0.6 : 0.25)) {
       const dr = add('drone', 250, { wave: rng.pick(['saw', 'triangle']), interval: rng.pick(['root', 'fifth']), detune: R(8, 18), cutoff: Math.round(rng.range(400, 1100)), level: R(0.14, 0.22) });
       const ch = add('chorus', 620, { rate: R(0.15, 0.6), depth: R(0.5, 0.9), mix: 0.6, stereo: 'stereo' });
       wire(dr, 'out', ch, 'in');

@@ -14,6 +14,7 @@
 #include "phase/dsp/Automation.h"
 #include "phase/dsp/DynamicsCompressor.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 
@@ -54,5 +55,25 @@ private:
     dsp::AutomatedParam threshold { -24 }, ratio { 12 }, attack { 0.003 }, release { 0.25 }, makeup { 1 };
     dsp::CompressorParams quantum; // k-rate values latched at the current quantum start
     std::atomic<float> reductionDb { 0 };
+
+    /** The compressed sound comes out a look-ahead (6 ms) late: MIX has to blend it with an equally late dry one, or the two
+     *  cancel around 83 Hz, where the kicks are. Written at any mix, so that turning the knob never plays old sound. */
+    struct DryLine
+    {
+        static constexpr int kSize = 1024, kMask = kSize - 1;
+        std::array<float, kSize> data {};
+        int at = 0;
+        void clear() noexcept { data.fill(0); at = 0; }
+        void process(float* x, int count, int delay) noexcept
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                data[(size_t) at] = x[i];
+                x[i] = data[(size_t) ((at - delay) & kMask)];
+                at = (at + 1) & kMask;
+            }
+        }
+    };
+    DryLine dryL, dryR;
 };
 } // namespace phase

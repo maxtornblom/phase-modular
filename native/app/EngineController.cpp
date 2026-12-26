@@ -9,7 +9,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <phase/Semantics.h>
+
 #include <algorithm>
+#include <utility>
 
 EngineController::EngineController(QObject* parent) : QObject(parent)
 {
@@ -162,14 +165,32 @@ QString EngineController::run(const QString& js)
 
 bool EngineController::refreshFromLogic()
 {
-    const QJSValue json = js_.evaluate("phase.snapshotJson()");
+    static const bool timing = qEnvironmentVariableIsSet("PHASE_TIMING"); // prints what one change costs
+    QElapsedTimer clock;
+    clock.start();
+    const QJSValue json = js_.evaluate(QString("phase.liveJson(%1)").arg(shown_.rev));
     if (json.isError())
     {
         status_ = "logic: " + json.toString();
         emit changed();
         return false;
     }
-    const bool ok = show(loadPatchJson(json.toString().toUtf8()));
+    const double made = clock.nsecsElapsed() / 1e6;
+    const QByteArray text = json.toString().toUtf8();
+    LoadedPatch loaded = loadPatchJson(text);
+    for (const QString& name : loaded.same)
+    {
+        if (name == "layout") loaded.layout = shown_.layout;
+        else if (name == "rackCables") loaded.cables = shown_.cables;
+        else if (name == "patterns") loaded.patterns = shown_.patterns;
+        else if (name == "arrange") loaded.arrange = shown_.arrange;
+        else if (name == "mixer") loaded.mixer = shown_.mixer;
+        else if (name == "quiet") loaded.quiet = shown_.quiet;
+        else if (name == "notes") loaded.notes = shown_.notes;
+    }
+    const double read = clock.nsecsElapsed() / 1e6;
+    const bool ok = show(loaded);
+    if (timing) qInfo("refresh: logic %.1f ms, read %.1f ms (%d kB), show %.1f ms", made, read - made, (int) text.size() / 1024, clock.nsecsElapsed() / 1e6 - read);
     if (ok) scheduleAutosave();
     if (ok) scheduleAudition();
     return ok;
@@ -180,26 +201,43 @@ bool EngineController::show(const LoadedPatch& p)
     if (!p.ok)
     {
         status_ = p.error;
+        shown_ = {}; // the next one comes whole
         emit changed();
         return false;
     }
+    shown_ = p;
     engine_.setSnapshot(p.snapshot);
+    const auto idSet = [](const QVariant& v) {
+        const QStringList ids = v.toStringList();
+        return QSet<QString>(ids.begin(), ids.end());
+    };
+    alwaysQuiet_ = idSet(p.quiet["always"]);
+    quietParts_.clear();
+    for (const QVariant& pv : p.quiet["parts"].toList()) quietParts_.emplace_back(pv.toMap()["bars"].toInt(), idSet(pv.toMap()["ids"]));
+    if (quietParts_.empty()) songBar_ = -1; // the song is off
     bpm_ = p.snapshot.bpm;
     if (audio_) audio_->metronome.bpm = bpm_;
     // Rebuild the QML models only when the modules or cables changed; a knob turn only fires paramChanged.
     // (module positions are not part of the structure: a move updates the QML items in place through positionChanged)
-    QVariantMap positions;
-    QVariantList layoutNoPos;
-    for (const QVariant& lv : p.layout)
+    const bool drawnSame = p.same.contains("layout") && p.same.contains("rackCables"); // (most of the work of a knob step, and never needed for one)
+    QVariantMap positions = positions_;
+    bool rebuilt = false;
+    QByteArray structure;
+    if (!drawnSame)
     {
-        QVariantMap m = lv.toMap();
-        positions[m["id"].toString()] = QVariantMap { { "x", m["x"] }, { "y", m["y"] } };
-        m.remove("x");
-        m.remove("y");
-        layoutNoPos.append(m);
+        positions.clear();
+        QVariantList layoutNoPos;
+        for (const QVariant& lv : p.layout)
+        {
+            QVariantMap m = lv.toMap();
+            positions[m["id"].toString()] = QVariantMap { { "x", m["x"] }, { "y", m["y"] } };
+            m.remove("x");
+            m.remove("y");
+            layoutNoPos.append(m);
+        }
+        structure = QJsonDocument(QJsonObject { { "l", QJsonArray::fromVariantList(layoutNoPos) }, { "c", QJsonArray::fromVariantList(p.cables) } }).toJson(QJsonDocument::Compact);
+        rebuilt = structure != structure_;
     }
-    const QByteArray structure = QJsonDocument(QJsonObject { { "l", QJsonArray::fromVariantList(layoutNoPos) }, { "c", QJsonArray::fromVariantList(p.cables) } }).toJson(QJsonDocument::Compact);
-    const bool rebuilt = structure != structure_;
     const QVariantMap before = values_, beforePatterns = patterns_, beforePositions = positions_;
     positions_ = positions;
     values_ = p.values;
@@ -226,7 +264,7 @@ bool EngineController::show(const LoadedPatch& p)
     if (!rebuilt)
         for (auto m = patterns_.cbegin(); m != patterns_.cend(); ++m)
             if (beforePatterns.value(m.key()) != m.value()) emit patternChanged(m.key(), m.value().toMap());
-    status_ = QString("%1 modules, %2 cables, %3 BPM").arg(p.snapshot.modules.size()).arg(p.snapshot.cables.size()).arg(p.snapshot.bpm);
+    status_ = QString("%1 modules, %2 cables, %3 BPM").arg(p.layout.size()).arg(p.cables.size()).arg(p.snapshot.bpm);
     if (p.arrange != arrange_)
     {
         arrange_ = p.arrange;
@@ -264,6 +302,7 @@ bool EngineController::show(const LoadedPatch& p)
         hasChain_ = p.hasChain;
         emit racksChanged();
     }
+    updateQuiet();
     emit changed();
     return true;
 }
@@ -291,6 +330,10 @@ void EngineController::play(bool resume)
     playing_ = true;
     owed_ = 0;
     pending_.clear();
+    readPeaks();
+    peaks_.clear(); // (what was left from before the stop)
+    songBar_ = -1;
+    updateQuiet();
     last_ = clock_.nsecsElapsed();
     timer_.start();
     emit changed();
@@ -303,7 +346,27 @@ void EngineController::stop()
     if (!audio_) pump(); // let the stop reach the engine and fade the voices
     timer_.stop();
     playing_ = false;
+    songBar_ = -1;
+    updateQuiet();
     emit changed();
+}
+
+void EngineController::updateQuiet()
+{
+    QSet<QString> now = alwaysQuiet_;
+    int end = 0;
+    for (const auto& [bars, ids] : quietParts_)
+    {
+        end += bars;
+        if (songBar_ >= 0 && songBar_ < end)
+        {
+            now.unite(ids);
+            break;
+        }
+    }
+    const QSet<QString> before = std::exchange(quiet_, now);
+    for (const QString& id : now)
+        if (!before.contains(id)) emit quieted(id);
 }
 
 void EngineController::deliverActivity()
@@ -319,10 +382,34 @@ void EngineController::deliverActivity()
         const phase::ActivityOut a = pending_.front();
         pending_.pop_front();
         std::string id;
-        if (!engine_.handleToId(a.moduleHandle, id)) continue; // not a module (the song position event)
+        if (!engine_.handleToId(a.moduleHandle, id)) continue; // a module that is gone
         ++events_;
-        emit activity(QString::fromStdString(id), a.value);
+        if (id == phase::kSongActivityId) // the song position: it picks the section and what rests in it
+        {
+            songBar_ = (int) a.value;
+            updateQuiet();
+        }
+        const QString module = QString::fromStdString(id);
+        if (!quiet_.contains(module)) emit activity(module, a.value);
     }
+}
+
+void EngineController::readPeaks()
+{
+    // a channel that leaves the rack in several places has a node that hears them together (`meter:`, src/core/channels.ts)
+    QHash<QString, QPointF> strips, sums;
+    engine_.takeStripPeaks([&](const std::string& node, float l, float r) {
+        const QString id = QString::fromStdString(node);
+        if (id.startsWith("strip:")) strips[id.mid(6)] = QPointF(l, r);
+        else if (id.startsWith("meter:")) sums[id.mid(6)] = QPointF(l, r);
+    });
+    strips.insert(sums);
+    for (auto i = strips.begin(); i != strips.end(); ++i)
+    {
+        const QPointF was = peaks_.value(i.key()) * 0.9;
+        *i = QPointF(std::max(i->x(), was.x()), std::max(i->y(), was.y()));
+    }
+    peaks_ = std::move(strips); // (a channel that is gone goes with it)
 }
 
 void EngineController::pump()
@@ -336,6 +423,7 @@ void EngineController::pump()
         level_ = std::max(peak_, level_ * 0.9);
         levelL_ = std::max((double) mv.peakL, levelL_ * 0.9);
         levelR_ = std::max((double) mv.peakR, levelR_ * 0.9);
+        readPeaks();
         engine_.collectGarbage();
         emit changed();
         return;
@@ -360,6 +448,7 @@ void EngineController::pump()
     level_ = std::max(std::max(peakL, peakR), level_ * 0.9);
     levelL_ = std::max(peakL, levelL_ * 0.9);
     levelR_ = std::max(peakR, levelR_ * 0.9);
+    readPeaks();
     engine_.collectGarbage();
     emit changed();
 }

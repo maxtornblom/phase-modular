@@ -9,7 +9,8 @@
 //   --multiselect-test  (with --fresh) marquee, Shift-click, group drag, Ctrl+A/F/Ctrl+D/Delete on a rack built here
 //   --cable-hover-test  (with --fresh) hovering a cable lights the jacks at both ends (objectName "jack-hot"); its menu goes to either end; --shot-menu= / --shot-lit=file.png save both
 //   --automation-test (with --fresh --panels=racks,arrange) right-click a knob, Automate, then add / drag / delete points on the lane; --shot-menu=file.png saves the knob menu
-//   --mixer-test      with --panels=mixer: drag the first fader, switch the first strip off and solo it, check the logic saw it
+//   --mixer-test      with --panels=mixer: fader, pan, EQ, knobs, reset, solo, meters and rack strips with a simulated mouse, checked against the logic
+//   --mixer-shots=X   with --panels=mixer and a rack from --run: X-plain.png, X-open.png, X-racks.png, taken while it plays
 //   --check   headless (add --audio to play through the sound card): load the patch, play 3 s through the engine, print step/events/level, exit 0 if it ran.
 #include "EngineController.h"
 
@@ -287,57 +288,311 @@ int main(int argc, char* argv[])
         QTimer::singleShot(1500, &app, [&engine, &app] {
             auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
             auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
-            auto* fader = w ? findItem(w->contentItem(), "fader") : nullptr;
-            auto* on = w ? findItem(w->contentItem(), "mx-on") : nullptr;
-            if (!ctrl || !fader || !on) { QTextStream(stderr) << "no mixer\n"; app.exit(1); return; }
-            const QVariantMap t0 = ctrl->mixer()["tracks"].toList().value(0).toMap();
-            const QString id = t0["id"].toString();
-            auto level = [&] { return ctrl->valuesOf(id)["level"].toDouble(); };
-            const double l0 = level();
-            const QPoint thumb = fader->mapToScene(QPointF(fader->width() - 14, (1 - fader->property("pos").toDouble()) * (fader->height() - 14) + 7)).toPoint();
-            QTest::mousePress(w, Qt::LeftButton, {}, thumb);
-            for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, thumb + QPoint(0, i * 8));
-            QTest::mouseRelease(w, Qt::LeftButton, {}, thumb + QPoint(0, 64));
-            QTest::qWait(150);
-            QTextStream(stdout) << "fader dragged down 64 px: level " << l0 << " -> " << level() << "\n";
-            QTest::mouseDClick(w, Qt::LeftButton, {}, fader->mapToScene(QPointF(fader->width() / 2, fader->height() / 2)).toPoint());
-            QTest::qWait(150);
-            QTextStream(stdout) << "double-click resets to 0 dB: level " << level() << "\n";
-            QTest::mouseClick(w, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
-            QTest::qWait(150);
-            const bool off = ctrl->mixer()["tracks"].toList().value(0).toMap()["off"].toBool();
-            QTextStream(stdout) << "number button switches the strip off: off = " << off << "\n";
-            on = findItem(w->contentItem(), "mx-on"); // the strips were rebuilt by the change
-            if (on) QTest::mouseClick(w, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
-            QTest::qWait(150);
-            QTextStream(stdout) << "clicked again: off = " << ctrl->mixer()["tracks"].toList().value(0).toMap()["off"].toBool() << "\n";
-            {   // pan: click the right end of the first strip that has a pan slider, then double-click to centre
-                QString pid;
-                for (const QVariant& t : ctrl->mixer()["tracks"].toList()) if (t.toMap()["hasPan"].toBool()) { pid = t.toMap()["id"].toString(); break; }
-                if (auto* p = pid.isEmpty() ? nullptr : findItem(w->contentItem(), "mx-pan-" + pid)) {
-                    QTest::mouseClick(w, Qt::LeftButton, {}, p->mapToScene(QPointF(p->width() - 2, p->height() / 2)).toPoint());
-                    QTest::qWait(150);
-                    QTextStream(stdout) << "pan slider clicked at the right end: pan " << ctrl->valuesOf(pid)["pan"].toDouble() << "\n";
-                    QTest::mouseDClick(w, Qt::LeftButton, {}, p->mapToScene(QPointF(p->width() / 2, p->height() / 2)).toPoint());
-                    QTest::qWait(150);
-                    QTextStream(stdout) << "pan double-click centres: pan " << ctrl->valuesOf(pid)["pan"].toDouble() << "\n";
-                } else QTextStream(stdout) << "no strip with a pan slider\n";
+            if (!ctrl || !findItem(w->contentItem(), "fader") || !findItem(w->contentItem(), "mx-on")) { QTextStream(stderr) << "no mixer\n"; app.exit(1); return; }
+            QTextStream out(stdout);
+            QStringList bad;
+            auto check = [&](const QString& what, bool ok, const QString& seen = {}) { out << (ok ? "ok   " : "FAIL ") << what << (seen.isEmpty() ? "" : ": " + seen) << "\n"; out.flush(); if (!ok) bad << what; };
+            auto track = [&](int i) { return ctrl->mixer()["tracks"].toList().value(i).toMap(); };
+            auto value = [&](const QString& id, const QString& key) { return ctrl->valuesOf(id)[key].toDouble(); };
+            auto strip = [&](const QString& id) { return findItem(w->contentItem(), "mx-strip-" + id); };
+            auto in = [&](QQuickItem* i, const QString& name) { return i ? findItem(i, name) : nullptr; };
+            auto at = [&](QQuickItem* i, double fx = 0.5, double fy = 0.5) { return i->mapToScene(QPointF(i->width() * fx, i->height() * fy)).toPoint(); };
+            auto click = [&](QQuickItem* i, Qt::KeyboardModifiers mod = {}, double fx = 0.5) { if (i) QTest::mouseClick(w, Qt::LeftButton, mod, at(i, fx)); QTest::qWait(150); };
+            auto drag = [&](QPoint from, QPoint by) {
+                QTest::mousePress(w, Qt::LeftButton, {}, from);
+                for (int i = 1; i <= 8; ++i) { QTest::mouseMove(w, from + by * i / 8); QTest::qWait(5); }
+                QTest::mouseRelease(w, Qt::LeftButton, {}, from + by);
+                QTest::qWait(150);
+            };
+            auto wheel = [&](QQuickItem* i, int notches, Qt::KeyboardModifiers mod = {}) {
+                const QPointF p = at(i);
+                QWheelEvent e(p, w->mapToGlobal(p), {}, { 0, 120 * notches }, Qt::NoButton, mod, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(w, &e);
+                QTest::qWait(100);
+            };
+            auto type = [&](const QString& s) { for (const QChar c : s) QTest::keyClick(w, c.toLatin1()); QTest::keyClick(w, Qt::Key_Return); QTest::qWait(150); };
+            auto n = [](double v) { return QString::number(v, 'g', 4); };
+
+            {   // new parts in the same strips: each shows its own level, not that of the part before
+                bool right = true;
+                for (int i = 0; i < 3; ++i)
+                {
+                    ctrl->run("phase.actions.randomizeAll('melodic')"); QTest::qWait(200);
+                    for (const QVariant& t : ctrl->mixer()["tracks"].toList())
+                    {
+                        const QVariantMap f = t.toMap()["fader"].toMap();
+                        auto* s = strip(t.toMap()["id"].toString());
+                        right = right && s && std::abs(s->property("level").toDouble() - value(f["id"].toString(), f["param"].toString())) < 1e-6;
+                    }
+                }
+                check("the strips show the levels of a new rack", right);
             }
-            {   // multi-solo: Ctrl-click two strips solos both, a plain click then solos just that one
-                auto clickSolo = [&](int i, Qt::KeyboardModifiers mod) {
-                    const QString tid = ctrl->mixer()["tracks"].toList().value(i).toMap()["id"].toString();
-                    if (auto* b = findItem(w->contentItem(), "mx-solo-" + tid)) QTest::mouseClick(w, Qt::LeftButton, mod, b->mapToScene(QPointF(b->width() / 2, b->height() / 2)).toPoint());
-                    QTest::qWait(150);
-                };
-                auto soloed = [&] { QStringList r; for (const QVariant& t : ctrl->mixer()["tracks"].toList()) if (t.toMap()["solo"].toBool()) r << t.toMap()["id"].toString().left(8); return r; };
-                clickSolo(0, Qt::ControlModifier);
-                clickSolo(1, Qt::ControlModifier);
-                QTextStream(stdout) << "ctrl-click solo on two strips: solo count " << soloed().size() << " [" << soloed().join(",") << "]\n";
-                clickSolo(1, Qt::NoModifier);
-                QTextStream(stdout) << "plain click on one strip: solo count " << soloed().size() << " [" << soloed().join(",") << "]\n";
-                clickSolo(1, Qt::NoModifier);
-                QTextStream(stdout) << "plain click again clears: solo count " << soloed().size() << "\n";
+            // a part with a level and a pan of its own
+            int ti = 0;
+            for (int i = 0; i < ctrl->mixer()["tracks"].toList().size(); ++i) if (track(i)["hasPan"].toBool()) { ti = i; break; }
+            const QString id = track(ti)["id"].toString(), sid = "strip:" + id;
+            const QVariantMap fd = track(ti)["fader"].toMap();
+            const QString fid = fd["id"].toString(), fkey = fd["param"].toString();
+            QQuickItem* const s0 = strip(id); // (it has to stay the same item through all of this)
+            QPointer<QQuickItem> kept(s0);
+            auto* fader = in(s0, "fader");
+            const auto cap = [&] { return fader->mapToScene(QPointF(43, (1 - fader->property("pos").toDouble()) * (fader->height() - 16) + 8)).toPoint(); };
+            QTest::mouseDClick(w, Qt::LeftButton, {}, at(fader)); QTest::qWait(150);
+            check("fader: double-click is 0 dB", value(fid, fkey) == 1, n(value(fid, fkey)));
+            drag(cap(), { 0, 60 });
+            const double dragged = value(fid, fkey);
+            check("fader: dragged down", dragged < 0.9 && dragged > 0.05, n(dragged));
+            check("fader: the strip is still the same one after the drag", kept && strip(id) == s0);
+            wheel(fader, 1); const double up = value(fid, fkey);
+            wheel(fader, -1, Qt::ShiftModifier); const double fine = value(fid, fkey);
+            check("fader: wheel, and Shift for less", up > dragged && fine < up && up - fine < (up - dragged) / 3, n(dragged) + " " + n(up) + " " + n(fine));
+            click(in(s0, "mx-db")); QTest::qWait(250);
+            type("-12");
+            check("level typed as -12 dB", std::abs(value(fid, fkey) - 0.2512) < 0.001, n(value(fid, fkey)));
+            auto* pan = in(s0, "mx-pan-" + id);
+            if (track(ti)["hasPan"].toBool())
+            {
+                QTest::mouseClick(w, Qt::LeftButton, {}, pan->mapToScene(QPointF(49, pan->height() / 2)).toPoint()); QTest::qWait(150);
+                check("pan: click at the right end", value(id, "pan") > 0.9, n(value(id, "pan")));
+                QTest::mouseDClick(w, Qt::LeftButton, {}, at(pan, 0.3)); QTest::qWait(150);
+                check("pan: double-click is the centre", value(id, "pan") == 0, n(value(id, "pan")));
             }
+            click(in(s0, "mx-on"));
+            check("off", track(ti)["off"].toBool());
+            click(in(s0, "mx-on"));
+            check("on again", !track(ti)["off"].toBool());
+
+            // ---- the drawer: EQ, compressor, sends ----
+            check("nothing changed yet: no mark", !in(s0, "mx-touched")->isVisible());
+            click(in(s0, "mx-curve")); QTest::qWait(300);
+            auto* eq = in(s0, "mx-eq");
+            check("a click on the curve opens the drawer", eq && s0->width() > 300, n(s0->width()));
+            if (!eq) { app.exit(1); return; }
+            drag(at(in(eq, "eq-low")), { 0, -20 });
+            check("EQ: low point dragged up", value(sid, "low") > 2, n(value(sid, "low")));
+            drag(at(in(eq, "eq-mid")), { 25, 15 });
+            check("EQ: mid point dragged down and to the right", value(sid, "mid") < -1 && value(sid, "midfreq") > 1500, n(value(sid, "mid")) + " dB at " + n(value(sid, "midfreq")));
+            drag(at(in(eq, "eq-lowcut")), { 40, 0 });
+            check("EQ: low cut dragged", value(sid, "lowcut") > 50, n(value(sid, "lowcut")));
+            wheel(in(eq, "eq-high"), 1); wheel(in(eq, "eq-high"), 1);
+            check("EQ: wheel over the high point", value(sid, "high") == 1, n(value(sid, "high")));
+            click(in(s0, "mx-high")); QTest::qWait(250);
+            type("-3.5");
+            check("EQ: high typed", value(sid, "high") == -3.5, n(value(sid, "high")));
+            QTest::mouseDClick(w, Qt::LeftButton, {}, at(in(eq, "eq-low"))); QTest::qWait(150);
+            check("EQ: double-click on the low point", value(sid, "low") == 0, n(value(sid, "low")));
+            for (const char* k : { "comp", "reverb", "delay" })
+            {
+                auto* knob = in(s0, QStringLiteral("mx-") + k);
+                drag(at(knob, 0.5, 0.35), { 0, -40 });
+                check(QString("knob: %1 dragged up").arg(k), value(sid, k) > 0.1, n(value(sid, k)));
+            }
+            check("the strip is still the same one, and marked as changed", kept && strip(id) == s0 && in(s0, "mx-touched")->isVisible());
+            // the other strip opens, this one closes
+            const int other = ti == 0 ? 1 : 0;
+            if (auto* s1 = strip(track(other)["id"].toString()))
+            {
+                click(in(s1, "mx-curve")); QTest::qWait(300);
+                check("only one drawer at a time", s1->width() > 300 && s0->width() < 120);
+                click(in(s0, "mx-curve")); QTest::qWait(300);
+            }
+            click(in(s0, "mx-reset"));
+            bool neutral = true;
+            for (const char* k : { "low", "mid", "high", "comp", "reverb", "delay" }) neutral = neutral && value(sid, k) == 0;
+            check("reset", neutral && value(sid, "lowcut") == 20 && !in(s0, "mx-touched")->isVisible());
+            ctrl->act("undo", {}); QTest::qWait(150);
+            check("undo brings it back, on screen too", value(sid, "comp") > 0.1 && std::abs(in(s0, "mx-comp")->property("value").toDouble() - value(sid, "comp")) < 1e-6 && in(s0, "mx-touched")->isVisible(), n(value(sid, "comp")));
+
+            // ---- the menu of the right button, also over the fader ----
+            QTest::mouseClick(w, Qt::RightButton, {}, at(fader)); QTest::qWait(150);
+            if (auto* menu = findItem(w->contentItem(), "contextmenu"))
+            {
+                QVariantList items = menu->property("items").value<QJSValue>().toVariant().toList();
+                if (items.isEmpty()) items = menu->property("items").toList();
+                bool reset = false;
+                for (const QVariant& i : items) reset = reset || (i.toMap()["label"].toString() == "Reset channel" && !i.toMap()["disabled"].toBool());
+                check("right click: a menu with Reset channel", menu->isVisible() && reset, n(items.size()));
+                QTest::keyClick(w, Qt::Key_Escape); QTest::qWait(150);
+            }
+
+            // ---- the shared reverb: its size waits for the button to be let go ----
+            if (auto* size = findItem(w->contentItem(), "mx-revsize"))
+            {
+                const double before = value("strip:fx", "revSize");
+                const QPoint p = at(size, 0.5, 0.35);
+                QTest::mousePress(w, Qt::LeftButton, {}, p);
+                for (int i = 1; i <= 5; ++i) QTest::mouseMove(w, p - QPoint(0, i * 6));
+                QTest::qWait(500);
+                const double during = value("strip:fx", "revSize");
+                QTest::mouseRelease(w, Qt::LeftButton, {}, p - QPoint(0, 30)); QTest::qWait(150);
+                check("reverb size changes when the knob is let go", during == before && value("strip:fx", "revSize") > before + 0.3, n(before) + " " + n(during) + " " + n(value("strip:fx", "revSize")));
+            }
+
+            // ---- solo ----
+            auto soloed = [&] { int c = 0; for (const QVariant& t : ctrl->mixer()["tracks"].toList()) c += t.toMap()["solo"].toBool(); return c; };
+            auto solo = [&](int i, Qt::KeyboardModifiers mod) { const QString t = track(i)["id"].toString(); click(in(strip(t), "mx-solo-" + t), mod); };
+            solo(ti, Qt::ControlModifier); solo(other, Qt::ControlModifier);
+            check("solo: Ctrl+click for two", soloed() == 2, n(soloed()));
+            solo(other, {}); check("solo: a click leaves only that one", soloed() == 1 && track(other)["solo"].toBool());
+            solo(other, {}); check("solo: a click again clears it", soloed() == 0);
+
+            // ---- meters ----
+            auto levels = [&] { double m = 0; for (const QVariant& t : ctrl->mixer()["tracks"].toList()) if (auto* s = strip(t.toMap()["id"].toString())) if (auto* f = in(s, "fader")) { auto* l = f->property("meter").value<QObject*>(); if (l) m = std::max({ m, l->property("l").toDouble(), l->property("r").toDouble(), l->property("holdL").toDouble() }); } return m; };
+            ctrl->play();
+            double loud = 0;
+            for (int i = 0; i < 40; ++i) { QTest::qWait(50); loud = std::max(loud, levels()); }
+            check("meters move while playing", loud > 0.02, n(loud));
+            ctrl->stop();
+            for (int i = 0; i < 80 && levels() > 0; ++i) QTest::qWait(50);
+            check("meters are at 0 after the stop", levels() == 0, n(levels()));
+
+            // ---- a second rack: each gets a strip ----
+            check("one rack: no rack strip", ctrl->mixer()["racks"].toList().isEmpty() && !strip("rack:main"));
+            const QString made = ctrl->run("phase.actions.addRack(); phase.actions.rollPart('bass', 'add')"); QTest::qWait(400);
+            const QVariantList racks = ctrl->mixer()["racks"].toList();
+            check("two racks, two rack strips", made.isEmpty() && racks.size() == 2 && strip("rack:main") && strip(racks.value(1).toMap()["id"].toString()), made);
+            if (auto* r = strip("rack:main"))
+            {
+                auto* panel = findItem(w->contentItem(), "mx-flick");
+                panel->setProperty("contentX", panel->property("most").toDouble()); QTest::qWait(100); // the racks are at the end
+                auto* rf = in(r, "fader");
+                drag(rf->mapToScene(QPointF(43, (1 - rf->property("pos").toDouble()) * (rf->height() - 16) + 8)).toPoint(), { 0, 40 });
+                check("rack strip: level", value("strip:rack:main", "gain") < 0.8, n(value("strip:rack:main", "gain")));
+                click(in(r, "mx-on"));
+                check("rack strip: off", ctrl->mixer()["racks"].toList().value(0).toMap()["off"].toBool());
+            }
+            {   // the song turns a knob of the mixer
+                ctrl->run("phase.actions.randomizeAll('melodic'); phase.song.autoArrangeSong()"); QTest::qWait(500);
+                const auto lanes = [&] { return ctrl->arrange()["automation"].toList(); };
+                const auto laneOf = [&](const QString& module) { for (const QVariant& l : lanes()) if (l.toMap()["module"] == module) return l.toMap(); return QVariantMap {}; };
+                const QString tid = track(0)["id"].toString(), sid2 = "strip:" + tid;
+                auto* flick = findItem(w->contentItem(), "mx-flick"); flick->setProperty("contentX", 0);
+                if (!in(strip(tid), "mx-reverb")) click(in(strip(tid), "mx-curve"));
+                QTest::qWait(500);
+                const double own = value(sid2, "reverb"); // (the part may have had one before)
+                auto* knob = in(strip(tid), "mx-reverb");
+                check("automation: the drawer is open", knob != nullptr);
+                if (knob) {
+                    QTest::mouseClick(w, Qt::RightButton, {}, at(knob, 0.5, 0.35)); QTest::qWait(250);
+                    auto* menuItem = findItem(w->contentItem(), "menu-Automate");
+                    check("automation: the knob's menu", menuItem && menuItem->isVisible());
+                    if (menuItem && menuItem->isVisible()) click(menuItem);
+                    QTest::qWait(300);
+                    const QString lane = laneOf(sid2)["id"].toString();
+                    check("automation: a lane for the reverb send", laneOf(sid2)["param"].toString() == "reverb", QString::number(lanes().size()));
+                    ctrl->run("phase.song.setAutomationPoints('" + lane + "', [{ bar: 0, v: 0.8 }])");
+                    click(findItem(w->contentItem(), "view-mixer")); QTest::qWait(300);
+                    auto* s = strip(tid);
+                    check("automation: at rest the knob shows its own value", s && s->property("reverb").toDouble() == own, s ? n(s->property("reverb").toDouble()) : "");
+                    ctrl->play(); QTest::qWait(1500);
+                    s = strip(tid);
+                    check("automation: it moves with the song", s && std::abs(s->property("reverb").toDouble() - 0.8) < 1e-6, s ? n(s->property("reverb").toDouble()) : "");
+                    check("automation: its own value stays", value(sid2, "reverb") == own);
+                    {   // ... and one of the master
+                        ctrl->stop(); QTest::qWait(200);
+                        auto* mk = findItem(w->contentItem(), "master-lowcut");
+                        const double stands = ctrl->master()["lowcut"].toDouble();
+                        QTest::mouseClick(w, Qt::RightButton, {}, at(mk, 0.5, 0.35)); QTest::qWait(250);
+                        auto* go = findItem(w->contentItem(), "menu-Automate");
+                        check("automation: the master's menu", go && go->isVisible());
+                        if (go && go->isVisible()) click(go);
+                        QTest::qWait(300);
+                        const QString mid = laneOf("strip:master")["id"].toString();
+                        ctrl->run("phase.song.setAutomationPoints('" + mid + "', [{ bar: 0, v: 200 }])");
+                        click(findItem(w->contentItem(), "view-mixer")); QTest::qWait(300);
+                        ctrl->play(); QTest::qWait(1200);
+                        mk = findItem(w->contentItem(), "master-lowcut");
+                        check("automation: the master's knob moves", std::abs(mk->property("value").toDouble() - 200) < 1e-6 && ctrl->master()["lowcut"].toDouble() == stands, n(mk->property("value").toDouble()));
+                        s = strip(tid);
+                    }
+                    ctrl->stop(); QTest::qWait(400);
+                    check("automation: the master's knob is back", findItem(w->contentItem(), "master-lowcut")->property("value").toDouble() == ctrl->master()["lowcut"].toDouble());
+                    check("automation: and back when it stops", s && s->property("reverb").toDouble() == own, s ? n(s->property("reverb").toDouble()) : "");
+                }
+            }
+            click(findItem(w->contentItem(), "view-racks")); QTest::qWait(400);
+            ctrl->act("showRack", { "main" }); QTest::qWait(200);
+            if (auto* area = findItem(w->contentItem(), "tab-area")) {
+                const QPoint name = area->mapToScene(QPointF(24, 14)).toPoint();
+                QTest::mouseDClick(w, Qt::LeftButton, {}, name); QTest::qWait(150);
+                check("rack tab: double-click types the name", findItem(w->contentItem(), "rack-name") != nullptr);
+                type("Drums");
+                check("rack tab: renamed, the mixer too", ctrl->racks().value(0).toMap()["name"].toString() == "Drums" && ctrl->mixer()["racks"].toList().value(0).toMap()["label"].toString() == "Drums", ctrl->racks().value(0).toMap()["name"].toString());
+            }
+            auto* tl = findItem(w->contentItem(), "tab-level");
+            check("rack tab: a level with two racks", tl && tl->isVisible());
+            if (tl) {
+                const auto gain = [&] { return value("strip:rack:main", "gain"); };
+                QTest::mouseDClick(w, Qt::LeftButton, {}, at(tl)); QTest::qWait(150);
+                check("rack tab: double-click is 0 dB", gain() == 1, n(gain()));
+                drag(at(tl), { 0, 24 });
+                check("rack tab: dragged down", gain() < 0.9 && gain() > 0.1, n(gain()));
+                const double low = gain();
+                wheel(tl, 1);
+                check("rack tab: wheel", gain() > low, n(gain()));
+                ctrl->setParam("strip:rack:main", "gain", 0.5); QTest::qWait(50);
+                check("rack tab: follows the mixer", std::abs(tl->property("gain").toDouble() - 0.5) < 1e-6);
+            }
+            out << (bad.isEmpty() ? "mixer: all ok" : "mixer: FAILED " + bad.join(", ")) << "\n";
+            app.exit(bad.isEmpty() ? 0 : 1);
+        });
+    for (const QString& arg : args) if (arg.startsWith("--mixer-shots="))   // pictures of the Mixer while it plays: as it is, with a drawer out, with two racks (with --panels=mixer and a rack from --run)
+        QTimer::singleShot(1500, &app, [&engine, &app, file = arg.mid(14)] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            if (!ctrl) { app.exit(1); return; }
+            QStringList ids;
+            for (const QVariant& t : ctrl->mixer()["tracks"].toList()) if (t.toMap()["type"].toString() != "rest") ids << t.toMap()["id"].toString();
+            const auto put = [&](int i, const char* k, double v) { if (i < ids.size()) ctrl->setParam("strip:" + ids[i], k, v); };
+            ctrl->play();
+            QTest::qWait(1500);
+            w->grabWindow().save(file + "-plain.png");
+            put(1, "low", 4); put(1, "mid", -5); put(1, "midfreq", 700); put(1, "high", 3); put(1, "lowcut", 60); put(1, "comp", 0.45); put(1, "reverb", 0.3);
+            put(2, "lowcut", 180); put(2, "high", 5); put(2, "delay", 0.4); put(3, "mid", 4); put(3, "midfreq", 2500);
+            if (ids.size() > 1) if (auto* s = findItem(w->contentItem(), "mx-strip-" + ids[1])) if (auto* c = findItem(s, "mx-curve")) QTest::mouseClick(w, Qt::LeftButton, {}, c->mapToScene(QPointF(c->width() / 2, c->height() / 2)).toPoint());
+            QTest::mouseMove(w, { 5, w->height() - 5 });
+            QTest::qWait(1200);
+            w->grabWindow().save(file + "-open.png");
+            ctrl->run("phase.actions.addRack(); phase.actions.rollPart('bass', 'add'); phase.actions.rollPart('pad', 'add')");
+            QTest::qWait(1800);
+            if (auto* f = findItem(w->contentItem(), "mx-flick")) f->setProperty("contentX", f->property("most"));
+            QTest::qWait(100);
+            w->grabWindow().save(file + "-racks.png");
+            app.exit(0);
+        });
+    for (const QString& arg : args) if (arg.startsWith("--arrange-shots="))   // pictures of the Arrange view in different states, and how long its frames take (with --panels=arrange and a song from --run)
+        QTimer::singleShot(1500, &app, [&engine, &app, dir = arg.mid(16)] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* panel = w ? findItem(w->contentItem(), "arrange") : nullptr;
+            auto* view = w ? findItem(w->contentItem(), "arrange-view") : nullptr;
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            if (!panel || !view || !ctrl) { app.exit(1); return; }
+            auto prop = [&](const char* n) { return panel->property(n).toDouble(); };
+            auto pt = [&](double bar, int lane, double f) { return panel->mapToScene(QPointF(prop("labelW") + bar * prop("px") - view->property("contentX").toDouble(), prop("laneTop") + lane * (prop("laneH") + 2) + prop("laneH") * f - view->property("contentY").toDouble())).toPoint(); };
+            auto shot = [&](const char* name) { const int full = w->width(); w->resize(full + 2, w->height()); QTest::qWait(80); w->resize(full, w->height()); QTest::qWait(250); w->grabWindow().save(dir + "/" + name + ".png"); };
+            auto frames = [&](const char* what, auto step) {
+                double sum = 0, worst = 0;
+                for (int i = 0; i < 90; ++i) { step(i); QElapsedTimer t; t.start(); QCoreApplication::processEvents(); w->grabWindow(); const double ms = t.nsecsElapsed() / 1e6; sum += ms; worst = std::max(worst, ms); }
+                QTextStream(stdout) << what << ": " << QString::number(sum / 90, 'f', 1) << " ms a frame, longest " << QString::number(worst, 'f', 1) << "\n";
+            };
+            panel->forceActiveFocus();
+            shot("start");
+            QTest::mouseMove(w, pt(12, 0, 0.5)); shot("hover");
+            QTest::keyClick(w, Qt::Key_F); shot("fit");
+            frames("standing still", [](int) {});
+            frames("scrolling", [&](int i) { view->setProperty("contentX", i * 37.0); });
+            panel->setProperty("px", 6); view->setProperty("contentX", 0);
+            frames("scrolling, zoomed out", [&](int i) { view->setProperty("contentX", i * 9.0); });
+            view->setProperty("contentX", 0);
+            frames("zooming", [&](int i) { panel->setProperty("px", 5 + i * 0.6); });
+            panel->setProperty("laneSize", "S"); panel->setProperty("px", 64); view->setProperty("contentX", 64 * 7); shot("in-small");
+            panel->setProperty("laneSize", "L"); panel->setProperty("px", 30); view->setProperty("contentX", 0); shot("large");
+            QTest::mouseClick(w, Qt::RightButton, {}, pt(12, 0, 0.5)); shot("menu-clip"); QTest::keyClick(w, Qt::Key_Escape);
+            QTest::mouseClick(w, Qt::RightButton, {}, panel->mapToScene(QPointF(prop("labelW") + 20, prop("laneTop") - 14)).toPoint()); shot("menu-section"); QTest::keyClick(w, Qt::Key_Escape);
+            panel->setProperty("laneSize", "S"); QTest::keyClick(w, Qt::Key_F);
+            view->setProperty("contentY", 1e6 > view->property("contentHeight").toDouble() ? std::max(0.0, view->property("contentHeight").toDouble() - view->height()) : 0.0); shot("automation");
+            view->setProperty("contentY", 0);
+            if (auto* add = findItem(w->contentItem(), "auto-add")) { QTest::mouseClick(w, Qt::LeftButton, {}, add->mapToScene(QPointF(10, 10)).toPoint()); shot("picker"); }
             app.exit(0);
         });
     if (args.contains("--arrange-test"))
@@ -347,7 +602,7 @@ int main(int argc, char* argv[])
             auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
             if (!panel || !ctrl) { QTextStream(stderr) << "no arrange panel\n"; app.exit(1); return; }
             const double px = panel->property("px").toDouble(), labelW = panel->property("labelW").toDouble();
-            const double top = 44 + 18 + 20 + 2, laneH = 34, gap = 2;
+            const double top = panel->property("laneTop").toDouble(), laneH = panel->property("laneH").toDouble(), gap = panel->property("laneGap").toDouble();
             auto laneY = [&](int i) { return top + i * (laneH + gap) + laneH / 2; };
             auto at = [&](double bar, double y) { return panel->mapToScene(QPointF(labelW + bar * px, y)).toPoint(); };
             auto lanes = [&]() { return ctrl->arrange()["lanes"].toMap(); };
@@ -356,6 +611,17 @@ int main(int argc, char* argv[])
             const QString t0 = firstTrack();
             const QVariantMap c0 = clipsOf(t0).value(0).toMap();
             const int s0 = c0["start"].toInt(), l0 = c0["len"].toInt();
+            // a knob drawn over that clip goes along with it
+            auto highPoint = [&]() -> double {
+                for (const QVariant& l : ctrl->arrange()["automation"].toList())
+                    if (l.toMap()["module"].toString() == t0)
+                        for (const QVariant& q : l.toMap()["points"].toList())
+                            if (std::abs(q.toMap()["v"].toDouble() - 0.8125) < 1e-6) return q.toMap()["bar"].toDouble();
+                return -1;
+            };
+            ctrl->run(QString("(function(){const id=phase.song.addAutomation('%1','density');phase.song.setAutomationPoints(id,[{bar:%2,v:0.25},{bar:%3,v:0.8125}])})()").arg(t0).arg(s0).arg(s0 + 0.5));
+            QTest::qWait(100);
+            const double high0 = highPoint();
             QTextStream(stdout) << "first clip of " << t0.left(6) << ": bar " << s0 << " len " << l0 << ", clips in lane " << clipsOf(t0).size() << "\n";
             // move it three bars to the right (the lane's next clip is far away in an auto arrangement)
             const double grabBar = s0 + std::min(l0 - 1, 2) + 0.5;
@@ -364,9 +630,11 @@ int main(int argc, char* argv[])
             QTest::mouseRelease(w, Qt::LeftButton, {}, at(grabBar + 3, laneY(0)));
             QTest::qWait(150);
             QTextStream(stdout) << "after dragging 3 bars right: first clip starts at bar " << clipsOf(t0).value(0).toMap()["start"].toInt() << " (was " << s0 << ")\n";
+            const double high1 = highPoint();
             ctrl->run("phase.actions.undo()");
             QTest::qWait(100);
             QTextStream(stdout) << "after undo: " << clipsOf(t0).value(0).toMap()["start"].toInt() << "\n";
+            QTextStream(stdout) << "automation point of the clip: bar " << high0 << " -> " << high1 << ", after undo " << highPoint() << "\n";
             // select the clip and delete it with the Delete key
             const int n0 = clipsOf(t0).size();
             QTest::mouseClick(w, Qt::LeftButton, {}, at(s0 + 0.5 + std::min(l0 - 1, 1), laneY(0)));
@@ -376,7 +644,7 @@ int main(int argc, char* argv[])
             ctrl->run("phase.actions.undo()");
             QTest::qWait(100);
             // drag on the ruler to loop bars 2..5
-            const double ry = 44 + 9;
+            const double ry = top - panel->property("headH").toDouble() + 9;
             QTest::mousePress(w, Qt::LeftButton, {}, at(2.5, ry));
             for (int i = 1; i <= 6; ++i) QTest::mouseMove(w, at(2.5 + i * 0.5, ry));
             QTest::mouseRelease(w, Qt::LeftButton, {}, at(5.5, ry));
@@ -407,6 +675,158 @@ int main(int argc, char* argv[])
                     QTextStream(stdout) << "S splits the selected clip: clips " << ns0 << " -> " << clipsOf(t0).size() << "\n";
                 } else QTextStream(stdout) << "S split: skipped (first clip is 1 bar)\n";
             }
+            // ---- on a song built here: four lanes, eight bars of clips each ----
+            bool ok = true;
+            auto check = [&](bool cond, const QString& what) { QTextStream(stdout) << (cond ? "  ok   " : "  FAIL ") << what << "\n"; if (!cond) ok = false; };
+            auto clip = [](const QVariant& v) { const QVariantMap m = v.toMap(); return QString("%1+%2 in%3 out%4 glide%5").arg(m["start"].toInt()).arg(m["len"].toInt()).arg(m["fadeIn"].toInt()).arg(m["fadeOut"].toInt()).arg(m["glide"].toInt()); };
+            auto text = [&](const QString& t) { QStringList l; for (const QVariant& c : clipsOf(t)) l << clip(c); return l.join(" | "); };
+            auto prop = [&](const char* n) { return panel->property(n).toDouble(); };
+            auto view = [&] { return findItem(w->contentItem(), "arrange-view"); };
+            auto pt = [&](double bar, double y) { return panel->mapToScene(QPointF(prop("labelW") + bar * prop("px") - view()->property("contentX").toDouble(), y)).toPoint(); };
+            auto rowY = [&](int i, double f) { return prop("laneTop") + i * (prop("laneH") + prop("laneGap")) + prop("laneH") * f - view()->property("contentY").toDouble(); };
+            auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers mods = {}) {
+                QTest::mouseMove(w, a); QTest::mousePress(w, Qt::LeftButton, mods, a);
+                for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, a + (b - a) * i / 8);
+                QTest::mouseRelease(w, Qt::LeftButton, mods, b); QTest::qWait(120);
+            };
+            auto undo = [&] { ctrl->run("phase.actions.undo()"); QTest::qWait(80); };
+            ctrl->run("phase.actions.newPatch();['drums','bass','bass','pad'].forEach(function(t,i){phase.actions.addModule(t,100+i*300,100)});"
+                      "var ids=phase.store.get().patch.modules.filter(function(m){return ['drums','bass','pad'].indexOf(m.type)>=0}).map(function(m){return m.id});"
+                      "var l={};ids.forEach(function(id){l[id]=[{start:0,len:8},{start:8,len:8}]});phase.song.commitLanes(l);phase.song.setSongEnabled(true)");
+            QTest::qWait(200);
+            QStringList ids;
+            for (const QVariant& t : ctrl->arrange()["tracks"].toList()) ids << t.toMap()["id"].toString();
+            check(ids.size() == 4, "a rack with four parts");
+            if (ids.size() != 4) { app.exit(1); return; }
+            QTest::keyClick(w, Qt::Key_V);
+            // the corners fade, in whole bars
+            drag(pt(8, rowY(1, 0)) + QPoint(7, 8), pt(11, rowY(1, 0)) + QPoint(0, 8));
+            check(text(ids[1]) == "0+8 in0 out0 glide0 | 8+8 in3 out0 glide0", "the left corner drags a fade in: " + text(ids[1]));
+            drag(pt(16, rowY(1, 0)) + QPoint(-8, 8), pt(14, rowY(1, 0)) + QPoint(0, 8));
+            check(text(ids[1]).endsWith("8+8 in3 out2 glide0"), "the right one a fade out: " + text(ids[1]));
+            undo(); undo();
+            check(text(ids[1]).endsWith("8+8 in0 out0 glide0"), "each is one undo step");
+            // the rubber band, from empty bars over two lanes
+            QTest::keyClick(w, Qt::Key_Escape);
+            drag(pt(18, rowY(2, 0.8)), pt(10, rowY(1, 0.3)));
+            check(panel->property("sel").toMap().size() == 2, QString("the rubber band takes the clips it touches (%1)").arg(panel->property("sel").toMap().size()));
+            QTest::keyClick(w, Qt::Key_Delete); QTest::qWait(100);
+            check(clipsOf(ids[1]).size() == 1 && clipsOf(ids[2]).size() == 1 && clipsOf(ids[0]).size() == 2, "and Delete deletes them");
+            // copy a clip of the first bass, click in the lane of the second, paste
+            QTest::mouseClick(w, Qt::LeftButton, {}, pt(2.5, rowY(1, 0.6)));
+            QTest::keyClick(w, Qt::Key_C, Qt::ControlModifier);
+            QTest::mouseClick(w, Qt::LeftButton, {}, pt(20.5, rowY(2, 0.6)));
+            QTest::keyClick(w, Qt::Key_V, Qt::ControlModifier); QTest::qWait(100);
+            check(text(ids[2]) == "0+8 in0 out0 glide0 | 20+8 in0 out0 glide0" && clipsOf(ids[1]).size() == 1, "a clip pastes into another lane of its kind: " + text(ids[2]));
+            QTest::mouseClick(w, Qt::LeftButton, {}, pt(20.5, rowY(3, 0.6)));
+            QTest::keyClick(w, Qt::Key_V, Qt::ControlModifier); QTest::qWait(100);
+            check(clipsOf(ids[3]).size() == 2 && text(ids[1]).contains("20+8"), "of another kind: into its own lane");
+            undo(); undo();
+            // Ctrl+B
+            QTest::mouseClick(w, Qt::LeftButton, {}, pt(3.5, rowY(0, 0.6)));
+            QTest::keyClick(w, Qt::Key_B, Qt::ControlModifier); QTest::qWait(100);
+            check(clipsOf(ids[0]).size() == 3 && panel->property("tool").toString() == "select", "Ctrl+B splits, the tool stays");
+            undo();
+            // snap to four bars
+            QTest::keyClick(w, Qt::Key_Escape);
+            panel->setProperty("grid", 4);
+            drag(pt(10.5, rowY(0, 0.6)), pt(13.5, rowY(0, 0.6)));
+            check(text(ids[0]).contains("12+8"), "with Snap 4 a clip lands on a multiple of four: " + text(ids[0]));
+            undo();
+            panel->setProperty("grid", 1);
+            // Ctrl+wheel zooms and the bar under the pointer stays there
+            {
+                const QPoint p = pt(12, rowY(1, 0.5));
+                const double px0 = prop("px");
+                for (int i = 0; i < 4; ++i) { QWheelEvent e(p, w->mapToGlobal(p), {}, QPoint(0, 120), Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false); QCoreApplication::sendEvent(w, &e); QTest::qWait(20); }
+                const int off = std::abs(pt(12, 0).x() - p.x());
+                check(prop("px") > px0 * 1.5 && off <= 2, QString("Ctrl+wheel zooms at the pointer (%1 -> %2 px, off by %3)").arg(px0).arg(prop("px"), 0, 'f', 1).arg(off));
+                QTest::keyClick(w, Qt::Key_F); QTest::qWait(100);
+                check(view()->property("contentX").toDouble() == 0 && pt(16, 0).x() < w->width(), "F shows the whole song again");
+            }
+            // sections: rename by double-click, a longer one by its right edge, the plus
+            {
+                auto marks = [&] { QStringList l; for (const QVariant& m : ctrl->arrange()["markers"].toList()) l << m.toMap()["name"].toString() + "@" + m.toMap()["start"].toString() + "+" + m.toMap()["len"].toString(); return l.join(" "); };
+                ctrl->run("phase.song.splitSection(8)"); QTest::qWait(150);
+                const double sy = prop("laneTop") - 14;
+                QTest::mouseDClick(w, Qt::LeftButton, {}, pt(3, sy)); QTest::qWait(150);
+                QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+                for (const char ch : std::string("Intro b")) QTest::keyClick(w, ch);
+                QTest::keyClick(w, Qt::Key_Return); QTest::qWait(150);
+                check(marks().startsWith("Intro b@0+8 "), "double-click renames a section: " + marks());
+                drag(pt(8, sy) - QPoint(5, 0), pt(12, sy) - QPoint(5, 0));
+                check(marks().startsWith("Intro b@0+12 ") && text(ids[0]) == "0+12 in0 out0 glide0 | 12+8 in0 out0 glide0", "its right edge makes it longer, the clips with it: " + marks() + " / " + text(ids[0]));
+                undo();
+                check(marks().startsWith("Intro b@0+8 ") && text(ids[0]).startsWith("0+8 "), "in one undo step");
+                if (auto* plus = findItem(w->contentItem(), "section-add")) QTest::mouseClick(w, Qt::LeftButton, {}, plus->mapToScene(QPointF(8, 8)).toPoint());
+                QTest::qWait(150);
+                check(marks().endsWith("New section@16+8"), "the plus adds one at the end: " + marks());
+                QTest::mouseClick(w, Qt::RightButton, {}, pt(3, sy)); QTest::qWait(150);
+                auto* menu = findItem(w->contentItem(), "contextmenu");
+                check(menu && menu->isVisible(), "a right-click on a section opens its menu");
+                QTest::keyClick(w, Qt::Key_Escape); QTest::qWait(80);
+            }
+            // track headers
+            {
+                auto* on = findItem(w->contentItem(), "head-on"); auto* solo = findItem(w->contentItem(), "head-solo"); auto* level = findItem(w->contentItem(), "head-level");
+                auto track0 = [&] { return ctrl->arrange()["tracks"].toList().value(0).toMap(); };
+                auto mid = [](QQuickItem* i, double f) { return i->mapToScene(QPointF(i->width() * f, i->height() / 2)).toPoint(); };
+                check(on && solo && level, "the headers have On, Solo and a level");
+                if (on && solo && level)
+                {
+                    QTest::mouseClick(w, Qt::LeftButton, {}, mid(on, 0.5)); QTest::qWait(100);
+                    const bool off = track0()["off"].toBool();
+                    QTest::mouseClick(w, Qt::LeftButton, {}, mid(on, 0.5)); QTest::qWait(100);
+                    QTest::mouseClick(w, Qt::LeftButton, {}, mid(solo, 0.5)); QTest::qWait(100);
+                    check(off && !track0()["off"].toBool() && track0()["solo"].toBool(), "On and Solo switch");
+                    QTest::mouseClick(w, Qt::LeftButton, {}, mid(solo, 0.5)); QTest::qWait(100);
+                    const QVariantMap f = track0()["fader"].toMap();
+                    auto val = [&] { return ctrl->valuesOf(f["id"].toString())[f["param"].toString()].toDouble(); };
+                    const double v0 = val();
+                    drag(mid(level, 0.6), mid(level, 0.3));
+                    check(val() < v0 - 0.15, QString("the level follows a drag (%1 -> %2)").arg(v0, 0, 'f', 2).arg(val(), 0, 'f', 2));
+                }
+            }
+            // automation: the picker finds a knob by name, the pencil draws a curve
+            {
+                auto autos = [&] { return ctrl->arrange()["automation"].toList(); };
+                if (auto* add = findItem(w->contentItem(), "auto-add")) QTest::mouseClick(w, Qt::LeftButton, {}, add->mapToScene(QPointF(10, 10)).toPoint());
+                QTest::qWait(300);
+                for (const char ch : std::string("bass cut")) QTest::keyClick(w, ch);
+                QTest::keyClick(w, Qt::Key_Return); QTest::qWait(400);
+                check(autos().size() == 1, "the picker adds a lane: " + autos().value(0).toMap()["label"].toString());
+                if (auto* al = findItem(w->contentItem(), "auto-lane"))
+                {
+                    panel->forceActiveFocus();
+                    QTest::keyClick(w, Qt::Key_B);
+                    auto ap = [&](double bar, double fy) { return findItem(w->contentItem(), "auto-lane")->mapToScene(QPointF(bar * prop("px"), al->height() * fy)).toPoint(); };
+                    const QPoint a = ap(4, 0.8), b = ap(6, 0.2), c = ap(8, 0.7);
+                    QTest::mouseMove(w, a); QTest::mousePress(w, Qt::LeftButton, {}, a);
+                    for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, a + (b - a) * i / 8);
+                    for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, b + (c - b) * i / 8);
+                    QTest::mouseRelease(w, Qt::LeftButton, {}, c); QTest::qWait(150);
+                    const int n = autos().value(0).toMap()["points"].toList().size();
+                    check(n >= 4 && n <= 24, QString("a freehand curve, thinned out: %1 points").arg(n));
+                }
+            }
+            // playing (with every part off, so the test is silent): the playhead runs and the view goes along until the user scrolls
+            {
+                ctrl->run("phase.store.get().patch.modules.forEach(function(m){if(['drums','bass','pad'].indexOf(m.type)>=0)phase.actions.toggleTrackOff(m.id)})");
+                panel->setProperty("px", 80); view()->setProperty("contentX", 900);
+                QTest::qWait(100);
+                ctrl->play();
+                QTest::qWait(1400);
+                const double p0 = prop("playPos"), x0 = view()->property("contentX").toDouble();
+                QTest::qWait(400);
+                check(p0 >= 0 && prop("playPos") > p0 && x0 < 100, QString("the playhead runs (%1 -> %2) and the view follows").arg(p0).arg(prop("playPos")));
+                QMetaObject::invokeMethod(panel, "scrollTo", Q_ARG(QVariant, 900.0));
+                QTest::qWait(300);
+                check(view()->property("contentX").toDouble() == 900, "but stays where the user scrolls to");
+                ctrl->stop();
+                QTest::qWait(100);
+                check(prop("playPos") < 0, "and it is gone after a stop");
+            }
+            QTextStream(stdout) << (ok ? "arrange: all ok\n" : "arrange: FAILED\n");
             app.exit(0);
         });
     if (args.contains("--automation-test"))   // knob menu -> Automate -> lane in Arrange: click adds, drag moves, double-click deletes, Delete removes the selection

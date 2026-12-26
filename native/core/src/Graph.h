@@ -37,6 +37,7 @@
 #include "modules/Width.h"
 #include "modules/Plug.h"
 #include "modules/Sequencer.h"
+#include "modules/Strip.h"
 #include "NoteRouting.h"
 #include "phase/PatchSnapshot.h"
 
@@ -89,6 +90,7 @@ enum class NodeKind : uint8_t
     tap,       // a module's extra audio output (VCO SIN / TRI / SAW / SQR): filled from its owner, read like any module
     mixer,     // in1..in6 -> out (modules/Mixer.h)
     width,     // stereo width: mid / side (modules/Width.h), always stereo out
+    strip,     // channel strip and meter of the app's Mixer (modules/Strip.h): mono until it is panned or fed stereo
     plug,    // a plug module (modules/Plug.h): sources and effects
     plugmod, // ... and the ones that make modulation (rendered with the LFOs)
     bypass,  // unsupported effect with audio in/out: passes its input through (phase 1)
@@ -221,6 +223,8 @@ struct CompiledModule
     std::unique_ptr<MixerParams> mixerParams;     // NodeKind::mixer
     std::shared_ptr<MixerState> mixer;
     std::vector<std::pair<int, int>> mixInputs;   // (source module, input port 0..5) per mixer cable (cable order, duplicates kept)
+    std::unique_ptr<StripParams> stripParams;     // NodeKind::strip
+    std::shared_ptr<StripState> strip;
     bool gateCabled = false;                      // acid: a cable feeds `gate` (`cv` events then do not play, NoteRouting.cpp)
     std::vector<int> audioInputs;  // module indices whose `out` is cabled to this module's `in` (deduped)
     float* buf = nullptr;          // mono output buffer (kChunk) in CompiledGraph::buffers; the L channel when stereoOut
@@ -257,7 +261,7 @@ struct CompiledModule
     X(perc4Params) X(resoParams) X(fractureParams) X(rawvcfParams) X(lpgParams) X(multifoldParams) X(carveParams)      \
     X(dualParams) X(morphParams) X(xyParams) X(sieveParams) X(xmodParams) X(stepParams) X(sliderParams)                \
     X(metroParams) X(quantParams) X(coinParams) X(twinParams) X(randmemParams) X(hmodParams) X(multiseqParams)      \
-    X(mixerParams) X(plugParams)
+    X(mixerParams) X(plugParams) X(stripParams)
 
 /** Exchange the knob-derived parts of two modules (params bundles, clock params, pan position): pointer and value
  *  swaps only, real-time safe. Applying an automation frame swaps it in; swapping again restores the base. */
@@ -296,11 +300,25 @@ struct CompiledSongPart
     std::vector<std::pair<int, int>> ramp; // (step in part, scene), ascending
 };
 
+/** The song turning the master's knobs (lanes on `strip:master`): as AutoFrames, but whole settings of the master. */
+struct MasterFrames
+{
+    struct Frame
+    {
+        double volume = 0.8;
+        MasterParams params;
+    };
+    int stride = 1;
+    std::vector<uint16_t> slot;
+    std::vector<Frame> frames;
+};
+
 struct CompiledGraph
 {
     double bpm = 128, swing = 0, groove = 0;
     double masterVolume = 0.8;
     MasterParams master;
+    std::unique_ptr<const MasterFrames> masterFrames; // the root graph's only (null: nothing turns the master)
     Harmony harmony;
     bool songEnabled = false;
     int songTotal = 0;

@@ -32,13 +32,15 @@ void CompressorState::process(float* buf, int count, const TimeGrid& grid, int64
     {
         sr = grid.sr;
         comp.setSampleRate(sr);
+        dryL.clear();
+        dryR.clear();
     }
     auto T = [&](int i) { return grid.at(f0 + i); };
     float mb[kChunk];
     makeup.renderAt(mb, count, T, grid.invSr);
     const float wet = (float) std::clamp(last.mix, 0.0, 1.0);
     float dry[kChunk];
-    if (wet < 1) std::copy(buf, buf + count, dry);
+    std::copy(buf, buf + count, dry);
     for (int done = 0; done < count;)
     {
         if (comp.framesToQuantumEnd() == dsp::DynamicsCompressor::kQuantum)
@@ -52,6 +54,7 @@ void CompressorState::process(float* buf, int count, const TimeGrid& grid, int64
         done += n;
     }
     for (int i = 0; i < count; ++i) buf[i] *= mb[i];
+    dryL.process(dry, count, comp.latencyFrames());
     if (wet < 1)
         for (int i = 0; i < count; ++i) buf[i] = dry[i] * (1 - wet) + buf[i] * wet;
     reductionDb.store(comp.reduction(), std::memory_order_relaxed);
@@ -63,13 +66,16 @@ void CompressorState::processStereo(float* l, float* r, int count, const TimeGri
     {
         sr = grid.sr;
         comp.setSampleRate(sr);
+        dryL.clear();
+        dryR.clear();
     }
     auto T = [&](int i) { return grid.at(f0 + i); };
     float mb[kChunk];
     makeup.renderAt(mb, count, T, grid.invSr);
     const float wet = (float) std::clamp(last.mix, 0.0, 1.0);
-    float dry[kChunk], dryR[kChunk];
-    if (wet < 1) std::copy(l, l + count, dry), std::copy(r, r + count, dryR);
+    float dry[kChunk], dryRight[kChunk];
+    std::copy(l, l + count, dry);
+    std::copy(r, r + count, dryRight);
     for (int done = 0; done < count;)
     {
         if (comp.framesToQuantumEnd() == dsp::DynamicsCompressor::kQuantum)
@@ -84,8 +90,10 @@ void CompressorState::processStereo(float* l, float* r, int count, const TimeGri
     }
     for (int i = 0; i < count; ++i) l[i] *= mb[i];
     for (int i = 0; i < count; ++i) r[i] *= mb[i];
+    dryL.process(dry, count, comp.latencyFrames());
+    dryR.process(dryRight, count, comp.latencyFrames());
     if (wet < 1)
-        for (int i = 0; i < count; ++i) l[i] = dry[i] * (1 - wet) + l[i] * wet, r[i] = dryR[i] * (1 - wet) + r[i] * wet;
+        for (int i = 0; i < count; ++i) l[i] = dry[i] * (1 - wet) + l[i] * wet, r[i] = dryRight[i] * (1 - wet) + r[i] * wet;
     reductionDb.store(comp.reduction(), std::memory_order_relaxed);
 }
 } // namespace phase

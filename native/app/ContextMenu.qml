@@ -44,6 +44,7 @@ Item {
                     id: row
                     required property var modelData
                     width: col.width
+                    objectName: "menu-" + (modelData.label || "")
                     height: modelData.sep ? 9 : modelData.heading !== undefined ? 24 : 28
 
                     Rectangle { visible: row.modelData.sep === true; x: 4; y: 4; width: parent.width - 8; height: 1; color: Theme.line }

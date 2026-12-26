@@ -9,6 +9,7 @@ Rectangle {
     readonly property bool scopeShown: Prefs.showScope
     readonly property bool tight: !scopeShown && width < 1060   // one line in a small window: only the status that matters while playing
     signal scopeToggled
+    signal menuRequested(var items, real sx, real sy)
     height: scopeShown ? 86 : 42
     radius: 12
     color: Theme.panel
@@ -20,7 +21,24 @@ Rectangle {
         { k: "drive", s: "Drive", lo: 0, hi: 1, d: 0.1, exp: false, unit: "" },
         { k: "glue", s: "Glue", lo: 0, hi: 1, d: 0.4, exp: false, unit: "" }
     ]
-    function valueOf(c) { return m[c.k] !== undefined ? m[c.k] : c.d }
+    property var turned: ({})        // where the song has put them, while it plays
+    function valueOf(c) { return turned[c.k] !== undefined ? turned[c.k] : m[c.k] !== undefined ? m[c.k] : c.d }
+    MixerLanes {
+        id: lanes
+        engine: root.engine
+        keys: root.controls.map(c => c.k)
+        place: (k) => ["strip:master", k]
+        onTurned: (id, param, v) => { const o = Object.assign({}, root.turned); o[param] = v; root.turned = o }
+        onRested: root.turned = ({})
+    }
+    function hold(k, on) { if (on && turned[k] !== undefined) { const o = Object.assign({}, turned); delete o[k]; turned = o } lanes.hold(k, on) }   // (in the hand it shows its own value)
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: (p) => {
+            const key = lanes.keyAt(root, p.position.x, p.position.y), c = root.controls.find(x => x.k === key), g = root.mapToItem(null, p.position.x, p.position.y)
+            if (c) root.menuRequested(lanes.menu(key, "Master · " + c.s, () => root.set(c, c.d)), g.x, g.y)
+        }
+    }
     function set(c, v) { const p = {}; p[c.k] = v; engine.act("setMaster", [p]) }
 
     Row { // the master as knobs
@@ -31,9 +49,13 @@ Rectangle {
             model: root.controls
             RingKnob {
                 required property var modelData
-                label: modelData.s; strong: modelData.k === "volume"; minimum: modelData.lo; maximum: modelData.hi; def: modelData.d; exp: modelData.exp; unit: modelData.unit
+                label: modelData.s; finish: modelData.k === "volume" ? "drums" : "plain"; minimum: modelData.lo; maximum: modelData.hi; def: modelData.d; exp: modelData.exp; unit: modelData.unit
                 value: root.valueOf(modelData)
                 onMoved: (v) => root.set(modelData, v)
+                objectName: "master-" + modelData.k
+                readonly property string autoKey: modelData.k
+                onTurningChanged: root.hold(modelData.k, turning)
+                MixerStrip.AutoDot { visible: lanes.has(parent.modelData.k); x: parent.width / 2 + 17; y: 3 }
             }
         }
     }
@@ -47,6 +69,8 @@ Rectangle {
             Rectangle {
                 id: mv
                 required property var modelData
+                readonly property string autoKey: modelData.k
+                MixerStrip.AutoDot { visible: lanes.has(mv.modelData.k); x: parent.width - 8; y: 3; z: 1 }
                 readonly property real v: root.valueOf(modelData)
                 readonly property real pos: modelData.exp ? Math.log(v / modelData.lo) / Math.log(modelData.hi / modelData.lo) : (v - modelData.lo) / (modelData.hi - modelData.lo)
                 function at(p) { const q = Math.max(0, Math.min(1, p)); return modelData.exp ? modelData.lo * Math.pow(modelData.hi / modelData.lo, q) : modelData.lo + (modelData.hi - modelData.lo) * q }
@@ -59,6 +83,7 @@ Rectangle {
                 MouseArea {
                     id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeVerCursor
                     property real y0; property real p0
+                    onPressedChanged: root.hold(mv.modelData.k, pressed)
                     onPressed: (e) => { y0 = e.y; p0 = mv.pos }
                     onPositionChanged: (e) => { if (pressed) root.set(mv.modelData, mv.at(p0 + (y0 - e.y) / (e.modifiers & Qt.ShiftModifier ? 800 : 160))) }
                     onDoubleClicked: root.set(mv.modelData, mv.modelData.d)

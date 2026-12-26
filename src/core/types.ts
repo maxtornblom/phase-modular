@@ -284,6 +284,47 @@ export interface AutoLane {
   collapsed?: true;
 }
 
+/** A named section of the arrangement, from `start` (bars) to the next marker or the end of the song. */
+export interface SongMarker {
+  id: string;
+  name: string;
+  start: number;
+  color?: string;
+}
+
+/** One channel strip of the mixer. Neutral: gain 1, lowcut 20, midfreq 1000, all else 0. */
+export interface ChannelState {
+  /** 0..2 */
+  gain: number;
+  /** -1..1 */
+  pan: number;
+  /** 20 (off)..500 Hz */
+  lowcut: number;
+  /** -12..12 dB */
+  low: number;
+  mid: number;
+  high: number;
+  /** 100..8000 Hz */
+  midfreq: number;
+  /** 0..1: one-knob compressor */
+  comp: number;
+  /** 0..1: sends */
+  reverb: number;
+  delay: number;
+}
+
+/** The shared effects of the sends. */
+export interface MixerFx {
+  revSize: number;
+  revDamp: number;
+  revPre: number;
+  revLevel: number;
+  dlyTime: string;
+  dlyFeedback: number;
+  dlyTone: number;
+  dlyLevel: number;
+}
+
 export interface Song {
   /** true: play the arrangement; false: loop the rack with every module playing */
   enabled: boolean;
@@ -293,6 +334,8 @@ export interface Song {
   parts: SongPart[];
   /** Arrange lanes (track id -> clips). Absent on old files: derived from the sections' mutes. */
   lanes?: Record<string, Clip[]>;
+  /** Named sections; absent: derived from `parts` */
+  markers?: SongMarker[];
   /** Loop region (bars from the start of the song): when set, the song plays only this stretch, over and over */
   loop?: { start: number; len: number };
   /** Knob automation lanes (absent when there are none). Survives section edits. */
@@ -329,11 +372,13 @@ export interface Patch {
   cables: Cable[];
   /** Extra racks beside the first: each its own Output and clock, all on the one transport */
   racks?: Rack[];
+  /** The first rack's own name (absent = "Rack 1") */
+  firstRack?: string;
   /** Notes pinned on the rack canvases */
   notes?: RackNote[];
   view: ViewState;
   /** Mixer switches: tracks (and racks, as `rack:<id>`, `rack:main` for the first) turned off, and soloed ones (when any, only those play). Not part of the sound itself. */
-  mixer?: { off: string[]; solo: string[] };
+  mixer?: { off: string[]; solo: string[]; /** channel strips by track id, `rest` or `rack:<id>`: only what is not neutral (core/channels.ts) */ channels?: Record<string, Partial<ChannelState>>; /** the shared reverb and delay of the sends */ fx?: Partial<MixerFx> };
 }
 
 export interface NoteEvent {

@@ -8,13 +8,14 @@ Sheet {
     property string kind: "mix"          // mix | stems | racks | midi
     property int bits: 24                // 16 or 24 bit WAV
     property var rangeBars: 16           // bars, or -1 for the whole song
+    property bool picked: false          // a length was chosen here; until then it is the one from the settings
     property var info: ({ songBars: 0, tracks: [], racks: [], genre: "", bpm: 0 })   // read when the dialog opens
     readonly property int bars: rangeBars < 0 ? Math.max(1, info.songBars) : rangeBars
     readonly property string base: "phase-" + info.genre + "-" + info.bpm + "bpm-" + (rangeBars < 0 ? "arrangement" : rangeBars + "bars")
     property string note: ""
     z: 50
     title: "Export"
-    sheetWidth: 540; pageHeight: col.implicitHeight + 32
+    sheetWidth: 560; pageHeight: col.implicitHeight + 32
     busy: engine ? engine.exportBusy : false
     extras: Text { width: 330; color: Theme.dim; font.pixelSize: 12; elide: Text.ElideRight; text: engine.exportBusy || engine.exportStatus !== "" ? engine.exportStatus : root.note }
     actions: Btn {
@@ -23,7 +24,7 @@ Sheet {
         onClicked: root.start()
     }
 
-    function open() { note = ""; info = engine.eval("phase.exportInfo()"); if (rangeBars < 0 && info.songBars === 0) rangeBars = 16; visible = true }
+    function open() { note = ""; info = engine.eval("phase.exportInfo()"); if (!picked) { const d = engine.settings.exportBars; rangeBars = d === "song" ? -1 : Number(d) || 16 } if (rangeBars < 0 && info.songBars === 0) rangeBars = 16; visible = true }
     function start() {
         if (engine.exportBusy) { engine.cancelExport(); return }
         if (kind === "stems" || kind === "racks") { folderDialog.open(); return }
@@ -80,7 +81,7 @@ Sheet {
                     Text { width: 58; height: 28; verticalAlignment: Text.AlignVCenter; text: "Length"; color: Theme.dim; font.pixelSize: 12 }
                     Repeater {
                         model: [4, 8, 16, 32, 64].concat(root.info.songBars > 0 ? [-1] : [])
-                        SmallBtn { required property var modelData; height: 28; radius: 8; enabled: !engine.exportBusy; checked: root.rangeBars === modelData; text: modelData < 0 ? "Song (" + root.info.songBars + " bars)" : modelData + " bars"; onClicked: root.rangeBars = modelData }
+                        SmallBtn { required property var modelData; height: 28; radius: 8; enabled: !engine.exportBusy; checked: root.rangeBars === modelData; text: modelData < 0 ? "Song (" + root.info.songBars + " bars)" : modelData + " bars"; onClicked: { root.rangeBars = modelData; root.picked = true } }
                     }
                 }
                 Row {

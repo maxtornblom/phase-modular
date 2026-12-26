@@ -204,6 +204,7 @@ Window {
         enabled: !window.dialogOpen
         visible: engine.hasLogic
         engine: engine
+        onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
         onScopeToggled: window.toggleScope()
     }
 
@@ -238,7 +239,7 @@ Window {
                 onCloseRequested: window.showPanel("mixer", true)
                 SplitView.fillHeight: window.firstShown === "mixer"
                 SplitView.preferredHeight: 380
-                SplitView.minimumHeight: 260
+                SplitView.minimumHeight: 220
                 MixerPanel {
                     id: mixerPanel
                     anchors.fill: parent

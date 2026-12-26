@@ -86,7 +86,7 @@ void EngineController::runExport(std::vector<std::pair<QString, phase::PatchSnap
 
 void EngineController::exportMix(const QUrl& file, int bars, int bits)
 {
-    const auto p = loadPatchJson(js_.evaluate("phase.snapshotJson()").toString().toUtf8());
+    const auto p = loadPatchJson(js_.evaluate("phase.snapshotJson(undefined, true)").toString().toUtf8());
     if (!p.ok) { exportStatus_ = p.error; emit exportChanged(); return; }
     std::vector<std::pair<QString, phase::PatchSnapshot>> jobs;
     jobs.emplace_back(file.toLocalFile(), p.snapshot);

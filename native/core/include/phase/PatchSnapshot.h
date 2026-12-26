@@ -34,6 +34,7 @@ enum class ModuleType : uint8_t
     swarm, waveshelf, choir, weather, hertz, ceiling, fourheads, graincloud, risefall, roamer, // plug modules (modules/Plug.h)
     funnel, gaterule, fourhills, stagepath, gargle, foldpair, voiceprint, stairwell, frost, bigair,
     howl, chimebox, pitchdust, warmwash, roundtape, threemoons, binder, cloudlab, stumble, sendsteps,
+    strip, // a channel strip of the app's Mixer (modules/Strip.h); no module of the rack, so not in types.ts
     unknown
 };
 
@@ -51,12 +52,14 @@ struct Step
     bool slide = false;
     bool tie = false; // MULTISEQ: continues the previous note, no new gate
     int rat = 1;      // MULTISEQ: ratchet, hits in the step (1..4)
+    bool operator==(const Step&) const = default;
 };
 
 struct NotePattern
 {
     int length = 16;
     std::vector<Step> steps;
+    bool operator==(const NotePattern&) const = default;
 };
 
 // Lane order: kick, snare, clap, chh, ohh, perc (DRUM_LANES in src/core/types.ts).
@@ -67,12 +70,14 @@ struct DrumLanePattern
 {
     std::array<float, kMaxSteps> w {};
     std::array<float, kMaxSteps> v {};
+    bool operator==(const DrumLanePattern&) const = default;
 };
 
 struct DrumPattern
 {
     int length = 16;
     std::array<DrumLanePattern, kDrumLanes> lanes {};
+    bool operator==(const DrumPattern&) const = default;
 };
 
 struct ModuleSnapshot
@@ -81,12 +86,14 @@ struct ModuleSnapshot
     ModuleType type = ModuleType::unknown;
     std::vector<std::pair<std::string, ParamValue>> params;
     std::variant<std::monostate, NotePattern, DrumPattern> pattern;
+    bool operator==(const ModuleSnapshot&) const = default;
 };
 
 struct PortRef
 {
     std::string module;
     std::string port;
+    bool operator==(const PortRef&) const = default;
 };
 
 struct CableSnapshot
@@ -94,6 +101,7 @@ struct CableSnapshot
     std::string id;
     PortRef from;
     PortRef to;
+    bool operator==(const CableSnapshot&) const = default;
 };
 
 struct MasterSnapshot
@@ -134,6 +142,7 @@ struct AutoPointSnapshot
     double step = 0;
     double v = 0;
     bool hold = false;
+    bool operator==(const AutoPointSnapshot&) const = default;
 };
 
 struct AutoLaneSnapshot
@@ -141,6 +150,7 @@ struct AutoLaneSnapshot
     std::string module;
     std::string param;
     std::vector<AutoPointSnapshot> points; // ascending by step
+    bool operator==(const AutoLaneSnapshot&) const = default;
 };
 
 struct SongSnapshot

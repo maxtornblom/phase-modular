@@ -50,7 +50,7 @@ private:
     dsp::AutomatedParam glueThr { -24 }, glueRatio { 3 };
     dsp::Biquad low, high, lowR, highR;
     float lastLow = -1, lastHigh = -1;
-    dsp::Oversampler2x shaper { dsp::Oversampler2x::kChromium2x }, shaperR { dsp::Oversampler2x::kChromium2x };
+    dsp::DrivenBlend shaper, shaperR;
     dsp::DynamicsCompressor glue, limiter;
     dsp::CompressorParams glueQ, limiterQ { -1.5f, 0.0f, 20.0f, 0.001f, 0.08f };
     std::atomic<float> reductionDb { 0 };

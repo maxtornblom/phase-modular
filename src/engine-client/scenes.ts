@@ -1,7 +1,7 @@
 // Variation scenes for the engine. A scene is the rack with some track modules swapped for variants (or for a
 // blend of two). Song parts name the scene they start in and, for glides, a ramp of blended scenes (one per
 // beat) so the engine only has to swap prepared graphs on step boundaries.
-import type { ModuleState, ParamValue, Patch, SongPart, Variant } from '../core/types';
+import type { Development, ModuleState, ParamValue, Patch, Pattern, SongPart, Variant } from '../core/types';
 import { develop } from '../core/generate/develop';
 import type { EngineModuleState } from './protocol';
 
@@ -43,11 +43,24 @@ function resolve(from: string | null, to: string | null, t: number): State {
   return { kind: 'blend', from, to, t };
 }
 
+/** A developed pattern is the same as long as its two inputs are (both are replaced, never changed in place), and it is asked for at every
+ *  step of any knob: the last ones are kept. (A plain list: Qt's JavaScript engine crashes on a WeakMap when it collects garbage.) */
+const KEEP = 64;
+let known: { of: Pattern; by: Development; is: Pattern | undefined }[] = [];
+function developed(m: ModuleState, by: Development): Pattern | undefined {
+  if (!m.pattern) return undefined;
+  const had = known.find((k) => k.by === by && k.of === m.pattern);
+  if (had) return had.is;
+  const is = develop(m.pattern, m.type, by);
+  known = [{ of: m.pattern, by, is }, ...known.slice(0, KEEP - 1)];
+  return is;
+}
+
 const baseOf = (m: ModuleState): Variant => ({ id: '', name: '', params: m.params, pattern: m.pattern });
 function variantOf(m: ModuleState, id: string | null): Variant {
   const v = id ? (m.variants ?? []).find((x) => x.id === id) : undefined;
   if (!v) return baseOf(m);
-  return v.from ? { ...v, params: { ...m.params, ...v.params }, pattern: develop(m.pattern, m.type, v.from) } : v;
+  return v.from ? { ...v, params: { ...m.params, ...v.params }, pattern: developed(m, v.from) } : v;
 }
 
 /** Numbers blend linearly; everything else (choices, switches, patterns) switches at the midpoint. */

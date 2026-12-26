@@ -78,6 +78,13 @@ public:
     bool handleToId(uint32_t handle, std::string& id) const;      // message thread
     // message thread: fills `out` with (module id, meter) for every module with a UI meter (compressor: reduction dB)
     void moduleMeters(std::vector<std::pair<std::string, float>>& out) const;
+    /** Message thread: the highest left / right level of every mixer strip since the last call, fn(id, l, r). */
+    template <class F>
+    void takeStripPeaks(F&& fn)
+    {
+        stripPeaks(stripPeakList);
+        for (const StripPeak& p : stripPeakList) fn(*p.id, p.l, p.r);
+    }
     TransportView transport() const;                               // any thread (atomics)
     MeterView meters() const;
     /** Tests only (process-wide): skip the master chain so module tests see the raw mix (no latency / limiting). */
@@ -98,9 +105,13 @@ public:
         size_t frames = 0, slotCount = 0, sharedTracks = 0; // (not `slots`: a Qt macro)
     };
     AutomationStats automationStats() const;
+    void keepAutomationFramesForTests(bool on); // off: every setSnapshot compiles all frames again
     void seed(uint64_t);                                           // determinism for tests
 
 private:
+    struct StripPeak { const std::string* id; float l, r; };
+    std::vector<StripPeak> stripPeakList;
+    void stripPeaks(std::vector<StripPeak>& out);
     bool popActivity(ActivityOut&);
     struct Impl;
     Impl* impl;

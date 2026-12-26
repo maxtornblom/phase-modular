@@ -1,7 +1,8 @@
 // Song arrangement: ordered parts, each a number of bars with some modules muted.
 import { newId } from './patch';
-import { normalizeClips } from './arrangement';
+import { normalizeClips, normalizeMarkers } from './arrangement';
 import { normalizeAutomation } from './automation';
+import { STRIP, channelOf, idFits } from './strips';
 import type { AutoLane, Clip, ModuleState, ModuleType, Patch, Song, SongPart } from './types';
 
 export const SONG_TRACK_TYPES: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'drumseq', 'acidseq', 'euclid', 'chordarp', 'multiseq'];
@@ -124,7 +125,9 @@ export function normalizeSong(raw: unknown, moduleIds: Set<string>, moduleTypes?
       }
       song.lanes = lanes;
     }
-    const automation = moduleTypes ? normalizeAutomation(r.automation, moduleTypes) : undefined;
+    const markers = normalizeMarkers(r.markers);
+    if (markers) song.markers = markers;
+    const automation = moduleTypes ? normalizeAutomation(r.automation, moduleTypes, moduleIds) : undefined;
     if (automation) song.automation = automation;
     return song;
   } catch {
@@ -150,7 +153,7 @@ export function pruneSong(song: Song, moduleIds: Set<string>): Song {
   };
   if (song.lanes) next.lanes = Object.fromEntries(Object.entries(song.lanes).filter(([id]) => moduleIds.has(id)));
   if (song.automation) {
-    const automation = song.automation.filter((l) => moduleIds.has(l.module));
+    const automation = song.automation.filter((l) => idFits(l.module, (id) => moduleIds.has(id)));
     if (automation.length) next.automation = automation;
     else delete next.automation;
   }
@@ -178,7 +181,10 @@ export function remapSongIds(song: Song, before: ModuleState[], after: ModuleSta
     const seen = new Set<string>();
     const lanes: AutoLane[] = [];
     for (const l of song.automation) {
-      const module = afterIds.has(l.module) ? l.module : map.get(l.module);
+      // (the lane of a part's mixer channel goes where the part goes)
+      const ch = channelOf(l.module);
+      const to = ch !== null && map.has(ch) ? STRIP + map.get(ch) : map.get(l.module);
+      const module = idFits(l.module, (id) => afterIds.has(id)) ? l.module : to;
       const key = module + '\u0000' + l.param;
       if (!module || seen.has(key)) continue;
       seen.add(key);

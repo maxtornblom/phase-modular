@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addRack, duplicateRack, loadPatch, removeRack, rollPart, toggleTrackSolo, randomizeAll } from '../src/state/actions';
+import { addRack, duplicateRack, loadPatch, removeRack, renameRack, rollPart, toggleTrackSolo, randomizeAll } from '../src/state/actions';
 import { createEmptyPatch, parsePatch, serializePatch } from '../src/core/patch';
 import { toEnginePatch } from '../src/engine-client/protocol';
 import { setRackView } from '../src/state/rackView';
@@ -18,6 +18,22 @@ describe('racks', () => {
     const id = addRack();
     expect(patch().racks).toEqual([{ id, name: 'Rack 2' }]);
     expect(inRack(id).map((m) => m.type)).toEqual(['output']);
+  });
+
+  it('renames any rack, keeps the names through Random and a file, and never hands out a name twice', () => {
+    const two = addRack();
+    const three = addRack();
+    renameRack('main', '  Drums ');
+    renameRack(three, 'Sky');
+    renameRack(three, '   ');
+    randomizeAll('minimal');
+    const names = (p = patch()) => [p.firstRack, ...(p.racks ?? []).map((r) => r.name)];
+    expect(names()).toEqual(['Drums', 'Rack 2', 'Sky']);
+    expect(names(parsePatch(serializePatch(patch())))).toEqual(['Drums', 'Rack 2', 'Sky']);
+    renameRack(three, 'Rack 3');
+    removeRack(two);
+    addRack();
+    expect(names()).toEqual(['Drums', 'Rack 3', 'Rack 4']);
   });
 
   it('generators only touch the rack on screen', () => {

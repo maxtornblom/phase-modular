@@ -24,6 +24,7 @@ Rectangle {
             root.value = v
             fade.restart()
         }
+        function onQuieted(id) { if (id === root.info.id) root.value = -1 } // or the step cursor stays where it was
     }
 
     x: pos ? pos.x : info.x

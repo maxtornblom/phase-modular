@@ -77,7 +77,7 @@ describe('new styles', () => {
   };
 
   it('are listed', () => {
-    expect(BUILTIN_GENRES).toHaveLength(25);
+    expect(BUILTIN_GENRES).toHaveLength(31);
     for (const id of ids) expect(GENRES.some((g) => g.id === id)).toBe(true);
   });
 

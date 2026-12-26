@@ -105,6 +105,12 @@ export const DRUM_STYLES = optsL(
   ['onedrop', '1Drop'],
   ['steppers', 'Step'],
   ['hardstyle', 'HardS'],
+  ['hardtechno', 'HardT'],
+  ['techhouse', 'TechH'],
+  ['hardgroove', 'HardG'],
+  ['classichouse', 'Club'],
+  ['psytrance', 'Psy'],
+  ['dubtechno', 'DubT'],
 );
 
 export const BASS_STYLES = optsL(
@@ -123,6 +129,7 @@ export const BASS_STYLES = optsL(
   ['robot', 'Robot'],
   ['dub', 'Dub'],
   ['reverse', 'Rev'],
+  ['psy', 'Psy'],
 );
 
 export const SPECS: Record<ModuleType, ModuleSpec> = {

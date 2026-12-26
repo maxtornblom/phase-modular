@@ -311,7 +311,7 @@ TEST_CASE("Bypass equivalence where TS is transparent")
         for (size_t i = (size_t) (0.6 * 48000); i < direct.left.size(); ++i)
         {
             eb = std::max(eb, (double) std::fabs(bit.left[i] - direct.left[i]));
-            ed = std::max(ed, (double) std::fabs(dst.left[i] - direct.left[i]));
+            ed = std::max(ed, (double) std::fabs(dst.left[i] - direct.left[i - 15])); // (as late as its driven sound would be)
         }
         CHECK(eb < 1e-6);
         CHECK(ed < 1e-5);
@@ -368,4 +368,28 @@ TEST_CASE("WAV: drums + bass through distortion and an LFO-swept lowpass, lead t
     CHECK(rms(r.left, 0, r.left.size()) > 0.03);
     CHECK(finiteNormal(r.left));
     CHECK(writeWav16(outPath("effects1_dist_lpf_bitcrush_8bars.wav"), r.left, r.right, 48000));
+}
+
+TEST_CASE("Distortion MIX takes no frequency out (dry and driven sound arrive together)")
+{
+    const auto level = [](double hz, double mix) {
+        PatchSnapshot s;
+        s.bpm = 120;
+        const ModuleSnapshot osc { "osc", ModuleType::osc, { { "wave", std::string("sine") }, { "freq", hz }, { "level", 0.01 } }, {} };
+        s.modules = { osc, fxModule(ModuleType::distortion, "dst", { { "drive", 0.3 }, { "tone", 12000.0 }, { "mix", mix }, { "level", 0.7 } }), outputModule() };
+        s.cables = { cable("a", "osc", "out", "dst", "in"), cable("b", "dst", "out", "out", "in") };
+        const Render r = renderLive(s, 1.0, 1);
+        return rms(r.left, 24000, 48000);
+    };
+    for (double mix : { 0.25, 0.5, 0.75 })
+    {
+        CAPTURE(mix);
+        const double at500 = level(500, mix) / level(500, 0);
+        CHECK(at500 > 0.9);
+        for (double hz : { 60.0, 125.0, 190.0, 375.0, 625.0 })
+        {
+            CAPTURE(hz);
+            CHECK(level(hz, mix) / level(hz, 0) == doctest::Approx(at500).epsilon(0.03));
+        }
+    }
 }

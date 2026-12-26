@@ -304,7 +304,16 @@ function reverse(rng: Rng): Bar[] {
   return phrase(rng, 0.7, a, () => make([0, 0, 0, rng.pick([7, 4, -1])]), () => make(rng.pick([[0, 0, 2, 4], [0, 0, 6, 4], [0, 7, 0, -1], [0, 0, -3, -1], [0, 2, 4, 6]])));
 }
 
-const BASS: Record<string, (rng: Rng) => Bar[]> = { reverse, rolling, pulse, offbeat, sub, dub, house, octave, eighths, arpbass, minimal, reese, stepbass, robot };
+function psy(rng: Rng): Bar[] {
+  // kick, bass, bass, bass: the three 16ths behind every kick, short, all on the root; only the accent and the last octave change
+  const lean = rng.pick([2, 2, 3]);
+  const make = (lift: boolean): Bar => Array.from({ length: 16 }, (_, s) => s).filter((s) => s % 4 !== 0).map((s) => ({ ...n(s, lift && s === 15 ? 7 : 0, 1, s % 4 === lean ? 'a' : ''), w: 1 }));
+  const a = make(false);
+  const turn = make(rng.chance(0.6));
+  return rng.chance(0.6) ? [a, copy(a), copy(a), turn] : [a, turn];
+}
+
+const BASS: Record<string, (rng: Rng) => Bar[]> = { reverse, rolling, pulse, offbeat, sub, dub, house, octave, eighths, arpbass, minimal, reese, stepbass, robot, psy };
 
 /** Where the chord changes behind the last note of a bar, that note leads there: a step under or over the coming root if it is always
  *  the same way off, else the fifth, which goes anywhere. */
@@ -334,7 +343,7 @@ function leadOn(p: NotePattern, t: Tonal): NotePattern {
 /** A bass line for one of the styles of the Bass module (all but acid), two or four bars long. */
 export function writeBass(rng: Rng, style: string, t?: Tonal): NotePattern {
   const p = lay((BASS[style] ?? offbeat)(rng), t);
-  return t ? leadOn(p, t) : p;
+  return t && style !== 'psy' ? leadOn(p, t) : p; // (psy stays on its one note)
 }
 
 // ---------- leads ----------
