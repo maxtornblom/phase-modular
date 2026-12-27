@@ -85,6 +85,9 @@ public:
         stripPeaks(stripPeakList);
         for (const StripPeak& p : stripPeakList) fn(*p.id, p.l, p.r);
     }
+    /** Message thread: the newest `want` columns (lowest and highest sample, oldest first) of what this module sounds like, and how many
+     *  there have been in all. 0 = the module's display does not show its sound. */
+    uint64_t moduleScope(const std::string& id, size_t want, std::vector<std::pair<float, float>>& out) const;
     TransportView transport() const;                               // any thread (atomics)
     MeterView meters() const;
     /** Tests only (process-wide): skip the master chain so module tests see the raw mix (no latency / limiting). */

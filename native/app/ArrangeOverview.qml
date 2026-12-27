@@ -32,9 +32,8 @@ Rectangle {
             }
             const row = (height - 6) / n, h = Math.max(1, Math.min(4, row - (row > 2.5 ? 1 : 0)))
             for (let i = 0; i < root.tracks.length; ++i) {
-                ctx.fillStyle = Theme.light ? Qt.darker(root.tracks[i].color, 1.25) : root.tracks[i].color
                 ctx.globalAlpha = root.tracks[i].off ? 0.3 : 0.85
-                for (const c of (root.lanes[root.tracks[i].id] || [])) { const a = Math.round(c.start * s); ctx.fillRect(a, 3 + Math.round(i * row), Math.max(1, Math.round((c.start + c.len) * s) - 1 - a), Math.max(1, Math.round(h))) }
+                for (const c of (root.lanes[root.tracks[i].id] || [])) { const a = Math.round(c.start * s), col = c.color || root.tracks[i].color; ctx.fillStyle = Theme.light ? Qt.darker(col, 1.25) : col; ctx.fillRect(a, 3 + Math.round(i * row), Math.max(1, Math.round((c.start + c.len) * s) - 1 - a), Math.max(1, Math.round(h))) }
             }
         }
     }

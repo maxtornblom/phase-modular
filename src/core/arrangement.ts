@@ -9,6 +9,9 @@ export type Lanes = Record<string, Clip[]>;
 const MAX_SECTION_BARS = 128;
 export const clipEnd = (c: Clip): number => c.start + c.len;
 
+/** "#rrggbb", the only way a colour is written in a song. */
+export const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+
 /** Sort, drop empty clips, and let the later clip win where two overlap. */
 export function normalizeClips(clips: Clip[]): Clip[] {
   const out: Clip[] = [];
@@ -35,6 +38,7 @@ export function normalizeClips(clips: Clip[]): Clip[] {
     if (fo >= 1) c.fadeOut = fo;
     else delete c.fadeOut;
     if (!c.fadeIn && !c.fadeOut) delete c.fadeCurve;
+    if (!isColor(c.color)) delete c.color;
   }
   return out;
 }
@@ -201,7 +205,7 @@ export function normalizeMarkers(raw: unknown): SongMarker[] | undefined {
     let id = typeof o.id === 'string' && o.id ? o.id : newId('sec');
     if (ids.has(id)) id = newId('sec');
     ids.add(id);
-    const color = typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : undefined;
+    const color = isColor(o.color) ? o.color : undefined;
     byStart.set(start, { id, name: (typeof o.name === 'string' && o.name.trim().slice(0, 24)) || 'Section', start, ...(color ? { color } : {}) });
   }
   const out = [...byStart.values()].sort((a, b) => a.start - b.start);

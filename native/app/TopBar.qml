@@ -11,13 +11,16 @@ Rectangle {
     signal exportRequested
     signal welcomeRequested
     signal settingsRequested
+    property var updater
+    signal updateRequested
 
     readonly property var g: engine.globals
     readonly property var scales: engine.hasLogic ? engine.eval("phase.scales") : []
     readonly property var noteNames: engine.hasLogic ? engine.eval("phase.noteNames") : []
     readonly property int step: engine.playing ? Math.max(0, engine.step) : 0
     readonly property int beat: Math.floor((step % 16) / 4)
-    readonly property bool tight: width < 1250   // a small window: the least used fields give way
+    readonly property real room: width - (update.visible ? update.width + 8 : 0)
+    readonly property bool tight: room < 1250   // a small window: the least used fields give way
 
     height: 60
     color: Theme.topbar
@@ -147,9 +150,9 @@ Rectangle {
             Row {
                 id: music
                 x: 2; height: parent.height
-                Amount { visible: root.width >= 1190; label: "Swing"; key: "swing" }
-                Amount { visible: root.width >= 1190; label: "Groove"; key: "groove" }
-                Split { visible: root.width >= 1190 }
+                Amount { visible: root.room >= 1190; label: "Swing"; key: "swing" }
+                Amount { visible: root.room >= 1190; label: "Groove"; key: "groove" }
+                Split { visible: root.room >= 1190 }
                 Pick { width: 48; label: "Key"; current: root.g.key; options: root.noteNames.map((n, i) => ({ value: i, label: n })); onPicked: (v) => root.engine.act("setGlobal", [{ key: v }]) }
                 Pick { width: 104; label: "Scale"; current: root.g.scale; options: root.scales.map(x => ({ value: x.id, label: x.label })); onPicked: (v) => root.engine.act("setGlobal", [{ scale: v }]) }
                 Split {}
@@ -168,6 +171,16 @@ Rectangle {
     }
     Row {
         anchors.right: parent.right; anchors.rightMargin: 14; height: parent.height; spacing: 2
+        Rectangle { // only there when a new version is out
+            id: update
+            objectName: "update-button"
+            visible: root.updater ? root.updater.offered : false
+            anchors.verticalCenter: parent.verticalCenter
+            width: upText.implicitWidth + 28; height: 32; radius: 16; color: upm.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent
+            Text { id: upText; anchors.centerIn: parent; text: root.updater ? "Update to " + root.updater.latest : ""; color: "#141519"; font.pixelSize: 13; font.weight: Font.DemiBold }
+            Tip { text: "A new version of PHASE is out"; shown: upm.containsMouse }
+            MouseArea { id: upm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.updateRequested() }
+        }
         Bare { icon: "save"; tip: "Save (Ctrl+S)"; onClicked: root.saveRequested() }
         Bare { icon: "open"; tip: "Open (Ctrl+O)"; onClicked: root.openRequested() }
         Bare { icon: "download"; tip: "Export (Ctrl+E)"; onClicked: root.exportRequested() }

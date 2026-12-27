@@ -14,6 +14,7 @@ Rectangle {
     signal goToSource(string id)
     signal openToggled
 
+    readonly property bool tipClear: true   // its tips stand beside it (Tip.qml)
     readonly property int column: 116
     readonly property int drawer: 204
     readonly property bool part: track.type !== "rest" && track.type !== "rack"

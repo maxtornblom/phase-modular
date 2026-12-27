@@ -53,6 +53,8 @@ jobs:
       - run: node scripts/native.mjs build
       - name: UI tests (headless)
         run: scripts/qt-tests.sh
+      - name: Updater tests (a made-up release)
+        run: cmake --build native/build/app --target phase_updater_test && QT_QPA_PLATFORM=offscreen native/build/app/phase_updater_test
       - name: Package
         run: scripts/package-linux.sh
       - uses: actions/upload-artifact@v4

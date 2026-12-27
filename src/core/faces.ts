@@ -5,6 +5,7 @@
 // A face is written as rows of ids:
 //   rows   'decay tune _ level'   one control per column, _ leaves a column empty, `id@1.5` picks a column,
 //                                 `:300` starts the row at that height, `*id` is the module's main knob (large, lit), `+id` a big one, `|id` a slider
+//   at     'decay@58,202 *tune@124,219'  instead of rows: every control by the place of its centre
 //   jacks  'trig vel | out@3'     inputs, then the outputs after the bar; `~knob:port` puts the port under that knob
 import type { ModuleType } from './types';
 
@@ -28,6 +29,7 @@ export interface PanelFace {
   lines: [x: number, y0: number, y1: number, port: string][];
   rule: number; // the line between controls and jacks (0 = none)
   display: string; // text of the display: {param} shows that param's value ('' = no display)
+  caption: string; // the same, small in the corner of a picture
   widget: { kind: string; x: number; y: number; w: number; h: number } | null;
   banks: { x: number; w: number; label: string; numbers: boolean; rows: Bank[] } | null;
 }
@@ -40,6 +42,7 @@ interface Def {
   d?: string;
   widget?: [kind: string, h: number, w?: number];
   rows?: string[];
+  at?: string;
   from?: number; // where the rows of controls start
   jacks: string[];
 }
@@ -66,12 +69,12 @@ const D: Partial<Record<ModuleType, Def>> = {
   // sound sources
   vco: { n: 5, rows: ['*coarse@0.4 fine@2 glide@3 age@4', 'wave +pw@1 linfm@2 +fm@3 level@4'], jacks: ['note ~pw:pwm sync@2 ~fm:pitch', '| sin tri saw sqr out'] },
   osc: { title: 'oscillator', n: 2, p: 80, d: '{wave}  {freq}', rows: ['*freq@0.5', 'fine level', 'wave@0.5'], jacks: ['pitch | out@1'] },
-  noise: { n: 3, d: '{colour}', rows: ['level tone colour'], jacks: ['in trig cut', '| white pink red', '| sh@1 out@2'] },
-  drone: { n: 3, d: '{interval}  ·  {wave}', rows: ['interval octave wave', 'detune cutoff level'], jacks: ['cut | out@2'] },
+  noise: { n: 3, d: '{colour}', widget: ['shape', 86], at: '*tone@56,210 colour@126,227 level@174,227', jacks: ['in trig cut', '| white pink red', '| sh@1 out@2'] },
+  drone: { n: 3, d: '{interval}  ·  {wave}', widget: ['shape', 90], at: '*cutoff@62,229 interval@150,196 octave@150,266 wave@40,344 detune@100,344 level@160,344', jacks: ['cut | out@2'] },
   bass: { n: 5, widget: ['steps', 50], rows: ['style wave octave sub level', 'cutoff res envAmt decay glide', 'density prob variation drive'], jacks: ['clk note cut | nout@3 out@4'] },
   lead: { title: 'lead', n: 6, widget: ['steps', 50], rows: ['mode arpDir wave wave2 detune octave', 'density prob variation attack decay sustain', 'release cutoff res envAmt modRate modDepth', 'modDest fmAmt fmRatio level@5'], jacks: ['clk note cut pitch | nout@4 out@5'] },
   pad: { n: 5, widget: ['chords', 30], rows: ['movement voicing wave octave detune', 'attack release cutoff res chorus', 'space level'], jacks: ['clk note cut | out@4'] },
-  resonator: { n: 4, rows: ['decay freq structure bright', 'level'], jacks: ['trig note', 'in | out@3'] },
+  resonator: { n: 4, widget: ['shape', 100], at: '*freq@70,239 decay@160,206 structure@220,206 bright@160,280 level@220,280', jacks: ['trig note', 'in | out@3'] },
   fracture: { title: 'shards', n: 4, d: '{surface}', rows: ['freq fspread decay fpunch', 'inf surface _ tail', 'reverb level _ density'], jacks: ['trig acc ~decay:fdeccv ~density:denscv', '| out@1 l@2 r@3'] },
   swarm: { n: 5, d: '7 VOICES  ·  DETUNE {detune}', rows: ['coarse fine crowd sub level', 'detune blendw spread age'], jacks: ['~detune:detcv note', '| out@2 l@3 r@4'] },
   waveshelf: { title: 'wave shelf', n: 4, d: 'SHELF {shelf}  ·  WAVE {wavepos}', rows: ['coarse fine shelf wavepos', 'crush sub age level', 'waveamt shelfamt fm'], jacks: ['~waveamt:wavecv ~shelfamt:shelfcv ~fm:fmcv', 'note | out@2 subout@3'] },
@@ -85,22 +88,22 @@ const D: Partial<Record<ModuleType, Def>> = {
     rows: ['style@10 density@11 prob@12', 'variation@10 level@11', ':296 kickLevel@0 kickTune@1 kickDecay@2 kickDrive@3 snareLevel@4 snareTone@5 clapLevel@6 hatLevel@7 hatDecay@8 hatTone@9 ohhLevel@10 percLevel@11 percTune@12'],
     jacks: ['clk trig | out@12'],
   },
-  kick: { n: 4, rows: ['decay tune sweep ptime', 'click ktone drive level'], jacks: ['trig acc velin voct', '| out@3'] },
-  deepkick: { title: 'deep kick', n: 2, p: 80, rows: ['decay tune', 'sweep pdecay', 'click drive', 'level'], jacks: ['trig acc@0.5 voct@1', '| out@1'] },
-  hardkick: { title: 'hard kick', n: 4, rows: ['decay pitch punch ptime', 'dist tailAt tailTone clip', 'level'], jacks: ['trig acc velin voct', '| out@3'] },
-  snare: { n: 2, p: 80, rows: ['tone level'], jacks: ['trig | out@1'] },
-  asnare: { title: 'analog snare', n: 2, p: 80, rows: ['decay tune', 'snappy tone', 'drop level'], jacks: ['trig acc@0.5 velin@1', 'voct | out@1'] },
-  clap: { n: 1, rows: ['level'], jacks: ['trig', '| out'] },
-  aclap: { title: 'analog clap', n: 2, p: 80, rows: ['decay tone', 'spread body', 'level'], jacks: ['trig velin', '| out@1'] },
-  hat: { title: 'hats', n: 2, p: 80, rows: ['decay tone', 'tune noise', 'mode level'], jacks: ['trig velin', '| out@1'] },
-  perc: { n: 2, p: 80, rows: ['tune level'], jacks: ['trig | out@1'] },
-  metal: { n: 3, p: 70, d: '{metalMode}', rows: ['decay tune tone', 'grit metalMode level'], jacks: ['trig velin voct', 'choke | out@2'] },
-  fmdrum: { title: 'fm drum', n: 2, p: 80, rows: ['decay pitch', 'modRatio snap', 'fm drive', 'level'], jacks: ['trig velin@0.5 voct@1', 'fmcv | out@1'] },
+  kick: { n: 4, widget: ['shape', 80], at: '*decay@58,202 tune@124,219 sweep@172,219 ptime@220,219 click@40,295 ktone@100,295 drive@160,295 level@220,295', jacks: ['trig acc velin voct', '| out@3'] },
+  deepkick: { title: 'deep kick', n: 2, p: 80, widget: ['shape', 50], at: '+decay@80,162 tune@30,232 sweep@80,232 pdecay@130,232 click@30,296 drive@80,296 level@130,296', jacks: ['trig acc@0.5 voct@1', '| out@1'] },
+  hardkick: { title: 'hard kick', n: 4, widget: ['shape', 64], at: '*decay@70,195 pitch@160,166 punch@220,166 ptime@160,230 dist@220,230 tailAt@40,295 tailTone@100,295 clip@160,295 level@220,295', jacks: ['trig acc velin voct', '| out@3'] },
+  snare: { n: 2, p: 80, widget: ['shape', 130], at: '*tone@48,296 +level@122,305', jacks: ['trig | out@1'] },
+  asnare: { title: 'analog snare', n: 2, p: 80, widget: ['shape', 56], at: '*decay@48,187 tune@124,158 snappy@124,222 tone@30,294 drop@80,294 level@130,294', jacks: ['trig acc@0.5 velin@1', 'voct | out@1'] },
+  clap: { n: 1, widget: ['shape', 110], at: '+level@40,242', jacks: ['trig', '| out'] },
+  aclap: { title: 'analog clap', n: 2, p: 80, widget: ['shape', 56], at: '*decay@48,187 tone@124,158 spread@124,222 body@48,294 level@124,294', jacks: ['trig velin', '| out@1'] },
+  hat: { title: 'hats', n: 2, p: 80, widget: ['shape', 56], at: '*decay@48,187 mode@124,158 tone@124,222 tune@30,294 noise@80,294 level@130,294', jacks: ['trig velin', '| out@1'] },
+  perc: { n: 2, p: 80, widget: ['shape', 130], at: '*tune@48,296 +level@122,305', jacks: ['trig | out@1'] },
+  metal: { n: 3, p: 70, d: '{metalMode}', widget: ['shape', 80], at: '*decay@58,202 metalMode@126,219 tone@180,219 tune@40,295 grit@110,295 level@180,295', jacks: ['trig velin voct', 'choke | out@2'] },
+  fmdrum: { title: 'fm drum', n: 2, p: 80, widget: ['shape', 50], at: '+pitch@80,162 decay@30,232 fm@80,232 modRatio@130,232 snap@30,296 drive@80,296 level@130,296', jacks: ['trig velin@0.5 voct@1', 'fmcv | out@1'] },
   perc4: { title: 'perc quad', n: 5, rows: ['noise tune decay fm fdbk', 'pspread bend vari level'], jacks: ['trig1 trig2 trig3 trig4', 'velcv voct deccv fmcv', '| o1 o2 o3 o4 out'] },
   twindrum: { title: 'duo drum', n: 5, d: '{modea}  /  {modeb}', rows: ['modea a1 a2 a3 a4', 'modeb b1 b2 b3 b4'], jacks: ['triga cva | moda@3 out@4', 'trigb cvb | modb@3 outb@4'] },
   // envelopes, modulation, level
   lfo: { n: 2, p: 80, rows: ['*rate@0.5', 'shape depth'], jacks: ['rst ratein', '| out@0 sin@0.5 tri@1', '| saw@0.5 sqr@1'] },
-  adsr: { n: 4, p: 48, rows: ['|attack |decay |sustain |release', 'long@2 depth@3'], jacks: ['~attack:acv ~decay:dcv gate@3', '| out@3'] },
+  adsr: { n: 4, p: 48, widget: ['shape', 46], at: '|attack@48,197 |decay@96,197 |sustain@144,197 |release@192,197 long@144,295 depth@192,295', jacks: ['~attack:acv ~decay:dcv gate@3', '| out@3'] },
   risefall: { title: 'rise fall', n: 2, p: 80, rows: ['rise fall', 'slope cycle', 'depth'], jacks: ['trig slew', '| eoc@0 out@1'] },
   roamer: { n: 2, p: 80, rows: ['roam slow', 'depth steps'], jacks: ['roamcv', '| chaos wowout', '| out@0 b@0.5 c@1'] },
   funnel: { n: 3, d: 'PICK {pick}', rows: ['pick gap glide'], jacks: ['note note2 note3', '| out nout hit'] },
@@ -126,15 +129,15 @@ const D: Partial<Record<ModuleType, Def>> = {
   ringmod: { title: 'ring', n: 1, rows: ['freq', 'mix'], jacks: ['in', 'y', '| out', '| rect'] },
   bitcrusher: { title: 'bitcrusher', n: 2, p: 80, d: '{bits} BIT', rows: ['bits ratehz', 'cdrive mix', 'rate cvamt'], jacks: ['in ~cvamt:ratecv', 'bitscv | out@1'] },
   distortion: { n: 5, d: '{mode}', rows: ['mode drive dshape bias split', 'upper lower tone rez agc', 'bits srate drop mix level'], jacks: ['in drivecv | out@4'] },
-  reverb: { n: 2, p: 80, rows: ['*size@0.5', 'damp mix', 'predelay'], jacks: ['in', '| out l@0.5 r@1'] },
-  delay: { n: 4, d: '{time}  ·  {_bpm} BPM', rows: ['feedback time mix pingpong', 'tone tapedrive wow'], jacks: ['in timecv', '| out@1 l@2 r@3'] },
+  reverb: { n: 2, p: 80, widget: ['shape', 74], at: '*size@80,195 predelay@30,290 damp@80,290 mix@130,290', jacks: ['in', '| out l@0.5 r@1'] },
+  delay: { n: 4, d: '{time}  ·  {_bpm} BPM', widget: ['shape', 100], at: '*feedback@62,239 time@130,206 tone@178,206 mix@226,206 tapedrive@130,280 wow@178,280 pingpong@226,280', jacks: ['in timecv', '| out@1 l@2 r@3'] },
   chorus: { n: 2, p: 80, rows: ['*depth@0.5', 'rate mix'], jacks: ['in', '| out l@0.5 r@1'] },
   flanger: { n: 2, p: 80, rows: ['*depth@0.5', 'rate mix', 'feedback'], jacks: ['in', '| out l@0.5 r@1'] },
-  tremolo: { n: 2, p: 80, rows: ['*depth@0.5', 'rate'], jacks: ['in', '| out l@0.5 r@1'] },
+  tremolo: { n: 2, p: 80, widget: ['shape', 100], at: '*depth@48,236 +rate@122,245', jacks: ['in', '| out l@0.5 r@1'] },
   width: { n: 3, d: '{width} %  ·  <{bassHz} MONO', rows: ['*width@1', 'haas@0 bassHz@2'], jacks: ['in', '| out l r'] },
   eq: { n: 4, widget: ['eq', 72], rows: ['low@0.5 mid@1.5 high@2.5', 'lowfreq@0.5 freq@1.5 highfreq@2.5', 'lowcut@0.5 q@1.5 highcut@2.5'], jacks: ['in | out@1 l@2 r@3'] },
-  compressor: { n: 5, widget: ['reduction', 30], rows: ['threshold ratio knee makeup cmix', 'attack release'], jacks: ['in', '| gr@1 out@2 l@3 r@4'] },
-  duck: { n: 4, d: '{every}  ·  -{depth} %', rows: ['depth release shape every', 'thresh'], jacks: ['in sc trig', '| env out l r'] },
+  compressor: { n: 5, widget: ['reduction', 100], at: '*threshold@70,239 ratio@160,206 knee@220,206 makeup@280,206 attack@160,280 release@220,280 cmix@280,280', jacks: ['in', '| gr@1 out@2 l@3 r@4'] },
+  duck: { n: 4, d: '{every}  ·  -{depth} %', widget: ['shape', 100], at: '*depth@70,239 release@160,206 shape@220,206 every@160,280 thresh@220,280', jacks: ['in sc trig', '| env out l r'] },
   transient: { n: 2, p: 80, rows: ['+attack +sustain', 'speed outdb'], jacks: ['in', '| out l@0.5 r@1'] },
   hertz: { title: 'hertz shift', n: 5, d: 'SHIFT {shift}', rows: ['ingain *shift@2 feedback@4', 'dry up down lin@4'], jacks: ['in octcv shiftcv', '| out upout downout sinout cosout'] },
   ceiling: { n: 2, p: 80, rows: ['*drivedb@0.5', 'knee ceil', 'mix analog'], jacks: ['in', '| out l@0.5 r@1'] },
@@ -232,6 +235,13 @@ function solve(type: ModuleType, def: Def): PanelFace {
     }
     y += h;
   }
+  for (const tok of (def.at ?? '').split(' ').filter(Boolean)) {
+    const [name, place] = tok.split('@');
+    const [x, cy] = place.split(',').map(Number);
+    const k = kindOf(name);
+    controls[k === 'knob' ? name : name.slice(1)] = { x, y: cy, k };
+  }
+  const drawn = def.widget?.[0] === 'shape';
   const lines: PanelFace['lines'] = [];
   for (const { knob, port, y: jy } of under) {
     const c = controls[knob];
@@ -249,7 +259,7 @@ function solve(type: ModuleType, def: Def): PanelFace {
       })()
     : null;
   return {
-    width, title: def.title ?? type, controls, jacks, plate, lines, rule: rows.length || def.widget ? rule : 0, display: def.d ?? '',
+    width, title: def.title ?? type, controls, jacks, plate, lines, rule: rows.length || def.widget ? rule : 0, display: drawn ? '' : def.d ?? '', caption: drawn ? def.d ?? '' : '',
     widget: def.widget ? { kind: def.widget[0], x: 16, y: 74, w: (def.widget[2] ?? width) - 32, h: def.widget[1] } : null,
     banks: BANKS[type]?.(width) ?? null,
   };
@@ -265,7 +275,7 @@ const moved = (f: PanelFace, dx: number): PanelFace => ({
 });
 const OWN: Partial<Record<ModuleType, PanelFace>> = {
   acid: moved({
-    width: 560, title: 'acid synth', dark: true, plate: null, lines: [], rule: 0, display: '', widget: null, banks: null,
+    width: 560, title: 'acid synth', dark: true, plate: null, lines: [], rule: 0, display: '', caption: '', widget: null, banks: null,
     controls: {
       cutoff: dial(276, 142, 52), envAmt: dial(98, 116, 33), res: dial(454, 116, 33),
       decay: dial(98, 214, 25), tune: dial(177, 214, 25), drive: dial(375, 214, 25), accent: dial(454, 214, 25),
@@ -275,7 +285,7 @@ const OWN: Partial<Record<ModuleType, PanelFace>> = {
     jacks: { cv: [95, 446], gate: [167, 446], cut: [276, 446], out: [493, 446] },
   }, 4),
   acidseq: moved({
-    width: 640, title: 'acid seq', dark: true, plate: null, lines: [], rule: 0, display: '', banks: null,
+    width: 640, title: 'acid seq', dark: true, plate: null, lines: [], rule: 0, display: '', caption: '', banks: null,
     widget: { kind: 'notes', x: 22, y: 146, w: 592, h: 236 },
     controls: { length: dial(330, 92, 23), transpose: dial(420, 92, 23), octave: dial(510, 92, 23) },
     jacks: { clk: [52, 446], rst: [104, 446], key: [156, 446], cv: [452, 446], gate: [498, 446], acc: [544, 446], slide: [590, 446] },

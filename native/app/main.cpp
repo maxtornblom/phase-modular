@@ -12,22 +12,30 @@
 //   --mixer-test      with --panels=mixer: fader, pan, EQ, knobs, reset, solo, meters and rack strips with a simulated mouse, checked against the logic
 //   --hands-test      the hand and the song on the same knob, double-clicks that slip, keys and hidden views
 //   --mixer-shots=X   with --panels=mixer and a rack from --run: X-plain.png, X-open.png, X-racks.png, taken while it plays
+//   --selftest        does this program start on this computer? Loads the logic and the window without showing it, prints its version, exits (the updater asks a new version this)
 //   --check   headless (add --audio to play through the sound card): load the patch, play 3 s through the engine, print step/events/level, exit 0 if it ran.
 #include "EngineController.h"
+#include "Updater.h"
 
 #include <juce_events/juce_events.h>
 
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QCoreApplication>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
+#include <thread>
 #include <algorithm>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQuickItem>
+#include <QQuickItemGrabResult>
 #include <QQuickWindow>
 #include <QTest>
 #include <QTextStream>
@@ -42,6 +50,8 @@
 #include <sys/resource.h>
 #endif
 #include <QTimer>
+#include <QWheelEvent>
+#include <set>
 
 // Finds an item by objectName through the visual tree (QML-created items are not always QObject children of their visual parent).
 static QQuickItem* findItem(QQuickItem* root, const QString& name)
@@ -57,6 +67,7 @@ int main(int argc, char* argv[])
     QGuiApplication app(argc, argv);
     QCoreApplication::setOrganizationName("PHASE");
     QCoreApplication::setApplicationName("PHASE Qt");
+    QCoreApplication::setApplicationVersion(PHASE_APP_VERSION);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);   // glyphs drawn as curves: sharp at any rack zoom
 #endif
@@ -279,6 +290,21 @@ int main(int argc, char* argv[])
         });
         return app.exec();
     }
+
+    if (args.contains("--selftest"))
+    {
+        std::thread([] { std::this_thread::sleep_for(std::chrono::seconds(60)); std::_Exit(2); }).detach();   // (the installer waits for the answer)
+        EngineController c;
+        QQmlEngine qml;
+        QQmlComponent window(&qml);
+        window.loadFromModule("Phase", "Main");   // (loaded, not created: no window, no sound)
+        const QString logic = c.defaultLogic();
+        const bool ok = !logic.isEmpty() && c.loadLogic(logic) && window.isReady();
+        QTextStream(ok ? stdout : stderr) << "PHASE " << app.applicationVersion() << (ok ? " ok" : " cannot start: " + window.errorString() + c.status()) << "\n";
+        std::fflush(nullptr);
+        std::_Exit(ok ? 0 : 1);   // (the answer is given: how the program closes is not the question)
+    }
+    if (std::none_of(args.begin() + 1, args.end(), [](const QString& a) { return a.startsWith("--"); }) && Updater::atStart()) return 0;
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
@@ -591,12 +617,76 @@ int main(int argc, char* argv[])
             panel->setProperty("laneSize", "S"); panel->setProperty("px", 64); view->setProperty("contentX", 64 * 7); shot("in-small");
             panel->setProperty("laneSize", "L"); panel->setProperty("px", 30); view->setProperty("contentX", 0); shot("large");
             QTest::mouseClick(w, Qt::RightButton, {}, pt(12, 0, 0.5)); shot("menu-clip"); QTest::keyClick(w, Qt::Key_Escape);
+            {   // a part on its way to another place
+                auto head = [&](int i) { return panel->mapToScene(QPointF(60, prop("laneTop") + (i + 0.26) * (prop("laneH") + prop("laneGap")))).toPoint(); };
+                if (auto* m = findItem(w->contentItem(), "contextmenu")) QMetaObject::invokeMethod(m, "close");
+                panel->setProperty("laneSize", "M"); QTest::qWait(150);
+                QTest::mousePress(w, Qt::LeftButton, {}, head(3));
+                for (int i = 1; i <= 8; ++i) QTest::mouseMove(w, head(3) + (head(1) - head(3)) * i / 8 + QPoint(4, 12));
+                QTest::qWait(300); w->grabWindow().save(dir + "/moving.png");
+                QTest::mouseRelease(w, Qt::LeftButton, {}, head(1)); QTest::qWait(150);
+                panel->setProperty("laneSize", "L");
+            }
+            {   // clips with colours of their own, and the menu that gives them
+                if (auto* m = findItem(w->contentItem(), "contextmenu")) QMetaObject::invokeMethod(m, "close");   // (a window without the keyboard gets no Escape)
+                ctrl->run("(function(){var l=JSON.parse(phase.snapshotJson()).arrange.lanes,c=['#ff6b6b','#ff9f45','#ffd166','#6fcf7c','#4db6e8','#b388ff'],n=0;Object.keys(l).forEach(function(t,i){l[t].forEach(function(x,k){if((i+k)%3==0)phase.song.setClipsColor([{track:t,start:x.start}],c[n++%6])})})})()");
+                const double was = prop("px"); panel->setProperty("laneSize", "M"); panel->setProperty("px", 16);
+                QTest::qWait(200);
+                shot("colours");
+                QTest::mouseClick(w, Qt::RightButton, {}, pt(12, 0, 0.5)); QTest::qWait(100);
+                if (auto* m = findItem(w->contentItem(), "contextmenu"); m && m->isVisible())
+                    if (auto* row = findItem(m, QString::fromUtf8("menu-Colour\u2026"))) QTest::mouseClick(w, Qt::LeftButton, {}, row->mapToScene(QPointF(40, 12)).toPoint());
+                shot("menu-colours");
+                if (auto* m = findItem(w->contentItem(), "contextmenu")) QMetaObject::invokeMethod(m, "close");
+                panel->setProperty("laneSize", "L"); panel->setProperty("px", was);
+            }
             QTest::mouseClick(w, Qt::RightButton, {}, panel->mapToScene(QPointF(prop("labelW") + 20, prop("laneTop") - 14)).toPoint()); shot("menu-section"); QTest::keyClick(w, Qt::Key_Escape);
             panel->setProperty("laneSize", "S"); QTest::keyClick(w, Qt::Key_F);
             view->setProperty("contentY", 1e6 > view->property("contentHeight").toDouble() ? std::max(0.0, view->property("contentHeight").toDouble() - view->height()) : 0.0); shot("automation");
             view->setProperty("contentY", 0);
             if (auto* add = findItem(w->contentItem(), "auto-add")) { QTest::mouseClick(w, Qt::LeftButton, {}, add->mapToScene(QPointF(10, 10)).toPoint()); shot("picker"); }
             app.exit(0);
+        });
+    if (args.contains("--update-test"))   // a made-up new version: the button, the dialog, the settings; nothing is asked or downloaded. --shot-update=X saves X-bar.png, X-dialog.png, X-settings.png
+        QTimer::singleShot(1200, &app, [&engine, &app, args] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* up = w ? w->findChild<Updater*>() : nullptr;
+            QTextStream out(stdout);
+            QStringList bad;
+            auto check = [&](const QString& what, bool ok) { out << (ok ? "ok   " : "FAIL ") << what << "\n"; if (!ok) bad << what; };
+            QString shots;
+            for (const QString& a : args) if (a.startsWith("--shot-update=")) shots = a.mid(14);
+            auto shot = [&](const char* name) { if (!shots.isEmpty()) { QTest::qWait(250); w->grabWindow().save(shots + name); } };
+            auto* button = w ? findItem(w->contentItem(), "update-button") : nullptr;
+            auto* dialog = w ? findItem(w->contentItem(), "update") : nullptr;
+            auto* settings = w ? findItem(w->contentItem(), "settings") : nullptr;
+            if (!up || !button || !dialog || !settings) { QTextStream(stderr) << "no updater\n"; app.exit(1); return; }
+            QTest::qWait(3000);
+            check("a test never asks for updates", up->state() == "idle");
+            check("no button without a new version", !button->isVisible());
+            Updater::Release r;
+            r.version = "9.9.9"; r.hasAsset = true;
+            r.notes = Updater::plainNotes("**New**\n- PHASE looks for new versions by itself\n- An update takes one click\n\n**Fixed**\n- Some icons were missing parts");
+            up->show(r);
+            QTest::qWait(100);
+            check("the button is there", button->isVisible() && up->latest() == "9.9.9");
+            const QRectF b = button->mapRectToScene(button->boundingRect());
+            check("the button is inside the window", b.left() > 0 && b.right() < w->width());
+            shot("-bar.png");
+            QTest::mouseClick(w, Qt::LeftButton, {}, b.center().toPoint());
+            QTest::qWait(100);
+            check("a click opens the dialog", dialog->isVisible());
+            auto* go = findItem(dialog, "update-go");
+            check("an own build only gets the download page", !up->canInstall() && go && go->property("text").toString() == "Open the download page");
+            shot("-dialog.png");
+            QMetaObject::invokeMethod(dialog, "close");
+            QMetaObject::invokeMethod(settings, "open");
+            if (auto* f = settings->findChild<QQuickItem*>("settings-page")) f->setProperty("contentY", f->property("contentHeight").toDouble() - f->height());
+            shot("-settings.png");
+            QMetaObject::invokeMethod(settings, "close");
+            out << "update: " << (bad.isEmpty() ? QString("all ok") : "FAILED " + bad.join(", ")) << "\n";
+            out.flush();
+            app.exit(bad.isEmpty() ? 0 : 1);
         });
     if (args.contains("--hands-test"))   // the hand and the song on the same knob, double-clicks that slip, keys that must not reach a view nobody sees
         QTimer::singleShot(1500, &app, [&engine, &app] {
@@ -837,6 +927,54 @@ int main(int argc, char* argv[])
             check(text(ids[1]).endsWith("8+8 in3 out2 glide0"), "the right one a fade out: " + text(ids[1]));
             undo(); undo();
             check(text(ids[1]).endsWith("8+8 in0 out0 glide0"), "each is one undo step");
+            // a colour of its own, from the menu; the pieces of a split clip keep it, its neighbour has none
+            {
+                auto colors = [&](const QString& t) { QStringList l; for (const QVariant& c : clipsOf(t)) l << c.toMap().value("color", "-").toString(); return l.join(" "); };
+                auto pick = [&](const char* item) {
+                    auto* menu = findItem(w->contentItem(), "contextmenu");
+                    auto* row = menu && menu->isVisible() ? findItem(menu, QString::fromUtf8(item)) : nullptr;
+                    if (row) QTest::mouseClick(w, Qt::LeftButton, {}, row->mapToScene(QPointF(40, 12)).toPoint());
+                    QTest::qWait(120);
+                    return row != nullptr;
+                };
+                QTest::keyClick(w, Qt::Key_Escape);
+                QTest::mouseClick(w, Qt::RightButton, {}, pt(12, rowY(1, 0.6))); QTest::qWait(120);
+                auto* menu = findItem(w->contentItem(), "contextmenu");
+                const bool opened = menu && menu->isVisible();
+                QTest::keyClick(w, Qt::Key_Escape); QTest::qWait(60);
+                check(opened && !menu->isVisible(), "Escape closes the menu");
+                QTest::mouseClick(w, Qt::RightButton, {}, pt(12, rowY(1, 0.6))); QTest::qWait(120);
+                const bool found = pick("menu-Colour\u2026") && pick("menu-Red");
+                check(found && colors(ids[1]) == "- #ff6b6b", "the menu gives a clip a colour: " + colors(ids[1]));
+                QTest::mouseClick(w, Qt::LeftButton, {}, pt(12, rowY(1, 0.6)));
+                QTest::mouseMove(w, pt(12, rowY(1, 0.6))); QTest::keyClick(w, Qt::Key_S); QTest::qWait(120);
+                check(colors(ids[1]) == "- #ff6b6b #ff6b6b", "both halves of a split clip keep it: " + colors(ids[1]));
+                undo();
+                QTest::keyClick(w, Qt::Key_Escape);
+                QTest::mouseClick(w, Qt::RightButton, {}, pt(12, rowY(1, 0.6))); QTest::qWait(120);
+                check(pick("menu-Colour\u2026") && pick("menu-As its track") && colors(ids[1]) == "- -", "and back to that of its track");
+                undo(); undo();
+                check(colors(ids[1]) == "- -" && text(ids[1]) == "0+8 in0 out0 glide0 | 8+8 in0 out0 glide0", "colours are undo steps, the clips stay as they were");
+            }
+            // a part moves by its head, with its clips; a press that does not move still selects them
+            {
+                auto order = [&] { QStringList l; for (const QVariant& t : ctrl->arrange()["tracks"].toList()) l << t.toMap()["id"].toString(); return l; };
+                auto head = [&](int i) { return panel->mapToScene(QPointF(60, rowY(i, 0.26))).toPoint(); };
+                QTest::keyClick(w, Qt::Key_Escape); QTest::qWait(60);
+                const QStringList was = order();
+                const QString lanesWas = QString::fromUtf8(QJsonDocument::fromVariant(lanes()).toJson());
+                drag(head(3), head(0) - QPoint(0, 6)); QTest::qWait(150);
+                check(order() == QStringList({ was[3], was[0], was[1], was[2] }), "a part dragged by its head goes to the top");
+                check(QString::fromUtf8(QJsonDocument::fromVariant(lanes()).toJson()) == lanesWas, "every part keeps its clips");
+                check(panel->property("rowFrom").toInt() == -1 && panel->property("sel").toMap().isEmpty(), "the drag is over and selected nothing");
+                drag(head(0), head(1) + QPoint(0, 4)); QTest::qWait(150);
+                check(order() == QStringList({ was[0], was[3], was[1], was[2] }), "and one place down");
+                undo(); undo();
+                check(order() == was, "each move is one undo step");
+                QTest::mouseClick(w, Qt::LeftButton, {}, head(1)); QTest::qWait(100);
+                check(order() == was && panel->property("sel").toMap().size() == 2, "a click on a head selects its clips");
+                QTest::keyClick(w, Qt::Key_Escape);
+            }
             // the rubber band, from empty bars over two lanes
             QTest::keyClick(w, Qt::Key_Escape);
             drag(pt(18, rowY(2, 0.8)), pt(10, rowY(1, 0.3)));
@@ -1099,6 +1237,32 @@ int main(int argc, char* argv[])
                 QTest::keyClick(w, Qt::Key_Escape); QTest::qWait(150);
                 check(!settings->isVisible(), "and Escape closes them");
             }
+            { // the styles, by name: the list does not jump when one is ticked, and goes along with one that is made or renamed
+                auto* sm = findItem(w->contentItem(), "style-manager");
+                QMetaObject::invokeMethod(sm, "open"); QTest::qWait(150);
+                auto* list = findItem(w->contentItem(), "style-list");
+                auto call = [&](const char* fn, const QVariantList& a) { QVariant r; QMetaObject::invokeMethod(sm, "call", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QString(fn)), Q_ARG(QVariant, QVariant(a))); QTest::qWait(150); return r; };
+                auto seen = [&](const QString& id) {
+                    const int at = ctrl->eval("phase.styles.list().findIndex(s => s.id === '" + id + "')").toInt();
+                    const double y = at * 33 - list->property("contentY").toDouble();
+                    return at >= 0 && y > -1 && y + 32 < list->height() + 1;
+                };
+                list->setProperty("contentY", 300); QTest::qWait(50);
+                call("setHidden", { "dub", true });
+                const double y = list->property("contentY").toDouble();
+                call("setHidden", { "dub", false });
+                check(std::abs(y - 300) < 1 && std::abs(list->property("contentY").toDouble() - 300) < 1, QString("ticking a style leaves the list where it was (%1)").arg(y));
+                const QString made = call("save", { QVariantMap { { "label", "Trance (mine)" }, { "base", "trance" } } }).toString();
+                sm->setProperty("selected", made);
+                call("save", { QVariantMap { { "id", made }, { "label", "Zebra" }, { "base", "trance" } } });
+                check(seen(made), "a renamed style is in sight at its new place");
+                call("save", { QVariantMap { { "id", made }, { "label", "A first one" }, { "base", "trance" } } });
+                check(seen(made) && ctrl->eval("phase.genres()[0].id").toString() == made, "and first in the row when its name comes first");
+                sm->setProperty("selected", "");
+                call("remove", { made });
+                QTest::keyClick(w, Qt::Key_Escape); QTest::qWait(150);
+                check(!sm->isVisible(), "Escape closes the styles");
+            }
             {
                 auto* scope = findItem(w->contentItem(), "scope");
                 const double wide = scope ? scope->width() : 0;
@@ -1151,13 +1315,13 @@ int main(int argc, char* argv[])
                 if (!mod) { QTextStream(stdout) << "no panel: " << type << "\n"; continue; }
                 QMetaObject::invokeMethod(rack, "clearSelection");
                 rack->setProperty("allCables", QVariantList());   // (a new module may come with a cable)
-                rack->setProperty("userMoved", true); rack->setProperty("zoom", 1.0);
-                rack->setProperty("panX", 40 - mod->x()); rack->setProperty("panY", 60 - mod->y());
+                // drawn at four times its size (not enlarged: the text and lines are made for it) and halved, so that round things are round: twice what the rack has at 100 %
+                rack->setProperty("userMoved", true); rack->setProperty("zoom", 4.0);
+                rack->setProperty("panX", 40 - mod->x() * 4); rack->setProperty("panY", 60 - mod->y() * 4);
                 QTest::mouseMove(w, { 5, 5 }); QTest::qWait(220);
-                const QPointF at = mod->mapToScene({ 0, 0 });
-                const QImage all = w->grabWindow();
-                const double r = all.width() / double(w->width());
-                all.copy(QRectF(at.x() * r, at.y() * r, mod->width() * r, mod->height() * r).toRect()).scaledToHeight(504, Qt::SmoothTransformation).save(dir + "/" + type + ".jpg", "JPG", 90);
+                const auto shot = mod->grabToImage(QSize(qRound(mod->width() * 4), qRound(mod->height() * 4)));
+                if (!shot || !QTest::qWaitFor([&] { return !shot->image().isNull(); }, 3000)) { QTextStream(stdout) << "no picture: " << type << "\n"; continue; }
+                shot->image().convertToFormat(QImage::Format_RGB32).scaled(qRound(mod->width() * 2), qRound(mod->height() * 2), Qt::IgnoreAspectRatio, Qt::SmoothTransformation).save(dir + "/" + type + ".jpg", "JPG", 88);
                 ++n;
             }
             QTextStream(stdout) << n << " panels\n";
@@ -1216,6 +1380,16 @@ int main(int argc, char* argv[])
             auto press = [&](const QString& name, int ms) { auto* it = findItem(w->contentItem(), name); if (!it) { check(false, "there is a " + name); return; } const QPoint p = it->mapToScene(QPointF(it->width() / 2, it->height() / 2)).toPoint(); QTest::mouseMove(w, p); QTest::mouseClick(w, Qt::LeftButton, {}, p); QTest::qWait(ms); };
             auto at = [&](const QString& name) { auto* it = findItem(w->contentItem(), name); return it ? it->mapToScene(QPointF(it->width() / 2, it->height() / 2)).toPoint() : QPoint(-1, -1); };
             auto rack = [&] { return ctrl->eval(ids).toString(); };
+            auto* trance = findItem(w->contentItem(), "style-trance");
+            auto tabX = [&] { return trance ? trance->mapToScene(QPointF(trance->width() / 2, 0)).x() : 0.0; };
+            check(tabX() > w->width(), "Trance is out of sight to the right (the styles are listed by name)");
+            for (int i = 0; i < 40 && tabX() > w->width() - 160; ++i)   // the wheel over the row brings it in
+            {
+                const QPointF p(w->width() / 2.0, trance->mapToScene(QPointF(0, trance->height() / 2)).y());
+                QWheelEvent wheel(p, w->mapToGlobal(p), {}, { 0, -120 }, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(w, &wheel); QTest::qWait(20);
+            }
+            check(tabX() < w->width() - 100, "the wheel over the styles brings it in");
             press("style-trance", 800); check(ctrl->globals()["genre"].toString() == "trance", "a click on Trance makes a Trance track");
             QString was = rack(); press("random", 800); const QString made = rack(); check(made != was, "the die makes a new track");
             press("random-knobs", 400); check(rack() != made, "random knobs"); press("undo", 400); check(rack() == made, "undo goes back"); press("redo", 400); check(rack() != made, "redo comes again");
@@ -1239,6 +1413,84 @@ int main(int argc, char* argv[])
             click(1358); const QString t1 = theme(); click(1358); const QString t2 = theme(); check(t1 != t2 && !t1.isEmpty() && !t2.isEmpty(), "the switch goes " + t1 + ", then " + t2);
             QTextStream(stdout) << (all ? "topbar: all ok" : "topbar: FAILED") << "\n";
             app.exit(all ? 0 : 1);
+        });
+    if (args.contains("--tip-test"))   // tips stand beside the module or mixer strip they are about, never on it; the large picture in the module list is sharp. --shot-tip=X saves pictures
+        QTimer::singleShot(1200, &app, [&engine, &app, args] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            auto* rack = w ? findItem(w->contentItem(), "rack") : nullptr;
+            auto* tip = w ? findItem(w->contentItem(), "tip") : nullptr;
+            if (!ctrl || !rack || !tip) { QTextStream(stderr) << "no tips\n"; app.exit(1); return; }
+            QTextStream out(stdout);
+            bool ok = true;
+            QString shots;
+            for (const QString& a : args) if (a.startsWith("--shot-tip=")) shots = a.mid(11);
+            auto check = [&](bool cond, const QString& what) { out << (cond ? "  ok   " : "  FAIL ") << what << "\n"; out.flush(); if (!cond) ok = false; };
+            auto rect = [](QQuickItem* i) { return i->mapRectToScene(QRectF(0, 0, i->width(), i->height())); };
+            auto all = [&](QQuickItem* in, const QString& name) { QList<QQuickItem*> l; std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (r->objectName() == name && r->isVisible()) l << r; for (auto* c : r->childItems()) walk(c); }; walk(in); return l; };
+            auto hover = [&](QQuickItem* i) { QTest::mouseMove(w, { 3, 3 }); QTest::qWait(500); const QPoint c = rect(i).center().toPoint(); QTest::mouseMove(w, c - QPoint(2, 2)); QTest::mouseMove(w, c); return QTest::qWaitFor([&] { return tip->isVisible(); }, 1500); };
+            auto shot = [&](const char* name) { if (!shots.isEmpty()) { QTest::qWait(150); w->grabWindow().save(shots + name); } };
+            const QRectF window(0, 0, w->width(), w->height());
+            for (const char* type : { "adsr", "drums", "bass", "lead" })
+            {
+                ctrl->run("phase.actions.newPatch()");
+                ctrl->run(QString("phase.actions.addModule('%1', 48, 48)").arg(type));
+                QTest::qWait(150);
+                for (const bool large : { false, true })
+                {
+                    if (large) rack->setProperty("zoom", rack->property("zoom").toDouble() * 2.2); else QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+                    QTest::qWait(200);
+                    QQuickItem* mod = nullptr;
+                    for (auto* m : all(w->contentItem(), "module")) if (m->property("info").toMap()["type"].toString() == type) mod = m;
+                    if (!mod) { check(false, QString("no ") + type); break; }
+                    const QRectF view = rect(rack);
+                    QList<QQuickItem*> knobs;
+                    for (auto* k : all(mod, "knob") + all(mod, "fader1")) if (view.contains(rect(k))) knobs << k;
+                    if (knobs.isEmpty()) continue;
+                    for (int i : { 0, int(knobs.size()) - 1 })
+                    {
+                        const bool up = hover(knobs[i]);
+                        const QRectF t = rect(tip), m = rect(mod), k = rect(knobs[i]);
+                        const bool room = m.width() < view.width() - 330 || m.height() < view.height() - 200;   // is there any place beside it?
+                        check(up && window.contains(t) && !t.intersects(k) && (!room || !t.intersects(m)), QString("%1%2: the tip of %3 is %4").arg(type, large ? ", zoomed in" : "", knobs[i]->property("label").toString(), !up ? "missing" : t.intersects(k) ? "on the knob" : t.intersects(m) ? "on the module" : "beside it"));
+                        if (i == 0 && QString(type) == "bass") shot(large ? "-large.png" : "-fit.png");
+                    }
+                }
+            }
+            {   // it says the new value while the wheel turns the knob, and goes away when the hand takes it
+                QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant())); QTest::qWait(200);
+                auto* knob = all(rack, "knob").value(0);
+                hover(knob);
+                QObject* layer = tip->parentItem();
+                const QString before = layer->property("text").toString();
+                const QPoint c = rect(knob).center().toPoint();
+                QWheelEvent wheel(c, w->mapToGlobal(c), {}, { 0, 120 }, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(w, &wheel); QTest::qWait(150);
+                check(tip->isVisible() && layer->property("text").toString() != before, "the tip follows the value: " + layer->property("text").toString().section('\n', 0, 0));
+                QTest::mousePress(w, Qt::LeftButton, {}, c); QTest::qWait(60);
+                check(!tip->isVisible(), "no tip while the knob is held");
+                QTest::mouseRelease(w, Qt::LeftButton, {}, c); QTest::qWait(60);
+                if (auto* menu = findItem(w->contentItem(), "contextmenu")) QMetaObject::invokeMethod(menu, "close");
+            }
+            {   // the large picture of a module: as many pixels as it has on screen
+                auto* item = findItem(w->contentItem(), "sbitem-drumseq");
+                auto* look = findItem(w->contentItem(), "module-look");
+                auto* pic = findItem(w->contentItem(), "module-look-shot");
+                if (item && look && pic)
+                {
+                    QTest::mouseMove(w, { 3, 3 }); QTest::qWait(100);
+                    const QPoint c = rect(item).center().toPoint();
+                    QTest::mouseMove(w, c - QPoint(2, 2)); QTest::mouseMove(w, c); QTest::qWait(900);
+                    const double r = w->effectiveDevicePixelRatio();
+                    const QSizeF painted(pic->property("paintedWidth").toDouble() * r, pic->property("paintedHeight").toDouble() * r), source = pic->property("sourceSize").toSizeF();
+                    check(look->isVisible() && window.contains(rect(look)) && std::abs(painted.width() - source.width()) < 1.5 && std::abs(painted.height() - source.height()) < 1.5 && QPointF(rect(pic).topLeft().toPoint()) == rect(pic).topLeft(),
+                          QString("the large picture has a pixel for each on screen: %1x%2").arg(source.width()).arg(source.height()));
+                    shot("-look.png");
+                }
+                else check(false, "no large picture");
+            }
+            out << "tips: " << (ok ? "all ok" : "FAILED") << "\n"; out.flush();
+            app.exit(ok ? 0 : 1);
         });
     if (args.contains("--panel-test"))   // every kind of control on the module panels: knob, slider, switch, selector, step cells, note grid
         QTimer::singleShot(1000, &app, [&engine, &app] {
@@ -1307,6 +1559,58 @@ int main(int argc, char* argv[])
             const double lane = (d["h"].toDouble() - 24) / 6;
             click(at(d["x"].toDouble() + 28 + (d["w"].toDouble() - 46) / 32, d["y"].toDouble() + 24 + lane * 1.5));
             check(js("m.pattern.lanes.snare.w[0] > 0") != hit, "a drum cell toggles");
+            const QMap<QString, QPair<QString, QString>> pictures { { "adsr", { "sustain", "" } }, { "compressor", { "makeup", "attack" } }, { "duck", { "depth", "thresh" } } };
+            for (auto it = pictures.begin(); it != pictures.end(); ++it) // the curve of a module: its knobs change it, nothing else does
+            {
+                show(it.key());
+                auto* pic = findItem(mod, "shape");
+                if (!pic) { check(false, it.key() + " has a picture"); continue; }
+                const QString id = mod->property("info").toMap()["id"].toString();
+                const int before = pic->property("drawn").toInt();
+                ctrl->setParam(id, it->first, it->first == "makeup" ? 20.0 : 0.13); QTest::qWait(40);
+                const int after = pic->property("drawn").toInt();
+                if (it->second != "") { ctrl->setParam(id, it->second, 0.21); QTest::qWait(40); }
+                check(before > 0 && after == before + 1 && pic->property("drawn").toInt() == after, QString("%1: %2 redraws the picture once%3").arg(it.key(), it->first, it->second == "" ? "" : ", " + it->second + " does not"));
+            }
+            for (const char* type : { "kick", "deepkick", "hardkick", "snare", "asnare", "clap", "aclap", "hat", "metal", "perc", "fmdrum", "tremolo", "delay", "reverb", "drone", "noise", "resonator" })
+            {
+                show(type);
+                auto* live = findItem(mod, "scope-view");
+                QTest::qWait(60);
+                if (!live || live->property("loudest").toDouble() > 0) check(false, QString(type) + " has a display for its sound, at rest");
+            }
+            { // the displays follow the sound: alive while it plays, still when it does not
+                ctrl->run("phase.actions.newPatch()");
+                ctrl->run("phase.actions.loadFactoryPreset('krautrock')");
+                check(ctrl->run("phase.store.updatePatch(p => Object.assign({}, p, { song: Object.assign({}, p.song, { enabled: false }) }))").isEmpty(), "the song is off: every part from the first bar");
+                QTest::qWait(400);
+                std::vector<QQuickItem*> views, dots;
+                std::function<void(QQuickItem*)> find = [&](QQuickItem* r) { if (r->objectName() == "scope-view") views.push_back(r); if (r->objectName() == "shape-dot") dots.push_back(r); for (QQuickItem* c : r->childItems()) find(c); };
+                find(w->contentItem());
+                auto drawn = [&] { int n = 0; for (auto* v : views) n += v->property("drawn").toInt(); return n; };
+                auto loud = [&] { int n = 0; for (auto* v : views) n += v->property("loudest").toDouble() > 0.01; return n; };
+                check(views.size() >= 5 && dots.size() >= 1 && loud() == 0, QString("%1 displays, silent before it plays").arg(views.size()));
+                ctrl->play();
+                int most = 0, seen = 0;
+                std::set<int> places;
+                for (int i = 0; i < 150; ++i)
+                {
+                    QTest::qWait(20);
+                    most = std::max(most, loud());
+                    for (auto* d : dots) if (d->isVisible()) ++seen, places.insert((int) d->x());
+                }
+                const int busy = drawn();
+                QTest::qWait(300);
+                check(most == (int) views.size() && drawn() > busy, QString("%1 of them show their sound while it plays").arg(most));
+                check(seen > 10 && places.size() > 5, QString("the dot runs along the envelope (%1 places)").arg(places.size()));
+                ctrl->stop();
+                int rest = -1;
+                for (int i = 0; i < 24 && rest != drawn(); ++i) { rest = drawn(); QTest::qWait(500); }   // (the reverb rings on)
+                QTest::qWait(500);
+                bool gone = true;
+                for (auto* d : dots) gone = gone && !d->isVisible();
+                check(loud() == 0 && drawn() == rest && gone, "all still again after the stop, and nothing is drawn any more");
+            }
             out << (ok ? "panels: all ok\n" : "panels: FAILED\n");
             out.flush();
             app.exit(ok ? 0 : 1);

@@ -5,7 +5,8 @@ import { autoKnob, cleanPoints, drawPoints, moveClipPoints, type ClipShift } fro
 import { FX, MASTER, channelOf, channelState, fxState, idFits } from '../core/strips';
 import { newId } from '../core/patch';
 import { voiceOfPart } from '../core/parts';
-import { autoArrange, createSongPart, songTotalBars, songTracks } from '../core/song';
+import { autoArrange, createSongPart, songTotalBars } from '../core/song';
+import { arrangeTracks, inOrder, usualOrder } from '../core/trackOrder';
 import type { AutoLane, AutoPoint, Clip, ModuleState, Patch, Song, SongMarker, SongPart } from '../core/types';
 import { makeVariant, type VariationAmount } from './actions';
 import { getSettings } from './settings';
@@ -90,7 +91,7 @@ export function clearSong() {
 /** The song from its lanes. The named sections are stored from here on, so a clip edit no longer cuts or renames them. */
 const compileLanes = (p: Patch, lanes: Lanes, prev: Song = p.song): Song => {
   const markers = markersOf(prev);
-  return lanesToSong(lanes, songTracks(p).map((m) => m.id), markers.length ? { ...prev, markers } : prev, (track, variant) => !!p.modules.find((m) => m.id === track)?.variants?.some((v) => v.id === variant));
+  return lanesToSong(lanes, arrangeTracks(p).map((m) => m.id), markers.length ? { ...prev, markers } : prev, (track, variant) => !!p.modules.find((m) => m.id === track)?.variants?.some((v) => v.id === variant));
 };
 
 /** A clip that was moved or copied along its track. */
@@ -100,7 +101,7 @@ export interface ClipMove extends ClipShift {
 
 /** The automation after clips moved: a part's lanes (its module or its voice) go with them. A module of several parts only when all of them move alike. */
 function movedAutomation(p: Patch, lanes: AutoLane[], moves: ClipMove[]): AutoLane[] {
-  const tracks = songTracks(p).map((track) => {
+  const tracks = arrangeTracks(p).map((track) => {
     const mine = moves.filter((m) => m.track === track.id).sort((a, b) => a.start - b.start);
     const key = JSON.stringify(mine.map((m) => [m.start, m.len, m.to, !!m.copy]));
     return { id: track.id, voice: voiceOfPart(p, track), mine, key };
@@ -130,7 +131,7 @@ export interface ClipRef {
 /** Edit the referenced clips (and optionally the patch's modules) as one undo step. */
 function editClips(items: ClipRef[], fn: (clip: Clip, track: ModuleState) => { clip: Clip; module?: ModuleState } | null) {
   store.updatePatch((p) => {
-    const lanes = lanesOf(p.song, songTracks(p).map((m) => m.id));
+    const lanes = lanesOf(p.song, arrangeTracks(p).map((m) => m.id));
     let modules = p.modules;
     for (const { track, start } of items) {
       const mod = modules.find((m) => m.id === track);
@@ -176,6 +177,34 @@ export function setClipsFade(items: ClipRef[], fade: { fadeIn?: number; fadeOut?
   });
 }
 
+/** Move a part to place `to` (0 = first) of the list in Arrange; the Mixer follows. One undo step. */
+export function moveTrack(id: string, to: number) {
+  store.updatePatch((p) => {
+    const ids = inOrder(p, arrangeTracks(p)).map((m) => m.id);
+    const from = ids.indexOf(id);
+    const at = Math.max(0, Math.min(ids.length - 1, Math.round(Number(to)) || 0));
+    if (from < 0 || from === at) return p;
+    ids.splice(at, 0, ids.splice(from, 1)[0]);
+    const { trackOrder: _old, ...rest } = p;
+    const usual = usualOrder(p, arrangeTracks(p)).every((m, i) => m.id === ids[i]);
+    return usual ? rest : { ...rest, trackOrder: ids };
+  });
+}
+
+/** Back to the usual order: rack by rack, drums first. */
+export function resetTrackOrder() {
+  store.updatePatch((p) => {
+    if (!p.trackOrder) return p;
+    const { trackOrder: _old, ...rest } = p;
+    return rest;
+  });
+}
+
+/** Give these clips a colour like "#ff8f2e", or null for the colour of their track. */
+export function setClipsColor(items: ClipRef[], color: string | null) {
+  editClips(items, ({ color: _old, ...rest }) => ({ clip: color ? { ...rest, color } : rest }));
+}
+
 /** Glide the knobs from the previous clip's state into these clips over `bars` bars (0 = off). */
 export function setClipsGlide(items: ClipRef[], bars: number) {
   editClips(items, (clip) => {
@@ -192,7 +221,7 @@ const clampLen = (bars: number): number => Math.min(512, Math.max(1, Math.round(
 
 function editTimeline(fn: (t: Timeline, sections: Section[], total: number) => Timeline | null) {
   store.updatePatch((p) => {
-    const lanes = lanesOf(p.song, songTracks(p).map((m) => m.id));
+    const lanes = lanesOf(p.song, arrangeTracks(p).map((m) => m.id));
     const total = Math.max(songTotalBars(p.song), lanesTotalBars(lanes));
     const { automation, loop, markers: _m, ...rest } = p.song;
     const markers = markersOf(p.song);

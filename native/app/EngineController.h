@@ -91,6 +91,22 @@ public:
     /** Scope (128 values, -127..127) and spectrum (64 bands, 0..255) of what is playing, as the web app's level display. False when nothing runs. */
     bool masterTelemetry(std::array<int, 128>& scope, std::array<int, 64>& spectrum);
     double reduction() const { return engine_.masterReduction(); }
+    /** What a module sounds like now (see Engine::moduleScope); nothing for one that is off or resting. */
+    quint64 moduleScope(const QString& id, size_t want, std::vector<std::pair<float, float>>& out) const
+    {
+        const quint64 head = engine_.moduleScope(id.toStdString(), want, out);
+        if (quiet_.contains(id)) std::fill(out.begin(), out.end(), std::pair<float, float> { 0.0f, 0.0f });
+        return head;
+    }
+    /** The highest it was in its newest `columns`. */
+    Q_INVOKABLE double moduleNow(const QString& id, int columns) const
+    {
+        std::vector<std::pair<float, float>> c;
+        moduleScope(id, (size_t) std::max(1, columns), c);
+        double most = 0;
+        for (const auto& [lo, hi] : c) most = std::max({ most, (double) hi, -(double) lo });
+        return most;
+    }
     int voices() const { return engine_.activeVoices(); }
     double sampleRate() const { return audio_ ? audio_->sampleRate() : 0; }
     double latencyMs() const { return audio_ && audio_->sampleRate() > 0 ? 1000.0 * audio_->blockSize() / audio_->sampleRate() : 0; }
@@ -138,6 +154,13 @@ public:
 
     /** Loads the autosaved patch, if there is one. Returns false when there is none (or it is unreadable). */
     Q_INVOKABLE bool restoreAutosave();
+    /** Keeps the rack for the first start after an update to `version` (apart from the autosave, which every window writes). False: it could not be saved. */
+    Q_INVOKABLE bool saveForUpdate(const QString& version);
+    /** That first start: takes the rack back, once. False when there is none. */
+    Q_INVOKABLE bool resumeAfterUpdate();
+    /** The update did not happen: forgets the rack kept for it. */
+    Q_INVOKABLE void dropUpdate();
+    Q_INVOKABLE void releaseAudio();
     /** Writes the patch as a .phase.json file / reads one into the rack. Both return an error text, empty on success. */
     Q_INVOKABLE QString saveFile(const QUrl& file);
     Q_INVOKABLE QString openFile(const QUrl& file);

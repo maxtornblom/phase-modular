@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace phase;
@@ -645,6 +646,65 @@ TEST_CASE("CV inputs on mod sources: ADSR A CV / D CV, LFO RATE")
     CHECK_FALSE(sameAudio(lfo(false), lfo(true)));
 }
 
+// The wobble of a dubstep rack (generate/sounds.ts): two slow squares on RATE double and halve an LFO bar by bar, and a pulse every four bars
+// starts all three over, so that a rack made while the music plays (Random) comes into step with it.
+TEST_CASE("LFO RATE from two squares: 8, 4, 4, 2 cycles a bar, in step after RESET however late it was patched in")
+{
+    const double bar = 240.0 / 200;
+    auto rack = [](bool wobble, bool reset) {
+        PatchSnapshot s;
+        s.bpm = 200;
+        s.modules = { modClock(), mod("vco", ModuleType::vco, { { "wave", std::string("sine") } }), mod("vca", ModuleType::vca), outputModule() };
+        s.cables = { cable("a1", "vco", "out", "vca", "in"), cable("a2", "vca", "out", "out", "in") };
+        if (!wobble) return s;
+        auto lfo = [](const std::string& id, const std::string& shape, const std::string& rate, double depth) { return mod(id, ModuleType::lfo, { { "shape", shape }, { "rate", rate }, { "depth", depth } }); };
+        s.modules.push_back(lfo("fast", "sine", "1", 1.0));
+        s.modules.push_back(lfo("two", "square", "8", 0.5));
+        s.modules.push_back(lfo("four", "square", "16", 0.5));
+        s.cables.push_back(cable("m1", "fast", "out", "vca", "amp"));
+        s.cables.push_back(cable("m2", "two", "sqr", "fast", "ratein"));
+        s.cables.push_back(cable("m3", "four", "sqr", "fast", "ratein"));
+        if (reset)
+        {
+            s.modules.push_back(mod("eu", ModuleType::euclid, { { "steps", 1.0 }, { "pulses", 1.0 } }));
+            s.cables.push_back(cable("c1", "clk", "bar4", "eu", "clk"));
+            for (const char* id : { "fast", "two", "four" }) s.cables.push_back(cable(std::string("r") + id, "eu", "hit", id, "rst"));
+        }
+        return s;
+    };
+    // loudness in 5 ms windows from bar 4 to bar 8
+    auto shape = [&](const Render& r) {
+        std::vector<double> e;
+        for (double t = r.startTime + 4 * bar; t < r.startTime + 8 * bar - 0.005; t += 0.005) e.push_back(rmsRange(r.left, (size_t) (t * 48000), (size_t) ((t + 0.005) * 48000)));
+        return e;
+    };
+    auto late = [&](bool reset) {
+        bool done = false;
+        return shape(renderLive(rack(false, false), 8.2 * bar, 3, 256, [&](Engine& e, int64_t pos) {
+            if (!done && (double) pos > 1.37 * bar * 48000) e.setSnapshot(rack(true, reset)), done = true;
+        }));
+    };
+    auto far = [](const std::vector<double>& a, const std::vector<double>& b) {
+        double d = 0, n = 0;
+        for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) d += (a[i] - b[i]) * (a[i] - b[i]), n += a[i] * a[i];
+        return std::sqrt(d / n);
+    };
+    const std::vector<double> first = shape(renderLive(rack(true, true), 8.2 * bar, 3, 256));
+    // a sine opens the VCA once a cycle: count the openings of each bar
+    const size_t per = first.size() / 4;
+    const double half = *std::max_element(first.begin(), first.end()) / 2;
+    std::vector<int> cycles;
+    for (size_t b = 0; b < 4; ++b)
+    {
+        int n = 0;
+        for (size_t i = b * per + 1; i < (b + 1) * per; ++i) n += first[i - 1] < half && first[i] >= half;
+        cycles.push_back(n);
+    }
+    CHECK(cycles == std::vector<int> { 8, 4, 4, 2 });
+    CHECK(far(first, late(true)) < 0.05);  // in step again from the next four bars on
+    CHECK(far(first, late(false)) > 0.5);  // (without the reset it stays where it happened to start)
+}
+
 TEST_CASE("Drum gate / note inputs: ACC louder, CHOKE shorter, V/OCT retunes; NOISE S&H steps on TRIG")
 {
     auto hit = [](ModuleType t, const std::string& extra, const std::string& from, std::vector<std::pair<std::string, ParamValue>> params = {}) {
@@ -706,3 +766,89 @@ TEST_CASE("Drum gate / note inputs: ACC louder, CHOKE shorter, V/OCT retunes; NO
 }
 
 
+
+TEST_CASE("module scope: a module's display gets the sound it makes, and the engine sounds the same with it")
+{
+    // a drone into a tremolo; the envelope and the oscillator (no display of its own) beside them
+    PatchSnapshot s;
+    s.bpm = 120;
+    s.modules = { mod("d", ModuleType::drone, { { "level", 0.5 } }), mod("t", ModuleType::tremolo, { { "depth", 1.0 }, { "rate", 5.0 } }), mod("v", ModuleType::vco), outputModule() };
+    s.cables = { cable("a1", "d", "out", "t", "in"), cable("a2", "t", "out", "out", "in"), cable("a3", "v", "out", "out", "in") };
+    Engine e;
+    e.prepare(48000, 256);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(256), r(256);
+    float* out[2] = { l.data(), r.data() };
+    NoteOut notes[64];
+    const auto run = [&](double sec) { for (int f = 0; f < (int) (sec * 48000); f += 256) { NoteBlock nb { notes, 64, 0 }; e.process(out, 2, 256, nb); } };
+    run(2.0);
+    std::vector<std::pair<float, float>> c;
+    const uint64_t head = e.moduleScope("t", 143, c); // the last second
+    CHECK(head == doctest::Approx(2.0 / 0.007).epsilon(0.02));
+    REQUIRE(c.size() == 143);
+    float most = 0, least = 9;
+    for (const auto& [lo, hi] : c)
+    {
+        CHECK(lo <= hi);
+        most = std::max(most, hi - lo), least = std::min(least, hi - lo);
+    }
+    CHECK(most > 0.05f);
+    CHECK(least < 0.15f * most); // the tremolo goes down and up again five times
+    int dips = 0;
+    for (size_t i = 1; i < c.size(); ++i) dips += c[i].second - c[i].first < 0.4f * most && c[i - 1].second - c[i - 1].first >= 0.4f * most;
+    CHECK(dips >= 4);
+    CHECK(dips <= 6);
+    // as auto-pan (L up while R goes down) the display moves as well
+    s.modules[1].params.emplace_back("stereo", std::string("stereo"));
+    e.setSnapshot(s);
+    run(1.5);
+    e.moduleScope("t", 143, c);
+    most = 0, least = 9;
+    for (const auto& [lo, hi] : c) most = std::max(most, hi - lo), least = std::min(least, hi - lo);
+    CHECK(least < 0.3f * most);
+    CHECK(e.moduleScope("d", 300, c) > 15000); // wave by wave: ten thousand a second
+    CHECK(c.size() == 300);
+    CHECK(e.moduleScope("d", 5000, c) > 0);
+    CHECK(c.size() < 1024);
+    CHECK(e.moduleScope("v", 10, c) == 0); // no display, no record
+    CHECK(c.empty());
+    CHECK(e.moduleScope("nobody", 10, c) == 0);
+    const uint64_t before = e.moduleScope("t", 10, c);
+    e.setSnapshot(s); // an edit elsewhere: it goes on
+    run(0.2);
+    CHECK(e.moduleScope("t", 10, c) > before + 20);
+    e.stop();
+    run(1.0);
+    e.moduleScope("t", 10, c);
+    for (const auto& [lo, hi] : c) CHECK(hi - lo < 0.001f);
+}
+
+TEST_CASE("module scope: ADSR and duck give their envelope, 0 to 1")
+{
+    PatchSnapshot s;
+    s.bpm = 120;
+    s.modules = { modClock(), drumseqModule(modularPattern()), mod("e", ModuleType::adsr, { { "attack", 0.02 }, { "decay", 0.1 }, { "sustain", 0.5 }, { "release", 0.1 } }), mod("v", ModuleType::vco), mod("a", ModuleType::vca, { { "level", 0.0 } }),
+                  mod("u", ModuleType::duck, { { "depth", 0.8 }, { "every", std::string("1") } }), outputModule() };
+    s.cables = { cable("g0", "clk", "out", "dsq", "clk"), cable("g", "dsq", "bd", "e", "gate"), cable("c1", "v", "out", "a", "in"), cable("c2", "e", "out", "a", "amp"), cable("c3", "a", "out", "u", "in"), cable("c4", "u", "out", "out", "in") };
+    Engine e;
+    e.prepare(48000, 256);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(256), r(256);
+    float* out[2] = { l.data(), r.data() };
+    NoteOut notes[64];
+    for (int f = 0; f < 2 * 48000; f += 256) { NoteBlock nb { notes, 64, 0 }; e.process(out, 2, 256, nb); }
+    for (const auto& [id, top] : { std::pair<const char*, float> { "e", 1.0f }, { "u", 0.8f } })
+    {
+        std::vector<std::pair<float, float>> c;
+        REQUIRE(e.moduleScope(id, 240, c) > 400);
+        float most = 0, least = 9;
+        for (const auto& [lo, hi] : c) most = std::max(most, hi), least = std::min(least, lo);
+        CAPTURE(id);
+        CHECK(most > 0.85f * top);
+        CHECK(most < 1.02f * top);
+        CHECK(least >= -0.001f);
+        CHECK(least < 0.6f * top);
+    }
+}

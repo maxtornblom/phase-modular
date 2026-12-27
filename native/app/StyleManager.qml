@@ -5,6 +5,7 @@ import QtQuick.Dialogs
 // Style manager: show or hide styles, make your own from a built-in one (name, tempo, swing, density), import and export.
 Sheet {
     id: root
+    objectName: "style-manager"
     property var engine
     property var styles: []
     property string selected: ""
@@ -23,8 +24,14 @@ Sheet {
     actions: Btn { text: "Done"; accent: true; onClicked: root.close() }
 
     function refresh() { styles = engine.eval("phase.styles.list()"); Prefs.stylesRev++ }
+    function place(y, follow) { // the list (by name) stays where it was; a style just made or renamed may have landed elsewhere: go there
+        list.forceLayout()
+        list.contentY = Math.max(0, Math.min(y, list.contentHeight - list.height))
+        const at = styles.findIndex(s => s.id === selected)
+        if (follow && at >= 0) list.positionViewAtIndex(at, ListView.Contain)
+    }
     function open() { note = ""; selected = ""; styles = engine.eval("phase.styles.list()"); visible = true }
-    function call(fn, args) { const r = engine.call("styles." + fn, args); refresh(); return r }
+    function call(fn, args) { const y = list.contentY; const r = engine.call("styles." + fn, args); refresh(); Qt.callLater(place, y, fn === "save"); return r }
 
     FileDialog {
         id: importDialog
@@ -48,6 +55,7 @@ Sheet {
         x: 16; y: 16; width: parent.width - 32; height: parent.height - 32 - (edit.visible ? edit.height + 10 : 0); radius: 12; color: Theme.panel
         ListView {
             id: list
+            objectName: "style-list"
             anchors.fill: parent; anchors.margins: 6
             clip: true; spacing: 1; model: root.styles
             boundsBehavior: Flickable.StopAtBounds

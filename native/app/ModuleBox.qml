@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import "lettering.mjs" as Lettering
 
 // One module: a metal front panel in its family's finish (Skin.finish), screwed to the rails. The name at the top, displays
@@ -184,7 +183,7 @@ Rectangle {
                     Icon { anchors.centerIn: parent; name: modelData.i === "lock" && !parent.on ? "unlock" : modelData.i; size: 13; color: parent.on || hb.containsMouse ? Skin.lit : Skin.dim }
                     MouseArea {
                         id: hb; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        ToolTip.visible: containsMouse; ToolTip.delay: 600; ToolTip.text: modelData.t
+                        Tip { shown: hb.containsMouse; text: modelData.t }
                         onClicked: { if (modelData.a === "removeModule" && root.rack.isSelected(root.info.id)) root.rack.select(root.info.id, true); root.engine.act(modelData.a, [root.info.id]) }
                     }
                 }
@@ -257,10 +256,10 @@ Rectangle {
     Loader {
         id: widgetLoader
         active: root.widget !== null && root.widget !== undefined
-        readonly property real grow: ["curve", "eq", "dualfilter", "carve", "euclid", "reduction"].indexOf(root.widgetKind) >= 0 ? 8 : 0   // a picture is its own plate: as wide as the others
+        readonly property real grow: ["curve", "eq", "dualfilter", "carve", "euclid", "reduction", "shape"].indexOf(root.widgetKind) >= 0 ? 8 : 0   // a picture is its own plate: as wide as the others
         x: active ? root.widget.x - grow : 0; y: active ? root.widget.y : 0
         width: active ? root.widget.w + 2 * grow : 0; height: active ? root.widget.h : 0
-        sourceComponent: ({ drumgrid: drumW, notes: notesW, multiseq: multiW, steps: stepsW, curve: curveW, chords: chordsW, reduction: reductionW, levels: levelsW })[root.widgetKind] || graphW
+        sourceComponent: ({ drumgrid: drumW, notes: notesW, multiseq: multiW, steps: stepsW, curve: curveW, chords: chordsW, reduction: reductionW, shape: ["adsr", "duck"].indexOf(root.info.type) >= 0 ? shapeW : scopeW, levels: levelsW })[root.widgetKind] || graphW
     }
     Component {
         id: drumW
@@ -360,13 +359,13 @@ Rectangle {
     Component { id: chordsW; ChordStrip { engine: root.engine; color: Skin.led } }
     Component {
         id: reductionW
-        Rectangle {
+        ShapeGraph { // the curve, and along the bottom how far it is turning the sound down now
             id: grBox
-            radius: 3; color: Skin.display; border.width: 1; border.color: Skin.displayLine
+            engine: root.engine; module: root.info.id; kind: "compressor"; vals: root.vals; params: root.info.params
+            caption: Number(root.vals.ratio ?? 4).toFixed(1) + ":1  ·  GR " + Math.min(0, gr).toFixed(1) + " dB"
             property real gr: 0
             FrameAnimation { running: Prefs.showMeters; onTriggered: grBox.gr = root.engine ? root.engine.meter(root.info.id) : 0 }
-            Rectangle { x: 3; y: 3; height: parent.height - 6; radius: 1.5; color: Skin.led; opacity: 0.6; width: (parent.width - 6) * Math.min(1, Math.max(0, -grBox.gr / 24)) }
-            RackText { anchors.centerIn: parent; text: Number(root.vals.ratio ?? 4).toFixed(1) + ":1  ·  GR " + Math.min(0, grBox.gr).toFixed(1) + " dB"; color: Skin.text; font.pixelSize: 11; font.weight: Font.Bold }
+            Rectangle { x: 3; y: parent.height - 6; height: 3; radius: 1.5; color: Skin.led; width: (parent.width - 6) * Math.min(1, Math.max(0, -grBox.gr / 24)) }
         }
     }
     Component {
@@ -387,6 +386,25 @@ Rectangle {
             }
         }
     }
+    Component { // the sound of the module, passing by
+        id: scopeW
+        Item {
+            PanelPlate { anchors.fill: parent }
+            ScopeView {
+                objectName: "scope-view"
+                x: 6; y: 6; width: parent.width - 12; height: parent.height - 12 - (words.visible ? 13 : 0)
+                engine: root.engine; module: root.info.id; running: Prefs.showMeters; color: Skin.led; zoom: words.k
+                standing: ["drone", "noise"].indexOf(root.info.type) >= 0
+            }
+            RackText {
+                id: words
+                visible: text !== ""
+                x: parent.width - width - 9; y: parent.height - height - 3
+                text: root.face.caption !== "" ? root.told(root.face.caption) : ""; color: Skin.led; font.pixelSize: 11; font.weight: Font.DemiBold
+            }
+        }
+    }
+    Component { id: shapeW; ShapeGraph { engine: root.engine; module: root.info.id; kind: root.info.type; vals: root.vals; params: root.info.params; caption: root.face.caption !== "" ? root.told(root.face.caption) : root.info.type === "adsr" && root.vals.long === true ? "x20" : ""; bpm: kind === "duck" && root.engine ? Number(root.engine.globals.bpm || 128) : 128 } }
     Component { id: graphW; PanelGraph { kind: root.widgetKind; vals: root.vals; playing: root.value } }
 
     /** A value the way the display and the menus write it. */
@@ -404,6 +422,8 @@ Rectangle {
         const v = vals[k] !== undefined ? vals[k] : c.def, o = c.options.find(q => q.value === v)
         return (o ? o.label : String(v)).toUpperCase()
     }
+    /** The words of a display with the settings filled in. */
+    function told(words) { root.vals; return Lettering.sentence(words.replace(/\{(\w+)\}/g, (m, id) => root.shown(id)).replace("PATCH PATCH", "SONG KEY").replace("PATCH", "SONG KEY")) }
     Rectangle { // the display: the setting that says most about the module
         visible: root.face.display !== ""
         x: 14; y: 74; width: root.width - 28; height: 30; radius: 3
@@ -411,7 +431,7 @@ Rectangle {
         RackText {
             anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-            text: { root.vals; return Lettering.sentence(root.face.display.replace(/\{(\w+)\}/g, (m, id) => root.shown(id)).replace("PATCH PATCH", "SONG KEY").replace("PATCH", "SONG KEY")) }
+            text: root.told(root.face.display)
             color: Skin.led; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 0.3
         }
     }
@@ -545,7 +565,7 @@ Rectangle {
                     RackText { y: 51; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: Lettering.sentence(root.cellLabel(cell.modelData)); color: root.lettering; font.pixelSize: 11; font.weight: Font.DemiBold }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true
-                        ToolTip.visible: containsMouse; ToolTip.delay: 700; ToolTip.text: Help.param(cell.modelData.id, root.info.type)
+                        Tip { delay: 700; shown: parent.containsMouse; text: Help.param(cell.modelData.id, root.info.type) }
                         onClicked: { root.rack.selectedId = root.info.id; root.engine.setParam(root.info.id, root.pid(cell.modelData.id), !parent.on) }
                     }
                 }
@@ -607,9 +627,7 @@ Rectangle {
                 width: 34; height: 34
                 cursorShape: Qt.CrossCursor
                 hoverEnabled: true
-                ToolTip.visible: containsMouse && !pressed && root.rack.pending === null
-                ToolTip.delay: 500
-                ToolTip.text: Lettering.sentence(modelData.label) + " (" + modelData.type + (modelData.dir === "in" ? " input)" : " output)") + (Help.port(modelData.id) !== "" ? "\n" + Help.port(modelData.id) : "")
+                Tip { delay: 500; shown: parent.containsMouse && !parent.pressed && root.rack.pending === null; text: Lettering.sentence(modelData.label) + " (" + modelData.type + (modelData.dir === "in" ? " input)" : " output)") + (Help.port(modelData.id) !== "" ? "\n" + Help.port(modelData.id) : "") }
                 function world(m) { return mapToItem(root.parent, m.x, m.y) }
                 onPressed: (m) => root.rack.startCable(root.info.id, modelData, world(m))
                 onPositionChanged: (m) => { if (pressed) root.rack.moveCable(world(m)) }

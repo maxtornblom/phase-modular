@@ -3,7 +3,8 @@
 //    of its own, so they drift apart and come back; one module where there were several LFOs;
 //  - rides: hands on the filter of the bass line through the song's sections. It opens towards each drop, settles after it and closes
 //    for the breaks; a 303 gets its resonance and envelope turned with it;
-//  - throws: the echo opens for the last beats of a phrase.
+//  - throws: the echo opens for the last beats of a phrase;
+//  - sweepChords: the filter of nu disco, closed in the breaks and wide open where the band comes back.
 // Everything is an automation lane or a cable: what it does can be seen, moved and switched off in the rack.
 import { getGenre, type Genre } from '../genres';
 import { isHardstyle } from './hardstyle';
@@ -135,6 +136,18 @@ export function rides(p: Patch, fresh: (m: ModuleState) => boolean, rng: Rng): P
   }
   lanes.push(...throws(p, own, list, rng));
   return lanes.length ? { ...p, song: { ...p.song, automation: [...(p.song.automation ?? []), ...lanes] } } : p;
+}
+
+/** A hand on the low pass behind the chords, through the whole song. */
+export function sweepChords(p: Patch, fresh: (m: ModuleState) => boolean, rng: Rng): Patch {
+  if (!p.song.enabled) return p;
+  const pads = new Set(p.modules.filter((m) => m.type === 'pad' && m.rack !== 'master').map((m) => m.id));
+  const behind = (id: string, hops = 0): boolean => hops < 4 && p.cables.some((c) => c.to.module === id && c.to.port === 'in' && (pads.has(c.from.module) || behind(c.from.module, hops + 1)));
+  const filter = p.modules.find((m) => m.type === 'lowpass' && fresh(m) && m.rack !== 'master' && behind(m.id));
+  if (!filter || (p.song.automation ?? []).some((l) => l.module === filter.id && l.param === 'cutoff')) return p;
+  const list = spans(p.song.parts);
+  const way = list.flatMap((s, i) => gesture(s, list[(i + 1) % list.length], rng).map(([t, x]): [number, number] => [t === 1 ? s.at + s.bars - TICK : s.at + Math.round(t * s.bars), x]));
+  return { ...p, song: { ...p.song, automation: [...(p.song.automation ?? []), lane(filter, { param: 'cutoff', by: 2, min: 300, max: 9000, octaves: true }, way)] } };
 }
 
 /** Is this the overdrive a second drummer plays into (generate/breaks.ts)? */

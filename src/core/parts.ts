@@ -59,7 +59,7 @@ export function voiceOfPart(p: Pick<Patch, 'modules' | 'cables'>, track: ModuleS
   for (let grew = true; grew; ) {
     grew = false;
     for (const m of p.modules) {
-      if (own.has(m.id) || m.id === track.id || (m.type !== 'lfo' && m.type !== 'adsr')) continue;
+      if (own.has(m.id) || m.id === track.id || (m.type !== 'lfo' && m.type !== 'adsr' && m.type !== 'euclid')) continue;
       const outs = p.cables.filter((c) => c.from.module === m.id);
       if (outs.length && outs.every((c) => own.has(c.to.module))) own.add(m.id), (grew = true);
     }

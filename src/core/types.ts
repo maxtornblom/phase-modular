@@ -266,6 +266,8 @@ export interface Clip {
   fadeIn?: number;
   fadeOut?: number;
   fadeCurve?: FadeCurve;
+  /** "#rrggbb": a colour of its own in Arrange; absent = the colour of its track */
+  color?: string;
 }
 
 /** One automation point: `bar` is a float in song bars from the start (the UI snaps to 1/16), `v` in param units; `hold`: stay at `v` until the next point instead of ramping. */
@@ -374,6 +376,8 @@ export interface Patch {
   racks?: Rack[];
   /** The first rack's own name (absent = "Rack 1") */
   firstRack?: string;
+  /** The user's own order of the parts in Arrange and the Mixer, by id (absent = the usual one, core/trackOrder.ts) */
+  trackOrder?: string[];
   /** Notes pinned on the rack canvases */
   notes?: RackNote[];
   view: ViewState;

@@ -7,6 +7,8 @@ Sheet {
     property var engine
     property var menu
     property var audio: ({})
+    property var updater
+    signal updateRequested
     readonly property var s: engine ? engine.settings : ({})
     objectName: "settings"
     z: 60
@@ -54,6 +56,7 @@ Sheet {
 
     Flickable {
         id: flick
+        objectName: "settings-page"
         anchors.fill: parent
         contentHeight: body.implicitHeight + 32; clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -134,6 +137,18 @@ Sheet {
                 Row2 {
                     label: "Autosave the patch and restore it on launch"
                     Switch2 { on: root.s.autosave !== false; onToggled: (v) => root.engine.setSetting("autosave", v) }
+                }
+            }
+            Section {
+                text: "Updates"
+                Row2 {
+                    label: "Look for a new version when PHASE starts"; hint: "Asks GitHub for the newest version. Nothing about you or your music is sent, and nothing is installed until you say so"
+                    Switch2 { on: root.s.checkUpdates !== false; onToggled: (v) => root.engine.setSetting("checkUpdates", v) }
+                }
+                Row2 {
+                    label: "You have PHASE " + (root.updater ? root.updater.version : "")
+                    hint: !root.updater ? "" : root.updater.offered ? "Version " + root.updater.latest + " is out" : root.updater.state === "checking" ? "Looking..." : root.updater.state === "current" ? "This is the newest version" : root.updater.state === "checkfailed" ? root.updater.message : ""
+                    Btn { text: root.updater && root.updater.offered ? "Update..." : "Look now"; onClicked: root.updater.offered ? root.updateRequested() : root.updater.check() }
                 }
             }
         }

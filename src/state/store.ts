@@ -1,7 +1,9 @@
 // Minimal external store for the patch, consumed with useSyncExternalStore.
 import { createEmptyPatch } from '../core/patch';
 import { settleMixer } from '../core/channels';
+import { settleOrder } from '../core/trackOrder';
 import type { Patch } from '../core/types';
+import { settleRackView } from './rackView';
 
 export interface AppState {
   patch: Patch;
@@ -60,19 +62,24 @@ class Store {
     return left.length === now.size ? {} : { heldLanes: new Set(left) };
   }
 
+  /** The rack on screen is one of the patch (and fits the window when it is another one now). */
+  private shown(patch: Patch): Partial<AppState> {
+    return settleRackView(patch) ? { fitTick: this.state.fitTick + 1 } : {};
+  }
+
   updatePatch(fn: (p: Patch) => Patch, opts?: UpdateOpts) {
     const was = this.state.patch;
     let next = fn(was);
     if (next === was) return;
-    if (next.modules !== was.modules || next.cables !== was.cables) next = settleMixer(next);
+    if (next.modules !== was.modules || next.cables !== was.cables) next = settleOrder(settleMixer(next));
     this.record(opts);
-    this.set({ patch: next, ...this.held(next) });
+    this.set({ patch: next, ...this.held(next), ...this.shown(next) });
   }
 
   /** Replace the whole patch (load, new, preset) as one undo step. */
   replacePatch(patch: Patch, extra: Partial<AppState> = {}) {
     this.record();
-    this.set({ patch: settleMixer(patch), ...this.held(patch), ...extra });
+    this.set({ patch: settleMixer(patch), ...this.held(patch), ...this.shown(patch), ...extra });
   }
 
   canUndo = () => this.past.length > 0;
@@ -98,7 +105,7 @@ class Store {
   private restore(patch: Patch) {
     const view = this.state.patch.view;
     const sel = this.state.selected;
-    this.set({ patch: { ...patch, view }, ...this.held(patch), selected: sel && patch.modules.some((m) => m.id === sel) ? sel : null });
+    this.set({ patch: { ...patch, view }, ...this.held(patch), ...this.shown(patch), selected: sel && patch.modules.some((m) => m.id === sel) ? sel : null });
   }
 
   subscribe = (l: Listener) => {

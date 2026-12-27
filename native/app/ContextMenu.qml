@@ -1,6 +1,6 @@
 import QtQuick
 
-// A flat popup menu in the app's look. open(x, y, items): items are {heading}, {sep: true} or {label, hint, danger, disabled, checked, run}.
+// A flat popup menu in the app's look. open(x, y, items): items are {heading}, {sep: true} or {label, hint, danger, disabled, checked, swatch, run}; `swatch` is a colour shown before the label.
 Item {
     id: root
     objectName: "contextmenu"
@@ -53,8 +53,9 @@ Item {
                         visible: row.modelData.label !== undefined
                         anchors.fill: parent; radius: 8
                         color: mouse.containsMouse && !row.modelData.disabled ? Theme.hover : "transparent"
+                        Rectangle { visible: row.modelData.swatch !== undefined; x: 8; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 4; color: row.modelData.swatch || "transparent"; border.width: row.modelData.swatch ? 0 : 1; border.color: Theme.faint }
                         Text {
-                            x: 8; anchors.verticalCenter: parent.verticalCenter
+                            x: row.modelData.swatch !== undefined ? 28 : 8; anchors.verticalCenter: parent.verticalCenter
                             text: (row.modelData.checked ? "✓ " : "") + (row.modelData.label || "")
                             color: row.modelData.disabled ? Theme.faint : row.modelData.danger ? "#ff6b6b" : Theme.text
                             font.pixelSize: 12

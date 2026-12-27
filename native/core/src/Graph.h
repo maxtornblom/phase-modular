@@ -24,6 +24,7 @@
 #include "modules/Drums.h"
 #include "modules/Filter.h"
 #include "ModRouting.h"
+#include "ModuleScope.h"
 #include "modules/Lead.h"
 #include "modules/Lfo.h"
 #include "modules/MasterBus.h"
@@ -111,6 +112,7 @@ struct CompiledModule
     uint32_t handle = 0;
     ModuleType type = ModuleType::unknown;
     NodeKind kind = NodeKind::silent;
+    std::shared_ptr<ModuleScope> scope; // modules whose display shows their sound
     ClockParams clock;
     std::unique_ptr<DrumsParams> drumsParams;
     std::shared_ptr<DrumsState> drums;

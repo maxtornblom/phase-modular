@@ -15,6 +15,7 @@ import { hardKick, hardTechnoKick, isHardstyle, isHardTechno, kickChain, kickTun
 import { bestOf, musicality } from './phrases';
 import { generateAcidLine, randomizeModule, regeneratePattern } from './params';
 import { addBreak, breaks } from './breaks';
+import { asCharacter, characterOf, drawCharacter, isKept, isKraut } from './characters';
 import { addRumble, kickPitch, wantsRumble } from './rumble';
 import { dress, dressRack } from './sounds';
 
@@ -110,18 +111,25 @@ class Builder {
 /** Where the chord stabs fall in a bar: never on a beat. */
 const HOUSE_STABS = [[2, 6, 10, 14], [3, 6, 11, 14], [2, 7, 10], [3, 6, 10, 14], [2, 5, 10, 13], [3, 7, 10, 14]];
 
-/** Writes the chord rhythm of house (a figure of one or two bars) or dub techno (one stab every bar or two) into a Sequencer. */
+/** Nu disco: a hand on a guitar or a clavinet, on the beat and pushing over it. */
+const DISCO_STABS = [[0, 3, 6, 11], [3, 6, 10, 14], [0, 3, 7, 10, 14], [2, 6, 7, 11, 14], [0, 6, 7, 14]];
+
+/** Krautrock at its slowest: two or three short chords in a bar, stiff, with room for the wood blocks between them. */
+const WOOD_STABS = [[0, 6], [0, 3, 10], [2, 8], [0, 7, 12], [4, 10], [0, 6, 11], [2, 5, 12]];
+
+/** Writes the chord rhythm of house, nu disco and slow krautrock (a figure of one or two bars) or dub techno and dubstep (one stab every bar or two) into a Sequencer. */
 function stabs(seq: ModuleState, pad: ModuleState, fam: string, rng: Rng): void {
-  const dub = fam === 'dubtechno';
+  const dub = fam === 'dubtechno' || fam === 'dubstep';
+  const figures = fam === 'nudisco' ? DISCO_STABS : fam === 'krautrock' ? WOOD_STABS : HOUSE_STABS;
   let hits: number[];
   let length = 16;
   if (dub) {
     length = rng.pick([16, 32, 32]);
     hits = [rng.pick([2, 3, 6, 10, 11, 14])];
   } else {
-    const a = rng.pick(HOUSE_STABS);
+    const a = rng.pick(figures);
     length = rng.chance(0.5) ? 32 : 16;
-    hits = length === 32 ? [...a, ...rng.pick(HOUSE_STABS).map((s) => s + 16)] : a;
+    hits = length === 32 ? [...a, ...rng.pick(figures).map((s) => s + 16)] : a;
   }
   const steps = Array.from({ length }, (_, s) => ({ w: hits.includes(s) ? 1 : 0, deg: 0, oct: 0, len: dub ? 3 : 1, acc: false, slide: false }));
   seq.params = { ...seq.params, length: String(length), mode: 'melodic', rhythm: 'free', density: 1, prob: 0, evolve: 0, octave: Number(pad.params.octave), gate: dub ? 1.2 : 0.6 };
@@ -237,9 +245,9 @@ function buildFreeSetup(patch: Patch, g: Genre, rng: Rng, keepHarmony: boolean):
   };
 }
 
-/** Randomize the whole machine in the given genre. Locked modules and harmony survive untouched. */
-export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked): Patch {
-  const made = composeSetup(patch, genreId, rng, forceParts, keepHarmony);
+/** Randomize the whole machine in the given genre. Locked modules and harmony survive untouched. (`turn`: see drawCharacter; or the name of the character.) */
+export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked, turn?: number | string): Patch {
+  const made = composeSetup(patch, genreId, rng, forceParts, keepHarmony, turn);
   // everything new goes into the rows of the rack; what was kept stays put
   const kept = new Set(patch.modules.filter((m) => m.locked && m.type !== 'output').map((m) => m.id));
   for (const m of made.modules) if (m.rack === 'master' || (forceParts.length && m.locked)) kept.add(m.id);
@@ -249,7 +257,18 @@ export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), 
 /** A number of its own for every style, so the same seed does not write the same line in two of them. */
 const saltOf = (id: string): number => [...id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5);
 
-function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean): Patch {
+/** The style a rack is made in. Krautrock is one of its characters: another one for a new rack, the same one where something of the old
+ *  rack stays. A part that is added never changes the tempo. */
+function styleFor(patch: Patch, genreId: string, rng: Rng, adding: boolean, keepHarmony: boolean, turn?: number | string): Genre {
+  const g = getGenre(genreId);
+  if (!isKraut(g)) return g;
+  if (typeof turn === 'string') return asCharacter(patch, g, turn);
+  const stays = patch.genre === g.id && patch.modules.some(isKept);
+  const who = stays ? characterOf(patch, g) : drawCharacter(g, rng.fork(0xc4a2ac7e), keepHarmony ? patch.scale : undefined, turn);
+  return adding ? { ...who, bpm: [patch.bpm, patch.bpm] } : who;
+}
+
+function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean, turn?: number | string): Patch {
   const salt = saltOf(genreId);
   const mixRng = rng.fork(0x5eed57e0); // (forked before the build draws anything: the rack itself comes out as before)
   const kitRng = rng.fork(0x6b17d5e9);
@@ -262,8 +281,8 @@ function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: Modul
   const soundRng = rng.fork(0x50bad0e5 ^ salt);
   const rumbleRng = rng.fork(0x2b0bb1e5 ^ salt);
   const breakRng = rng.fork(0x0b4eab17 ^ salt);
-  const rack = buildRack(patch, genreId, rng, forceParts, keepHarmony);
-  const g = getGenre(genreId);
+  const g = styleFor(patch, genreId, rng, forceParts.length > 0, keepHarmony, turn);
+  const rack = buildRack(patch, g, rng, forceParts, keepHarmony);
   if (forceParts.length) return finish(dressRack(placeInStereo(g.free ? rack : fitLines(rack, tuneRng), mixRng), g, soundRng, false), patch, g, finishRng, false);
   const rumble = !g.free && wantsRumble(g, rumbleRng);
   const built = placeInStereo(splitAcid(splitKit(g.free ? rack : fitLines(rack, tuneRng), g, kitRng, rumble ? 0.5 : 1), acidRng), mixRng);
@@ -273,7 +292,7 @@ function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: Modul
   // movement over time: slow cutoff sweeps and a looping arrangement
   const filled = addLayers(addMotion(dressed, g, motionRng), g, layerRng, rumble || dressed.modules.length > 22);
   const moving = rumble && filled.modules.length < 34 ? addRumble(filled, rumbleRng) : breaks(g) ? addBreak(filled, g, breakRng) : filled;
-  return finish(addTransitions(addSong(moving, g, songRng), songRng.fork(0x7215e)), patch, g, finishRng);
+  return finish(addTransitions(addSong(moving, g, songRng), songRng.fork(0x7215e), ['triphop', 'krautrock'].includes(g.family ?? g.id)), patch, g, finishRng);
 }
 
 export const tonalOf = (p: Patch): Tonal => ({ scale: p.scale, harmony: p.harmony });
@@ -293,7 +312,7 @@ function fitLines(p: Patch, rng: Rng): Patch {
 }
 
 /** Styles that live on the bottom octave. */
-const DEEP = ['detroit', 'berlin', 'industrial', 'electro', 'trance', 'minimal', 'melodic', 'proghouse', 'dnb', 'ukg', 'hardstyle', 'hardtechno', 'techhouse', 'hardgroove', 'psytrance', 'dubtechno'];
+const DEEP = ['detroit', 'berlin', 'industrial', 'electro', 'trance', 'minimal', 'melodic', 'proghouse', 'dnb', 'ukg', 'hardstyle', 'hardtechno', 'techhouse', 'hardgroove', 'psytrance', 'dubtechno', 'dubstep', 'triphop'];
 /** Puts the root of a bass where a sub sits, 41 to 78 Hz: the upper keys go down an octave, and their octave-below oscillator with them
  *  nearly out, which would only be felt as mud there. */
 function depth(p: Patch, m: ModuleState): ModuleState['params'] {
@@ -393,8 +412,16 @@ function splitAcid(p: Patch, rng: Rng): Patch {
 }
 
 const HARD_KITS = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'hardstyle', 'hardtechno', 'hardgroove'];
-const DEEP_KITS = ['dub', 'minimal', 'deephouse', 'ambient', 'krautrock', 'dubtechno'];
+const DEEP_KITS = ['dub', 'minimal', 'deephouse', 'ambient', 'krautrock', 'dubtechno', 'triphop'];
 const KIT_PORT: Record<string, string> = { kick: 'bd', snare: 'sd', clap: 'cp', chh: 'ch', ohh: 'oh', perc: 'pc' };
+
+/** The fourth voice of a krautrock kit: a wood block (the tune of the slow ones), a zap that falls, or something struck in a workshop. */
+function small(who: string | undefined, R: (a: number, b: number) => number, rng: Rng): Record<string, number> {
+  const kind = who === 'wood' ? 'wood' : who === 'robot' ? rng.pick(['zap', 'zap', 'wood']) : who === 'city' ? rng.pick(['iron', 'iron', 'wood']) : rng.pick(['wood', 'zap']);
+  if (kind === 'wood') return { pitch: Math.round(R(560, 1050)), fm: R(0.06, 0.2), modRatio: R(1.4, 2.6), decay: R(0.05, 0.1), snap: R(0.1, 0.3), drive: R(0, 0.1) };
+  if (kind === 'zap') return { pitch: Math.round(R(220, 460)), fm: R(0.25, 0.5), modRatio: R(0.5, 1.5), decay: R(0.1, 0.2), snap: 1, drive: R(0, 0.15) };
+  return { pitch: Math.round(R(320, 620)), fm: R(0.3, 0.5), modRatio: R(2.6, 3.8), decay: R(0.12, 0.26), snap: R(0.1, 0.4), drive: 0 };
+}
 
 /** Sometimes plays a generated drum machine as separate voices instead, the way a modular rack does it: a drum
  *  sequencer with the drum machine's pattern, one synth drum module per lane the pattern uses, and a mixer that
@@ -402,7 +429,8 @@ const KIT_PORT: Record<string, string> = { kick: 'bd', snare: 'sd', clap: 'cp', 
  *  and minimal ones. Draws only from its own forked Rng; racks it leaves alone come out exactly as before. */
 function splitKit(p: Patch, g: Genre, rng: Rng, often = 1): Patch {
   const fam = g.family ?? g.id;
-  const chance = isHardstyle(g) ? 1 : HARD_KITS.includes(fam) ? 0.6 : DEEP_KITS.includes(fam) ? 0.5 : 0.35;
+  const kraut = isKraut(g);
+  const chance = isHardstyle(g) || g.character === 'wood' ? 1 : kraut ? 0.9 : HARD_KITS.includes(fam) ? 0.6 : DEEP_KITS.includes(fam) ? 0.5 : 0.35;
   const drums = p.modules.find((m) => m.type === 'drums' && !m.locked && m.rack !== 'master');
   // (`often`: less in a rack that gets a rumble too, which is large enough; hard techno needs its kick chain either way)
   if (!drums || !rng.chance(isHardTechno(g) ? 1 : chance * often)) return p;
@@ -416,9 +444,17 @@ function splitKit(p: Patch, g: Genre, rng: Rng, often = 1): Patch {
   const tune = num('kickTune', 46), kdec = num('kickDecay', 0.5), kdrv = num('kickDrive', 0.2);
   const hatTune = R(0.3, 0.7);
   // (the kit's kick rings a little longer than the drum machine's, but not where the style keeps its own length)
-  const ownKick = ['techhouse', 'hardgroove', 'house', 'psytrance', 'dubtechno'].includes(fam);
+  const ownKick = ['techhouse', 'hardgroove', 'house', 'psytrance', 'dubtechno', 'dubstep', 'nudisco', 'triphop', 'krautrock'].includes(fam);
   const chain = isHardstyle(g) || isHardTechno(g) ? kickChain(p, rng, isHardTechno(g)) : undefined;
   const voice = (lane: string): [ModuleType, Record<string, number | string>] => {
+    // krautrock: small, dry voices with an edge. The kick clicks, the snare has more wood than wires, the hats hardly hiss
+    if (kraut) switch (lane) {
+      case 'kick': return ['deepkick', { tune: clamp(tune, 30, 70), sweep: R(0.45, 0.75), pdecay: R(0.018, 0.04), decay: clamp(kdec, 0.15, 0.4), click: R(0.5, 0.8), drive: kdrv, level: 1 }];
+      case 'snare': return ['asnare', { tune: R(185, 255), decay: R(0.1, 0.18), snappy: R(0.45, 0.65), tone: R(0.2, 0.5), drop: R(0.4, 0.65), level: 0.6 }];
+      case 'chh':
+      case 'ohh': return ['metal', { metalMode: lane === 'chh' ? 'closed' : 'open', tune: hatTune, decay: lane === 'chh' ? num('hatDecay', 0.1) : R(0.1, 0.25), tone: num('hatTone', 0.2), grit: R(0.05, 0.2), level: 0.7 }];
+      case 'perc': return ['fmdrum', { ...small(g.character, R, rng), level: 0.5 }];
+    }
     switch (lane) {
       case 'kick':
         if (chain && isHardTechno(g)) return ['hardkick', hardTechnoKick(rng, kickPitch(p.key)) as Record<string, number>];
@@ -454,7 +490,7 @@ function splitKit(p: Patch, g: Genre, rng: Rng, often = 1): Patch {
   });
   const side = rng.chance(0.5) ? 1 : -1;
   const panOf = (lane: string) => (lane === 'chh' ? side * R(0.2, 0.35) : lane === 'ohh' ? -side * R(0.2, 0.35) : lane === 'perc' ? -side * R(0.3, 0.5) : 0);
-  const mixer = at({ ...createModule('mixer', x, row), params: { ...createModule('mixer', 0, 0).params, master: num('level', 0.85) } });
+  const mixer = at({ ...createModule('mixer', x, row), params: { ...createModule('mixer', 0, 0).params, master: kraut ? 1 : num('level', 0.85) } });
   voices.forEach(({ lane }, i) => {
     mixer.params[`level${i + 1}`] = Math.round(laneLevel[lane] * 1000) / 1000;
     const pan = Math.round(panOf(lane) * 100) / 100;
@@ -514,10 +550,9 @@ function placeInStereo(p: Patch, rng: Rng): Patch {
 
 /** Styles that are mostly sub are written where the root of the bass is one: E and up (41 Hz). From C to D sharp it would lie an octave
  *  higher, beside the kick instead of under it. */
-const keyFor = (g: Genre, key: number): number => (isHardstyle(g) ? 5 + (key % 7) : ['detroit', 'berlin'].includes(g.family ?? g.id) && key < 4 ? key + 4 : key);
+const keyFor = (g: Genre, key: number): number => (isHardstyle(g) ? 5 + (key % 7) : ['detroit', 'berlin', 'dubstep'].includes(g.family ?? g.id) && key < 4 ? key + 4 : key);
 
-function buildRack(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean): Patch {
-  const g = getGenre(genreId);
+function buildRack(patch: Patch, g: Genre, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean): Patch {
   // free-form styles build their own rack; adding one part (forceParts) falls back to the standard wiring
   if (g.free && !forceParts.length) return buildFreeSetup(patch, g, rng, keepHarmony);
   let keep = patch.modules.filter((m) => m.locked || m.type === 'output' || m.rack === 'master');
@@ -590,19 +625,23 @@ function buildRack(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleTy
       fx.push(b.get('eq', COL.fx1)); // (the pad's knob only goes to full: the body of the stab is lifted here)
       if (fxOn('delay')) fx.push(b.get('delay', COL.fx1));
     }
+    // dubstep: one dark stab and its echo; nu disco: the filter the whole band goes through
+    if (fam === 'dubstep' && fxOn('delay')) fx.push(b.get('delay', COL.fx1));
+    if (fam === 'nudisco') fx.push((filterForLfo = b.get('lowpass', COL.fx1)));
+    if (fam === 'krautrock') fx.push(b.get('warmwash', COL.fx1)); // (what makes a string machine of it)
     if (duckOn) fx.push(b.get('duck', COL.fx2));
     if (reverb) fx.push(reverb);
     b.chain(src.pad, fx, out);
   }
 
-  // house and dub techno: the chords are the hook, played in a written offbeat rhythm
-  if (src.pad && (fam === 'house' || fam === 'dubtechno') && !src.pad.locked && !b.hasIn(src.pad, 'note')) {
+  // house, nu disco, dub techno, dubstep and the slow krautrock: the chords are played in a written rhythm
+  if (src.pad && (['house', 'dubtechno', 'dubstep', 'nudisco'].includes(fam) || g.character === 'wood') && !src.pad.locked && !b.hasIn(src.pad, 'note')) {
     const seq = b.fresh('sequencer', COL.ctl);
     stabs(seq, src.pad, fam, rng);
     b.connect(clock, 'out', seq, 'clk');
     b.connect(seq, 'nout', src.pad, 'note');
-    // a warm held chord behind the stabs, some of the time
-    if (fam === 'house' && rng.chance(0.35)) {
+    // a warm held chord behind the stabs, some of the time (the strings of a disco record)
+    if ((fam === 'house' && rng.chance(0.35)) || (fam === 'nudisco' && rng.chance(0.6))) {
       const warm = b.fresh('pad', COL.srcB);
       warm.params = { ...warm.params, movement: 'sustain', wave: rng.pick(['triangle', 'saw']), attack: 0.6, release: 1.5, cutoff: Math.round(rng.range(700, 1400)), level: Math.round(rng.range(0.2, 0.28) * 100) / 100 };
       b.connect(clock, 'out', warm, 'clk');
@@ -651,14 +690,14 @@ function buildRack(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleTy
 
 /**
  * Add a single source part to an existing patch, properly wired.
- * All existing modules are locked for this call so they're preserved as-is.
+ * All existing modules are locked for this call so they're preserved as-is. `character`: krautrock, when the rack does not say it itself.
  */
-export function addPartSetup(patch: Patch, type: ModuleType, rng: Rng = new Rng()): Patch {
+export function addPartSetup(patch: Patch, type: ModuleType, rng: Rng = new Rng(), character?: string): Patch {
   const lockedPatch: Patch = {
     ...patch,
     modules: patch.modules.map((m) => ({ ...m, locked: true })),
   };
-  const result = buildSetup(lockedPatch, patch.genre, rng, [type]);
+  const result = buildSetup(lockedPatch, patch.genre, rng, [type], undefined, character);
   // Restore original locked state for pre-existing modules
   const origLocked = new Map(patch.modules.map((m) => [m.id, m.locked]));
   return {

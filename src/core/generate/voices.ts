@@ -75,10 +75,14 @@ export function addVoice(p: Patch, voice: VoicePart, rng: Rng): Patch {
     wire(sv, 'out', out, 'in');
     return { ...p, modules, cables };
   }
+  // (dubstep: one kick, and the snare on the third beat)
+  const g = getGenre(p.genre);
+  const half = (g.family ?? g.id) === 'dubstep';
+  const back = half ? { steps: 16, pulses: 1, rotate: 8, prob: 1 } : { steps: 8, pulses: 1, rotate: 4, prob: 1 };
   const rhythm: Record<Exclude<VoicePart, 'atmos'>, Record<string, number>> = {
-    kick: { steps: 16, pulses: 4, rotate: 0, prob: 1 },
-    snare: { steps: 8, pulses: 1, rotate: 4, prob: 1 },
-    clap: { steps: 8, pulses: 1, rotate: 4, prob: 1 },
+    kick: { steps: 16, pulses: half ? 1 : 4, rotate: 0, prob: 1 },
+    snare: back,
+    clap: { ...back },
     hat: { steps: 16, pulses: rng.pick([4, 7, 9, 11]), rotate: rng.pick([0, 2, 2]), prob: R(0.88, 1) },
     perc: { steps: rng.pick([7, 9, 11, 13, 16]), pulses: rng.int(3, 5), rotate: rng.int(0, 5), prob: R(0.75, 1) },
   };

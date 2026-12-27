@@ -7,7 +7,8 @@ import { inOrder, trackNames } from './names';
 import { soundingTracks } from '../core/audible';
 import { rackIds, rackName } from '../core/channels';
 import { FX, MASTER, REST, STRIP, channelOf, stripKnobs } from '../core/strips';
-import { songTotalBars, songTracks } from '../core/song';
+import { songTotalBars } from '../core/song';
+import { arrangeTracks } from '../core/trackOrder';
 import type { ModuleState, Patch } from '../core/types';
 import { isVariantModule } from '../engine-client/scenes';
 import { store } from '../state/store';
@@ -28,7 +29,7 @@ function placesIn(p: Patch) {
     let v: T | undefined;
     return () => (v ??= f());
   };
-  const inSong = once(() => trackNames(p, inOrder(p, songTracks(p))));
+  const inSong = once(() => trackNames(p, inOrder(p, arrangeTracks(p))));
   const inMixer = once(() => trackNames(p, inOrder(p, soundingTracks(p))));
   const byId = once(() => new Map(p.modules.map((m) => [m.id, m])));
   const byType = once(() => {
@@ -55,7 +56,7 @@ function placesIn(p: Patch) {
 
 /** Arrange: the tracks (numbered like the mixer's), their clips, the sections, the loop region and the on/off of arrangement playback. */
 export function arrangeView(p: Patch) {
-  const tracks = inOrder(p, songTracks(p));
+  const tracks = inOrder(p, arrangeTracks(p));
   const names = trackNames(p, tracks);
   const ids = tracks.map((t) => t.id);
   const total = songTotalBars(p.song);
@@ -64,6 +65,7 @@ export function arrangeView(p: Patch) {
     enabled: p.song.enabled,
     total,
     bpm: p.bpm,
+    ownOrder: !!p.trackOrder,
     loop: p.song.loop ?? null,
     parts: p.song.parts.map((x) => ({ id: x.id, name: x.name, bars: x.bars })),
     markers: sectionsOf(markersOf(p.song), total).map((s) => ({ id: s.id, name: s.name, start: s.start, len: s.len, color: s.color ?? '', empty: s.empty })),
@@ -93,7 +95,7 @@ export function arrangeView(p: Patch) {
 /** Every knob that can get an automation lane, module by module: those of the tracks first. */
 function automatable() {
   const p = store.get().patch;
-  const tracks = inOrder(p, songTracks(p));
+  const tracks = inOrder(p, arrangeTracks(p));
   const { labelOf, placeOf } = placesIn(p);
   const taken = new Set((p.song.automation ?? []).map((l) => l.module + '\u0000' + l.param));
   const knob = (module: string, group: string, color: string) => (d: { id: string; label: string }) => ({ module, param: d.id, label: d.label, group, color, taken: taken.has(module + '\u0000' + d.id) });

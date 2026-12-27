@@ -2,7 +2,8 @@
 // them over NOTE OUT, on a mixer of its own (core/parts.ts):
 //  - a bass keeps the Bass module as a clean sub in the middle, with the character on top: folded FM, a wave table, a string, a
 //    howl, a talking wobble, a swarm of saws or a 303;
-//  - a lead keeps the Lead module as the soft body under a bell, a wave table, FM, a howl or a swarm.
+//  - a lead keeps the Lead module as the soft body under a bell, a wave table, FM, a howl, a swarm, a voice that slides from note to
+//    note or one that speaks like a machine.
 // Which ones a style picks from, and how often it stays with the plain module, is in the tables here.
 import type { Genre } from '../genres';
 import { SPECS } from '../moduleSpecs';
@@ -10,10 +11,10 @@ import { snap } from '../layout';
 import { deskOf } from '../parts';
 import { createModule, estimateHeight, newId } from '../patch';
 import type { Rng } from '../rng';
-import type { ModuleState, ModuleType, Patch } from '../types';
+import type { ModuleState, ModuleType, Patch, Pattern } from '../types';
 
 type Params = ModuleState['params'];
-export type VoiceName = 'solo' | 'fm' | 'shelf' | 'string' | 'howl' | 'gargle' | 'swarm' | 'acid' | 'bell';
+export type VoiceName = 'solo' | 'fm' | 'shelf' | 'string' | 'howl' | 'gargle' | 'swarm' | 'acid' | 'bell' | 'wobble' | 'glide' | 'robot';
 type Mix = Partial<Record<VoiceName, number>>;
 
 const BASS_MIX: Record<string, Mix> = {
@@ -34,7 +35,9 @@ const BASS_MIX: Record<string, Mix> = {
   synthpop: { solo: 3, fm: 3, swarm: 1, shelf: 2 },
   electro: { solo: 2, fm: 4, gargle: 2, acid: 1, shelf: 1 },
   motorik: { solo: 4, fm: 2, shelf: 1, acid: 1 },
-  krautrock: { solo: 4, fm: 2, shelf: 1 },
+  krautrock: { solo: 6, fm: 1, shelf: 1 },
+  'krautrock:orbit': { solo: 1 }, // (sixteenths: anything that rings on makes a carpet of them)
+  'krautrock:neon': { solo: 1 },
   italo: { solo: 3, fm: 2, swarm: 2, acid: 1 },
   minimalwave: { solo: 3, fm: 2, acid: 2, shelf: 1 },
   dnb: { swarm: 5, gargle: 3, howl: 3, solo: 1 },
@@ -42,6 +45,9 @@ const BASS_MIX: Record<string, Mix> = {
   ebm: { acid: 3, howl: 2, fm: 2, solo: 2 },
   bigbeat: { gargle: 2, howl: 2, acid: 2, solo: 2 },
   dub: { solo: 6, string: 1 },
+  dubstep: { wobble: 1 },
+  nudisco: { solo: 4, fm: 3, string: 1, shelf: 1 },
+  triphop: { solo: 5, string: 3 },
   chaos: { gargle: 2, howl: 2, fm: 2, swarm: 1, solo: 1 },
 };
 const LEAD_MIX: Record<string, Mix> = {
@@ -62,7 +68,13 @@ const LEAD_MIX: Record<string, Mix> = {
   synthpop: { solo: 4, fm: 2, bell: 2, swarm: 1 },
   electro: { solo: 3, fm: 3, shelf: 2, howl: 1 },
   motorik: { solo: 4, shelf: 2, fm: 1 },
-  krautrock: { solo: 5, fm: 1, bell: 1 },
+  krautrock: { solo: 5, glide: 2, fm: 1 },
+  'krautrock:robot': { robot: 4, solo: 1, fm: 1 },
+  'krautrock:orbit': { glide: 4, solo: 2 },
+  'krautrock:city': { solo: 4, fm: 1, shelf: 1 },
+  'krautrock:salon': { solo: 3, glide: 2 },
+  'krautrock:neon': { solo: 2, glide: 3 },
+  'krautrock:wood': { robot: 3, solo: 1, glide: 2 },
   italo: { solo: 4, swarm: 2, bell: 2 },
   minimalwave: { solo: 4, fm: 2, shelf: 1 },
   dnb: { solo: 3, howl: 1, shelf: 2, bell: 2 },
@@ -70,6 +82,8 @@ const LEAD_MIX: Record<string, Mix> = {
   ebm: { solo: 3, howl: 3, fm: 1 },
   bigbeat: { solo: 3, howl: 2, fm: 2 },
   dub: { solo: 5, bell: 2 },
+  nudisco: { solo: 3, bell: 2, shelf: 2, swarm: 1 },
+  triphop: { bell: 4, solo: 2, shelf: 1 },
   chaos: { solo: 2, howl: 2, fm: 2, bell: 2, shelf: 1 },
 };
 const family = (g: Genre) => g.family ?? g.id;
@@ -86,7 +100,7 @@ const TONES: Record<string, (R: (a: number, b: number) => number, rng: Rng) => P
 const TONE_MIX: Record<string, string[]> = {
   minimal: ['round', 'round', 'pluck', 'rubber'], detroit: ['pluck', 'pluck', 'rubber', 'round'], melodic: ['pluck', 'open', 'round'], industrial: ['dirty', 'dirty', 'pluck'], berlin: ['pluck', 'dirty', 'rubber'],
   deephouse: ['round', 'round', 'rubber', 'pluck'], proghouse: ['pluck', 'open', 'rubber'], trance: ['pluck', 'open'], hardstyle: ['dirty'], hardtechno: ['dirty', 'pluck'], techhouse: ['pluck', 'pluck', 'rubber', 'round'], hardgroove: ['pluck', 'dirty'], ambient: ['round'], synthpop: ['open', 'pluck', 'rubber'], electro: ['pluck', 'rubber', 'open'],
-  house: ['round', 'round', 'round', 'pluck'], psytrance: ['pluck'], dubtechno: ['round'],
+  house: ['round', 'round', 'round', 'pluck'], psytrance: ['pluck'], dubtechno: ['round'], dubstep: ['dirty'], nudisco: ['pluck', 'pluck', 'rubber', 'round'], triphop: ['round'],
   motorik: ['open', 'pluck'], krautrock: ['open', 'open', 'pluck'], italo: ['open', 'pluck'], minimalwave: ['pluck', 'rubber', 'dirty'], dnb: ['dirty', 'open'], ukg: ['open', 'rubber', 'pluck'], ebm: ['dirty', 'pluck'],
   bigbeat: ['dirty', 'rubber'], chaos: ['dirty', 'rubber', 'open', 'pluck'],
 };
@@ -110,14 +124,16 @@ interface Made {
   gates?: [ModuleState, string][];
   out: ModuleState;
   level: number;
+  /** what starts again every four bars, so that it keeps to the bar however the music was started */
+  bars?: [ModuleState, string][];
 }
 
 /** Channel levels at which these sources sit right beside the module they play with (measured with their usual settings): over a sub the
  *  character is a few decibels under it, over the body of a lead it is in front. */
-const OVER_SUB: Record<Exclude<VoiceName, 'solo'>, number> = { fm: 1, shelf: 0.8, string: 1, howl: 0.72, gargle: 0.62, swarm: 0.9, acid: 0.36, bell: 1 };
-const OVER_BODY: Record<Exclude<VoiceName, 'solo'>, number> = { fm: 0.85, shelf: 0.45, string: 0.65, howl: 0.48, gargle: 0.4, swarm: 0.55, acid: 0.3, bell: 0.65 };
+const OVER_SUB: Record<Exclude<VoiceName, 'solo'>, number> = { fm: 1, shelf: 0.8, string: 1, howl: 0.72, gargle: 0.62, swarm: 0.9, acid: 0.36, bell: 1, wobble: 0.23, glide: 0.8, robot: 0.62 };
+const OVER_BODY: Record<Exclude<VoiceName, 'solo'>, number> = { fm: 0.85, shelf: 0.45, string: 0.65, howl: 0.48, gargle: 0.4, swarm: 0.55, acid: 0.3, bell: 0.65, wobble: 0.5, glide: 0.19, robot: 0.42 };
 /** Styles whose bass is heard in the middle as much as at the bottom. */
-const MID_BASS = ['dnb', 'ukg', 'bigbeat', 'ebm', 'chaos', 'hardstyle'];
+const MID_BASS = ['dnb', 'ukg', 'bigbeat', 'ebm', 'chaos', 'hardstyle', 'dubstep'];
 /** Styles that are mostly kick and sub: what plays over the sub is a shade, not a second lead. */
 const LOW_END = ['detroit', 'berlin'];
 /** A part's mixer: level of the sub, and its MASTER. */
@@ -176,7 +192,7 @@ function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: 
     case 'string':
     case 'bell': {
       const s = name === 'string'
-        ? mod('chimebox', { model: rng.pick(['string', 'strung']), poly: '1', coarse: rng.pick([0, 12]), struct: R(0.25, 0.6), bright: R(0.35, 0.65), damp: R(0.4, 0.65), pos: R(0.15, 0.5), fx: 0 })
+        ? mod('chimebox', { model: rng.pick(['string', 'strung']), poly: '1', coarse: rng.pick([0, 12]), struct: R(0.25, 0.6), bright: fam === 'triphop' ? R(0.12, 0.3) : R(0.35, 0.65), damp: R(0.4, 0.65), pos: R(0.15, 0.5), fx: 0 })
         : mod('chimebox', { model: rng.pick(['bars', 'bars', 'fm', 'string', 'ensemble']), poly: '4', coarse: 0, struct: R(0.2, 0.55), bright: R(0.35, 0.7), damp: R(0.35, 0.65), pos: R(0.2, 0.6), fx: R(0.1, 0.4) });
       return { modules: [s], wires: [], notes: [[s, 'note']], out: s, level };
     }
@@ -205,6 +221,44 @@ function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: 
       const gate = mod('lpg', { resp: 0.15, mode: 'both' });
       return { modules: [s, env, gate], wires: [[s, 'out', gate, 'in'], [env, 'out', gate, 'lpgcv']], notes: [[s, 'note']], gates: [[env, 'gate']], out: gate, level };
     }
+    case 'glide': {
+      // one oscillator that slides into every note, held by an envelope that also opens its filter, with a light vibrato
+      const s = mod('vco', { wave: rng.pick(['saw', 'saw', 'square']), pw: R(0.3, 0.5), glide: R(0.03, 0.08), fm: 0.03, age: R(0.05, 0.2), level: 0.8 });
+      const vib = mod('lfo', { shape: 'sine', rate: '0.333333', depth: R(0.3, 0.5) });
+      const env = mod('adsr', { attack: R(0.01, 0.03), decay: R(0.3, 0.6), sustain: R(0.76, 0.88), release: R(0.1, 0.25) });
+      const gate = mod('lpg', { resp: 0.1, mode: 'both' });
+      return { modules: [s, vib, env, gate], wires: [[vib, 'out', s, 'pitch'], [s, 'out', gate, 'in'], [env, 'out', gate, 'lpgcv']], notes: [[s, 'note']], gates: [[env, 'gate']], out: gate, level };
+    }
+    case 'robot': {
+      // a voice without a throat: a plain buzz through vowels that change in steps, an octave under the tune
+      const s = mod('gargle', { coarse: rng.pick([-12, -12, 0]), fmamt: R(0.1, 0.28), ratio: '1', rough: R(0.05, 0.2), vowel: R(0.35, 0.65), wob: R(0.35, 0.6), wobrate: rng.pick(['0.5', '0.5', '1']), wobshape: 'sh', sub: 0, dark: R(0, 0.1), drive: R(0.05, 0.2) });
+      return { modules: [s], wires: [], notes: [[s, 'note']], gates: [[s, 'gate']], out: s, level };
+    }
+    case 'wobble': {
+      // a steady growl, overdriven, behind a low pass that one LFO opens and closes in time. Two slow square waves on the RATE of that
+      // LFO are its hands: they double and halve its speed from bar to bar, and every bar still holds a whole number of wobbles
+      const s = rng.chance(0.5)
+        ? mod('gargle', { fmamt: R(0.35, 0.7), ratio: rng.pick(['0.5', '1', '2']), rough: R(0.1, 0.4), vowel: R(0.25, 0.6), wob: 0, sub: 0, dark: 0, drive: R(0.3, 0.6) })
+        : mod('howl', { tune: 0, detune: R(0.12, 0.3), fmamt: 0, ring: 0, cutoff: 9000, res: 0.1, drive: R(0.4, 0.7), fenv: 0 });
+      const dirt = mod('distortion', { mode: rng.pick(['hard', 'tube', 'fold']), drive: R(0.35, 0.65), tone: Math.round(rng.range(6000, 9000)), mix: R(0.7, 1), level: 0.7 });
+      const lp = mod('lowpass', { cutoff: Math.round(rng.range(1000, 1600)), res: R(2, 5) }); // (closed it stops above 250 Hz: any lower and its resonance sits on the mud)
+      // speed in the middle, then the two hands: [how long a turn takes, how far it goes]. Wobbles in four bars: 8 4 4 2, triplets 12 6 6 3,
+      // 8-4 8-4 4-2 4-2 (twice a bar), 16 8 8 4, and 8 2 8 2
+      const [rate, ...hands] = rng.pick<[string, [string, number], [string, number]?]>([
+        ['1', ['8', 0.5], ['16', 0.5]], ['1', ['8', 0.5], ['16', 0.5]], ['0.666667', ['8', 0.5], ['16', 0.5]], ['0.666667', ['8', 0.5], ['16', 0.5]],
+        ['1', ['4', 0.5], ['16', 0.5]], ['1', ['4', 0.5], ['16', 0.5]], ['0.5', ['8', 0.5], ['16', 0.5]], ['1', ['8', 1]],
+      ]);
+      const lfo = mod('lfo', { shape: rng.pick(['sine', 'sine', 'triangle', 'sawtooth']), rate, depth: R(0.75, 1) });
+      const slow = hands.map((h) => mod('lfo', { shape: 'square', rate: h![0], depth: h![1] }));
+      return {
+        ...lean({
+          modules: [s, dirt, lp, lfo, ...slow],
+          wires: [[s, 'out', dirt, 'in'], [dirt, 'out', lp, 'in'], [lfo, 'out', lp, 'cut'], ...slow.map((q): Made['wires'][number] => [q, 'sqr', lfo, 'ratein'])],
+          notes: [[s, 'note']], gates: [[s, 'gate']], out: lp, level,
+        }, rng.range(170, 220)),
+        bars: [lfo, ...slow].map((m): [ModuleState, string] => [m, 'rst']),
+      };
+    }
     case 'acid': {
       const s = mod('acid', { wave: rng.pick(['saw', 'saw', 'square']), cutoff: Math.round(rng.range(280, 900)), res: R(5, 13), envAmt: R(0.45, 0.9), decay: R(0.1, 0.3), drive: R(0.25, 0.7), glide: R(0.04, 0.08), level: 0.8 });
       return lean({ modules: [s], wires: [], notes: [[s, 'cv']], out: s, level }, rng.range(110, 150));
@@ -216,11 +270,22 @@ function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: 
 /** Where a slow LFO moves each of these sources. */
 export const MOTION_PORT: Partial<Record<ModuleType, string>> = { foldpair: 'foldcv', waveshelf: 'wavecv', chimebox: 'brightcv', howl: 'cutcv', gargle: 'vowelcv', swarm: 'detcv', acid: 'cut' };
 
+/** Every note rings on towards the next one, at most `most` steps: a voice needs time for a word, and a slide a note to come from. */
+function held(p: Pattern | undefined, most: number): Pattern | undefined {
+  if (p?.kind !== 'notes') return p;
+  const on = p.steps.flatMap((s, i) => (i < p.length && s.w > 0 ? [i] : []));
+  return { ...p, steps: p.steps.map((s, i) => (on.includes(i) ? { ...s, len: Math.max(s.len, Math.min(most, (on[on.indexOf(i) + 1] ?? p.length) - i)) } : s)) };
+}
+
+/** Figures in sixteenths are over before a voice has said or slid anything: those voices are for the other lines. */
+const spoken = (track: ModuleState, mix: Mix | undefined): Mix | undefined => (mix && ['cell', 'arp'].includes(String(track.params.mode)) ? { solo: 4, fm: 1, shelf: 1 } : mix);
+
 /** Gives a Bass or Lead its sound: often another source beside it. `name`: this one, instead of a draw from the style. */
 export function dress(p: Patch, track: ModuleState, g: Genre, rng: Rng, name?: VoiceName): Patch {
   const fam = family(g);
   const low = track.type === 'bass';
-  const mix = (low ? BASS_MIX : LEAD_MIX)[fam];
+  const mixes = low ? BASS_MIX : LEAD_MIX;
+  const mix = (g.character && spoken(track, mixes[`${fam}:${g.character}`])) || mixes[fam];
   // (chords stay with the module that can play three notes at once, except in hard techno, whose stabs are screeches; a 303 line has its
   // own way of being split up)
   if (track.locked || (!name && !mix) || (low && track.params.style === 'acid') || (!low && track.params.mode === 'stab' && fam !== 'hardtechno') || deskOf(p, track)) return p;
@@ -234,7 +299,7 @@ export function dress(p: Patch, track: ModuleState, g: Genre, rng: Rng, name?: V
   const base = createModule('mixer', 0, 0);
   const desk: ModuleState = {
     ...base,
-    params: { ...base.params, part: true, level1: low ? r2(SUB_LEVEL * (MID_BASS.includes(fam) ? 0.85 : 1)) : r2(rng.range(0.35, 0.55)), level2: made.level, master: 0.8, ...(low ? {} : { pan2: r2(rng.range(0.08, 0.25) * (rng.chance(0.5) ? 1 : -1)) }) },
+    params: { ...base.params, part: true, level1: pick === 'wobble' ? 0.38 : pick === 'glide' || pick === 'robot' ? r2(rng.range(0.14, 0.24)) : low ? r2(SUB_LEVEL * (MID_BASS.includes(fam) ? 0.85 : 1)) : r2(rng.range(0.35, 0.55)), level2: made.level, master: 0.8, ...(low ? {} : { pan2: r2(rng.range(0.08, 0.25) * (rng.chance(0.5) ? 1 : -1)) }) },
   };
   const body: Params = low
     ? { ...subTone(rng), level: 0.8 }
@@ -244,7 +309,9 @@ export function dress(p: Patch, track: ModuleState, g: Genre, rng: Rng, name?: V
   const y = snap(Math.max(...p.modules.filter((m) => m.rack === track.rack).map((m) => m.y + estimateHeight(m.type))) + 60);
   let x = track.x;
   const funnel = made.gates ? createModule('funnel', 0, 0) : undefined;
-  const placed = [...(funnel ? [funnel] : []), ...made.modules, desk].map((m) => {
+  const clock = made.bars && p.modules.find((m) => m.type === 'clock' && m.rack === track.rack);
+  const four = clock ? { ...createModule('euclid', 0, 0), params: { ...createModule('euclid', 0, 0).params, steps: 1, pulses: 1 } } : undefined;
+  const placed = [...(funnel ? [funnel] : []), ...(four ? [four] : []), ...made.modules, desk].map((m) => {
     const q = at(m, x);
     x += SPECS[m.type].width + 12;
     return q;
@@ -253,13 +320,14 @@ export function dress(p: Patch, track: ModuleState, g: Genre, rng: Rng, name?: V
   const moved = new Set(outs.map((c) => c.id));
   return {
     ...p,
-    modules: [...p.modules.map((m) => (m.id === track.id ? { ...m, params: { ...m.params, ...body } } : m)), ...placed],
+    modules: [...p.modules.map((m) => (m.id === track.id ? { ...m, params: { ...m.params, ...body }, ...(pick === 'robot' || pick === 'glide' ? { pattern: held(m.pattern, pick === 'robot' ? 3 : 5) } : {}) } : m)), ...placed],
     cables: [
       ...p.cables.map((c) => (moved.has(c.id) ? { ...c, from: { module: desk.id, port: 'out' } } : c)),
       ...(funnel ? [cable(track.id, 'nout', funnel.id, 'note')] : []),
       ...made.notes.map(([m, port]) => cable(funnel?.id ?? track.id, 'nout', m.id, port)),
       ...(made.gates ?? []).map(([m, port]) => cable(funnel!.id, 'hit', m.id, port)),
       ...made.wires.map(([a, ap, b, bp]) => cable(a.id, ap, b.id, bp)),
+      ...(four ? [cable(clock!.id, 'bar4', four.id, 'clk'), ...made.bars!.map(([m, port]) => cable(four.id, 'hit', m.id, port))] : []),
       cable(track.id, 'out', desk.id, 'in1'),
       cable(made.out.id, 'out', desk.id, 'in2'),
     ],

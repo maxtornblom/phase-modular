@@ -25,6 +25,8 @@ describe('normalizeSettings', () => {
     expect(s.uiScale).toBe(1.25);
     expect(s.showMeters).toBe(false);
     expect(s.autosave).toBe(true);
+    expect(s.checkUpdates).toBe(true);
+    expect(normalizeSettings({ checkUpdates: false }).checkUpdates).toBe(false);
   });
   it('defaults are self-consistent', () => {
     expect(normalizeSettings(DEFAULT_SETTINGS)).toEqual(DEFAULT_SETTINGS);

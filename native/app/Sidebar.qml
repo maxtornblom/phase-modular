@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Dialogs
+import QtQuick.Window
 
 // The left column: the views, a search field, a bar with an icon per group (your projects and saved sounds, the styles,
 // then every kind of module), and beside it what is in the group. A click on a module adds it in the middle of the rack, a drag places it.
@@ -295,14 +296,15 @@ Rectangle {
                         required property var modelData
                         objectName: "sbitem-" + modelData.type
                         readonly property real shotW: Math.min(root.shotWidth(modelData), col.width - 16)
-                        width: !root.pictures || root.wide[modelData.type] ? col.width : (col.width - 4) / 2
+                        width: !root.pictures || root.wide[modelData.type] ? col.width : Math.floor((col.width - 4) / 2)
                         height: root.pictures ? 142 : 34
                         Rectangle { anchors.fill: parent; radius: 10; color: m.containsMouse ? Theme.selected : Theme.panel; opacity: root.pictures || m.containsMouse ? 1 : 0; Behavior on color { ColorAnimation { duration: 90 } } }
-                        Image {
+                        Image { // (loaded at the very size it has on screen, on whole pixels: scaled any further it would be soft)
                             visible: root.pictures
-                            anchors.horizontalCenter: parent.horizontalCenter; y: 8 + (106 - height) / 2; width: item.shotW; height: width * 504 / (item.modelData.width || 200)
+                            width: Math.round(item.shotW); height: Math.round(item.shotW * 504 / (item.modelData.width || 200)); x: Math.round((item.width - width) / 2); y: 8 + Math.round((106 - height) / 2)
+                            sourceSize: Qt.size(Math.round(width * root.dots), Math.round(height * root.dots))
                             Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; border.color: Theme.light ? "#28000000" : "#2CFFFFFF" }
-                            source: root.pictures ? "panels/" + item.modelData.type + ".jpg" : ""; asynchronous: true; mipmap: true; smooth: true
+                            source: root.pictures ? "panels/" + item.modelData.type + ".jpg" : ""; asynchronous: true
                         }
                         Text {
                             x: root.pictures ? 4 : 8; width: parent.width - 2 * x; y: root.pictures ? 120 : 9; elide: Text.ElideRight
@@ -338,6 +340,7 @@ Rectangle {
     }
 
     // ---- a large picture beside the list while the mouse rests on a module ----
+    readonly property real dots: Screen.devicePixelRatio || 1
     property var look: null        // the module on show
     property real lookY: 0
     property var pointed: null
@@ -352,11 +355,18 @@ Rectangle {
     Rectangle {
         objectName: "module-look"
         visible: root.look !== null && root.visible
-        readonly property real shotH: Math.min(420, root.height - 60)
-        x: root.width + 4; y: Math.max(8, Math.min(root.height - height - 8, root.lookY - height / 2)); z: 50
+        readonly property real wide: root.look ? root.look.width || 200 : 200
+        readonly property int shotH: Math.round(Math.min(588, root.height - 40, (root.Window.width - root.width - 40) * 504 / wide))   // (a little larger than in the rack at 100 %)
+        x: root.width + 4; y: Math.round(Math.max(8, Math.min(root.height - height - 8, root.lookY - height / 2))); z: 50
         width: lookShot.width + 24; height: shotH + 24; radius: 16
         color: Theme.panel; border.width: 1; border.color: Theme.border
-        Image { id: lookShot; x: 12; y: 12; height: parent.shotH; width: height * (root.look ? root.look.width || 200 : 200) / 504; source: root.look ? "panels/" + root.look.type + ".jpg" : ""; mipmap: true }
+        Image { // (loaded at the size it is shown, so nothing is scaled a second time)
+            id: lookShot
+            objectName: "module-look-shot"
+            x: 12; y: 12; height: parent.shotH; width: Math.round(height * parent.wide / 504)
+            sourceSize: Qt.size(Math.round(width * root.dots), Math.round(height * root.dots))
+            source: root.look ? "panels/" + root.look.type + ".jpg" : ""
+        }
     }
     Rectangle { // how far down the list is
         visible: flick.contentHeight > flick.height

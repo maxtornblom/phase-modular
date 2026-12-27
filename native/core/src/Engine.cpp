@@ -405,6 +405,7 @@ struct Engine::Impl final : ModuleHost
     {
         uint32_t handle = 0;
         ModuleType type = ModuleType::unknown;
+        std::shared_ptr<ModuleScope> scope;
         std::shared_ptr<DrumsState> drums;
         std::shared_ptr<BassState> bass;
         std::shared_ptr<LeadState> lead;
@@ -1959,6 +1960,11 @@ struct Engine::Impl final : ModuleHost
                 lv = Live {};
                 lv.handle = cm.handle;
                 lv.type = ms.type;
+                if (const double sec = ModuleScope::columnSeconds(ms.type); sec > 0)
+                {
+                    lv.scope = std::make_shared<ModuleScope>(sec);
+                    lv.scope->setRate(sr);
+                }
                 if (ms.type == ModuleType::drums || cm.kind == NodeKind::drumvoice) lv.drums = std::make_shared<DrumsState>(cm.handle);
                 if (ms.type == ModuleType::bass || ms.type == ModuleType::acid) lv.bass = std::make_shared<BassState>(cm.handle);
                 if (cm.kind == NodeKind::drumseq) lv.drumseq = std::make_shared<DrumSeqState>(cm.handle);
@@ -2014,6 +2020,7 @@ struct Engine::Impl final : ModuleHost
                 if (cm.kind == NodeKind::multiseq) lv.multiseq = std::make_shared<MultiSeqState>(cm.handle);
                 if (cm.kind == NodeKind::plug || cm.kind == NodeKind::plugmod) lv.plug = makePlug(ms.type, cm.handle);
             }
+            cm.scope = lv.scope;
             compileModule(ms, lv, cm);
             g->modules.push_back(std::move(cm));
             snaps.push_back(&ms);
@@ -2923,6 +2930,8 @@ struct Engine::Impl final : ModuleHost
         {
             CompiledGraph& G = *current;
             modRenderSources(G, n, grid, frame);
+            for (CompiledModule& m : G.modules)
+                if (m.scope && m.adsr) m.scope->feed(m.buf, nullptr, n);
             float cut[kChunk], pitch[kChunk], side[kChunk];
             const bool resting = !transport.playing || freeGain < 1;
             if (resting)
@@ -3237,6 +3246,8 @@ struct Engine::Impl final : ModuleHost
                         if (m.stereoOut) for (int i = 0; i < n; ++i) m.bufR[i] *= freeRamp[i];
                     }
                 }
+                if (m.scope && m.type == ModuleType::duck) { if (m.extra) m.scope->feed(m.extra->tap(), nullptr, n); } // (how deep the dip is)
+                else if (m.scope && !m.adsr) m.scope->feed(m.buf, m.stereoOut && !m.pan && m.type != ModuleType::tremolo ? m.bufR : nullptr, n); // (auto-pan: left and right together would stand still)
                 // a panned source: split its mono render into L / R (the DSP classes stay mono)
                 if (m.pan && m.stereoOut && !m.strip) m.pan->apply(m.panPos, m.buf, m.bufR, n, grid);
             }
@@ -3354,6 +3365,8 @@ void Engine::prepare(double sampleRate, int maxBlock)
         for (auto& [id, lv] : I.live)
             if (lv.pad) lv.pad->setSpaceIR(ir);
     }
+    for (auto& [id, lv] : I.live)
+        if (lv.scope) lv.scope->setRate(sampleRate);
     I.reverbIRs.clear(); // reverb IRs depend on the sample rate too; re-set every convolver (not concurrent with process())
     for (auto& [id, lv] : I.live)
         for (int ch = 0; ch < 3; ++ch)
@@ -3447,6 +3460,19 @@ void Engine::moduleMeters(std::vector<std::pair<std::string, float>>& out) const
     out.clear();
     for (const auto& [id, lv] : impl->live)
         if (lv.compressor) out.emplace_back(id, lv.compressor->reduction());
+}
+
+uint64_t Engine::moduleScope(const std::string& id, size_t want, std::vector<std::pair<float, float>>& out) const
+{
+    out.clear();
+    const auto it = impl->live.find(id);
+    if (it == impl->live.end() || !it->second.scope) return 0;
+    const ModuleScope& s = *it->second.scope;
+    const uint64_t head = s.written();
+    const uint64_t n = std::min<uint64_t>({ want, head, ModuleScope::kColumns - 32 }); // (32: what may be written over while this reads)
+    out.resize((size_t) n);
+    for (uint64_t i = 0; i < n; ++i) s.column(head - n + i, out[(size_t) i].first, out[(size_t) i].second);
+    return head;
 }
 
 void Engine::stripPeaks(std::vector<StripPeak>& out)

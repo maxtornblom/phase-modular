@@ -42,6 +42,16 @@ Rectangle {
     property string laneSize: "M"
     property bool follow: true        // the view goes along with the playhead ...
     property bool strayed: false      // ... until the user scrolls away
+    // a part being moved by its head: its row, and where the head is held; the others make room
+    property int rowFrom: -1
+    property real rowY: 0
+    readonly property int rowTo: rowFrom < 0 ? -1 : clamp(Math.round((rowY + flick.contentY) / (laneH + laneGap)), 0, tracks.length - 1)
+    // the rows are made anew when parts come or go (undo, Random) and a section with every change: the hand then holds nothing, and hears
+    // no release either
+    readonly property string rowIds: tracks.map(t => t.id).join()
+    onRowIdsChanged: { rowFrom = -1; drag = null; band = null; draft = null }
+    onMarkersChanged: secDrag = null
+    function rowAt(i) { return rowFrom < 0 ? i : i === rowFrom ? rowTo : i > rowFrom && i <= rowTo ? i - 1 : i < rowFrom && i >= rowTo ? i + 1 : i }
     property string renaming: ""      // the section whose name is being typed
     property var secDrag: null        // a section border being dragged: {id, start, len, was}
     readonly property color bandFill: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
@@ -292,6 +302,10 @@ Rectangle {
 
     // ---- menus ----
     function barsMenu(title, list, now, run, g) { root.menuRequested([{ heading: title }].concat(list.map(b => ({ label: b === 0 ? "Off" : b + (b === 1 ? " bar" : " bars"), checked: b === now, run: () => run(b) }))), g.x, g.y) }
+    /** `none`: [what no colour of its own is called, the colour that is seen then or null]. */
+    function colorMenu(title, none, now, run, g) {
+        root.menuRequested([{ heading: title }].concat([[none[0], null]].concat(root.ownColors).map(c => ({ label: c[0], swatch: c[1] || none[1], checked: (now || null) === c[1], run: () => run(c[1]) }))), g.x, g.y)
+    }
     function variationMenu(track, c, refs, g) {
         const t = trackOf(track), items = [{ heading: "Variation" }]
         for (const a of ["subtle", "medium", "wild"]) items.push({ label: "New: " + a, run: () => root.engine.act("song.addVariationToClips", [refs, a]) })
@@ -314,6 +328,7 @@ Rectangle {
             { label: "Fade out…", hint: c.fadeOut ? c.fadeOut + " bars" : "", disabled: !vary, run: () => root.barsMenu("Fade out", lens, c.fadeOut || 0, b => root.engine.act("song.setClipsFade", [refs, { fadeOut: b }]), g) },
             { label: "Fade curve…", disabled: !vary || !(c.fadeIn || c.fadeOut), run: () => root.menuRequested([{ heading: "Fade curve" }].concat([["linear", "Straight"], ["slow", "Slow start"], ["fast", "Fast start"]].map(cv => ({ label: cv[1], checked: (c.fadeCurve || "linear") === cv[0], run: () => root.engine.act("song.setClipsFade", [refs, { curve: cv[0] }]) }))), g.x, g.y) },
             { sep: true },
+            { label: "Colour…", run: () => root.colorMenu(n > 1 ? "Colour of " + n + " clips" : "Colour of this clip", ["As its track", n > 1 ? null : t.color], c.color, col => root.engine.act("song.setClipsColor", [refs, col]), g) },
             { label: "Loop these bars", run: () => root.engine.act("song.setLoop", [{ start: c.start, len: c.len }]) },
             { label: "Automate a knob…", run: () => picker.openAt(g.x, g.y, t.label) },
             { label: "Go to source", run: () => root.goToSource(track) },
@@ -331,6 +346,7 @@ Rectangle {
             { label: "Automate a knob…", run: () => picker.openAt(g.x, g.y, t.label) }], g.x, g.y)
     }
     function headMenu(t, g, lanes) {
+        const at = root.tracks.findIndex(x => x.id === t.id)
         root.menuRequested([{ heading: t.label },
             { label: lanes && lanes.any ? "Show the level's lane" : "Automate the level", disabled: !lanes, run: () => lanes.reveal("level") },
             { label: "On", checked: !t.off, run: () => root.engine.act("toggleTrackOff", [t.id]) },
@@ -341,16 +357,20 @@ Rectangle {
             { label: "Automate a knob…", run: () => picker.openAt(g.x, g.y, t.label) },
             { label: "Go to source", run: () => root.goToSource(t.id) },
             { sep: true },
+            { label: "Move up", hint: "or drag it", disabled: at <= 0, run: () => root.engine.act("song.moveTrack", [t.id, at - 1]) },
+            { label: "Move down", disabled: at >= root.tracks.length - 1, run: () => root.engine.act("song.moveTrack", [t.id, at + 1]) },
+            { label: "Usual order", disabled: !root.arr.ownOrder, run: () => root.engine.act("song.resetTrackOrder", []) },
+            { sep: true },
             { label: "Small lanes", checked: root.laneSize === "S", run: () => { root.laneSize = "S"; root.saveView() } },
             { label: "Medium lanes", checked: root.laneSize === "M", run: () => { root.laneSize = "M"; root.saveView() } },
             { label: "Large lanes", checked: root.laneSize === "L", run: () => { root.laneSize = "L"; root.saveView() } }], g.x, g.y)
     }
-    readonly property var sectionColors: [["None", null], ["Red", "#ff6b6b"], ["Orange", "#ff9f45"], ["Yellow", "#ffd166"], ["Green", "#6fcf7c"], ["Blue", "#4db6e8"], ["Purple", "#b388ff"]]
+    readonly property var ownColors: [["Red", "#ff6b6b"], ["Orange", "#ff9f45"], ["Yellow", "#ffd166"], ["Green", "#6fcf7c"], ["Blue", "#4db6e8"], ["Purple", "#b388ff"]]
     function sectionMenu(s, g) {
         const len = s.len + (s.len === 1 ? " bar" : " bars"), first = markers.length > 0 && markers[0].id === s.id
         root.menuRequested([{ heading: s.name + " · " + len },
             { label: "Rename", hint: "double-click", run: () => root.renaming = s.id },
-            { label: "Colour…", run: () => root.menuRequested([{ heading: "Colour of " + s.name }].concat(root.sectionColors.map(c => ({ label: c[0], checked: (s.color || null) === c[1], run: () => root.engine.act("song.setSectionColor", [s.id, c[1]]) }))), g.x, g.y) },
+            { label: "Colour…", run: () => root.colorMenu("Colour of " + s.name, ["None", null], s.color, col => root.engine.act("song.setSectionColor", [s.id, col]), g) },
             { label: "Length…", hint: len, disabled: s.empty, run: () => root.barsMenu("Length of " + s.name, [1, 2, 4, 8, 12, 16, 24, 32], s.len, b => root.engine.act("song.setSectionBars", [s.id, b]), g) },
             { sep: true },
             { label: "Duplicate", disabled: s.empty, run: () => root.engine.act("song.duplicateSection", [s.id]) },
@@ -501,7 +521,15 @@ Rectangle {
             onZoomRequested: (f) => root.zoomAt(f, flick.width / 2)
         }
 
+        Timer { // a part held at the edge brings the rows beyond it into view
+            interval: 16; repeat: true; running: root.rowFrom >= 0
+            onTriggered: {
+                const over = root.rowY < -6 ? -1 : root.rowY + root.laneH > heads.height + 6 ? 1 : 0
+                if (over) flick.contentY = root.clamp(flick.contentY + over * 7, 0, Math.max(0, flick.contentHeight - flick.height))
+            }
+        }
         Item { // lane labels, fixed on the left (they scroll up and down with the lanes)
+            id: heads
             x: 0; y: root.overviewH + root.headH; width: root.labelW; height: parent.height - y; clip: true
             Repeater {
                 model: root.tracks.length
@@ -511,8 +539,12 @@ Rectangle {
                     readonly property var t: root.tracks[index] || root.noTrack
                     readonly property var fader: t.fader || null
                     objectName: "track-head"
-                    x: 0; y: index * (root.laneH + root.laneGap) - flick.contentY
-                    width: root.labelW - 6; height: root.laneH; radius: 10; color: Theme.panel
+                    readonly property bool held: root.rowFrom === index
+                    x: 0; y: held ? root.rowY : root.rowAt(index) * (root.laneH + root.laneGap) - flick.contentY
+                    z: held ? 2 : 0
+                    Behavior on y { enabled: root.rowFrom >= 0 && !head.held; NumberAnimation { duration: 110; easing.type: Easing.OutQuad } }
+                    width: root.labelW - 6; height: root.laneH; radius: 10; color: held ? Theme.surface : Theme.panel
+                    border.width: held ? 1 : 0; border.color: Theme.accent
                     readonly property bool roomy: height >= 48
 
                     // the level is a knob value of the part (or of its mixer)
@@ -539,9 +571,25 @@ Rectangle {
                         function onMeterTick() { const p = root.engine.playing ? root.engine.channelPeak(head.t.id) : Qt.point(0, 0); meter.l = p.x; meter.r = p.y }
                     }
                     MouseArea {
+                        id: headMouse
                         anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        preventStealing: true
+                        cursorShape: head.held ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                        // up or down: the part goes to another place in the list
+                        property real downY; property real grab; property string id
+                        property bool moved: false
+                        onPressed: (m) => { moved = false; grab = m.y; downY = mapToItem(heads, m.x, m.y).y; id = head.t.id }
+                        onPositionChanged: (m) => {
+                            if (!(m.buttons & Qt.LeftButton)) return
+                            const y = mapToItem(heads, m.x, m.y).y
+                            if (!moved && Math.abs(y - downY) > 6 && root.tracks.length > 1) { moved = true; root.rowY = y - grab; root.rowFrom = head.index }
+                            if (moved) root.rowY = root.clamp(y - grab, -root.laneH * 0.6, heads.height - root.laneH * 0.4)
+                        }
+                        onReleased: { const from = root.rowFrom, to = root.rowTo; if (from < 0) return; if (to !== from && head.t.id === id) root.engine.act("song.moveTrack", [id, to]); root.rowFrom = -1 }
+                        onCanceled: root.rowFrom = -1
                         onClicked: (m) => {
                             root.forceActiveFocus()
+                            if (moved) return
                             if (m.button === Qt.RightButton) { const g = mapToItem(null, m.x, m.y); root.headMenu(head.t, g, head.fader ? headLanes : null) }
                             else root.selectAll(head.t.id)
                         }
@@ -676,7 +724,9 @@ Rectangle {
                     readonly property var source: root.lanes[modelData.id] || []
                     onSourceChanged: { const k = JSON.stringify(source); if (k !== clipsKey) { clipsKey = k; clips = JSON.parse(k) } }
                     objectName: "lane"
-                    x: 0; y: root.headH + index * (root.laneH + root.laneGap)
+                    x: 0; y: root.headH + root.rowAt(index) * (root.laneH + root.laneGap)
+                    z: root.rowFrom === index ? 1 : 0
+                    Behavior on y { enabled: root.rowFrom >= 0; NumberAnimation { duration: 110; easing.type: Easing.OutQuad } }
                     width: root.contentW; height: root.laneH
                     opacity: root.arr.enabled ? modelData.off ? 0.45 : 1 : 0.55
 
@@ -687,8 +737,10 @@ Rectangle {
                             x: Math.round(modelData.start * root.px); y: 3
                             width: Math.max(1, Math.round((modelData.start + modelData.len) * root.px) - 1 - x); height: lane.height - 6
                             radius: Math.min(7, width / 3)
-                            color: Qt.rgba(lane.tint.r, lane.tint.g, lane.tint.b, modelData.variant ? 0.36 : 0.22)
-                            border.width: 1; border.color: Qt.rgba(lane.tint.r, lane.tint.g, lane.tint.b, modelData.variant ? 0.7 : 0.45)
+                            readonly property color dye: modelData.color || lane.tint   // (a colour of its own is a little stronger: it was chosen to be seen)
+                            objectName: "clip-body"
+                            color: Qt.rgba(dye.r, dye.g, dye.b, (modelData.variant ? 0.36 : 0.22) + (modelData.color ? 0.1 : 0))
+                            border.width: 1; border.color: Qt.rgba(dye.r, dye.g, dye.b, modelData.variant || modelData.color ? 0.7 : 0.45)
                         }
                     }
                     ClipContent {
@@ -704,6 +756,7 @@ Rectangle {
                             required property var modelData
                             readonly property bool selected: root.sel[root.keyOf(lane.modelData.id, modelData)] === true
                             readonly property bool hot: root.hover !== null && root.hover.track === lane.modelData.id && root.hover.start === modelData.start
+                            readonly property color dye: modelData.color || lane.tint
                             readonly property string name: root.variantName(lane.modelData.id, modelData.variant)
                             x: Math.round(modelData.start * root.px); y: 3; width: Math.max(1, Math.round((modelData.start + modelData.len) * root.px) - 1 - x); height: lane.height - 6
                             Rectangle { // the name of the variation; over the hits only where there is no line for it
@@ -713,7 +766,7 @@ Rectangle {
                                 color: Qt.rgba(Theme.panel.r, Theme.panel.g, Theme.panel.b, 0.72)
                                 Text { id: nameT; x: 5; width: parent.width - 8; anchors.verticalCenter: parent.verticalCenter; text: clip.name; color: Theme.text; elide: Text.ElideRight; font.pixelSize: 10; font.weight: Font.DemiBold }
                             }
-                            Rectangle { anchors.fill: parent; radius: Math.min(7, clip.width / 3); color: "transparent"; visible: clip.selected || clip.hot; border.width: clip.selected ? 2 : 1; border.color: clip.selected ? Theme.text : Qt.rgba(lane.tint.r, lane.tint.g, lane.tint.b, 0.9) }
+                            Rectangle { anchors.fill: parent; radius: Math.min(7, clip.width / 3); color: "transparent"; visible: clip.selected || clip.hot; border.width: clip.selected ? 2 : 1; border.color: clip.selected ? Theme.text : Qt.rgba(clip.dye.r, clip.dye.g, clip.dye.b, 0.9) }
                             Repeater { // the fade corners
                                 model: clip.hot && lane.modelData.canVary && clip.width > 30 ? ["in", "out"] : []
                                 Rectangle {
@@ -1196,6 +1249,7 @@ Rectangle {
                                 root.secDrag = null
                                 if (s && s.len !== s.was) { root.sel = ({}); root.engine.act("song.setSectionBars", [s.id, s.len]) }
                             }
+                            onCanceled: root.secDrag = null
                             onDoubleClicked: (m) => { if (m.button === Qt.LeftButton && !edge) root.renaming = sec.modelData.id }
                             Tip { text: secM.edge ? "Drag to make it longer or shorter" : sec.modelData.name + ": double-click to rename, right-click for more"; shown: secM.containsMouse && !secM.pressed }
                         }

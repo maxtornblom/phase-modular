@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 BIN=${BIN:-native/build/app/phase}
 LOGIC=--logic=native/app/data/logic.js
-export QT_QPA_PLATFORM=offscreen
+export QT_QPA_PLATFORM=offscreen ALSA_CONFIG_PATH=/dev/null PIPEWIRE_REMOTE=none   # (and not a sound from the speakers)
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 n=0
 check() { # number, name, expected text in the output, args... (each check has its own empty settings folder)
@@ -14,9 +14,9 @@ check() { # number, name, expected text in the output, args... (each check has i
   local out; out=$(XDG_CONFIG_HOME="$TMP/$id" XDG_DATA_HOME="$TMP/$id" timeout 120 "$BIN" "$LOGIC" "$@" 2>&1); local code=$?
   if [ $code -eq 0 ] && grep -qE -- "$want" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name (exit $code)"; echo "$out" | tail -8; fi >"$TMP/$id.txt"
 }
-run() { # three at a time, reported in order at the end
+run() { # three at a time (JOBS=4 for four), reported in order at the end
   n=$((n + 1))
-  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-3}" ]; do wait -n; done
   check "$(printf %02d $n)" "$@" &
 }
 run "engine, files, autosave, export, notes, saved racks" "saved rack added" --check
@@ -34,7 +34,10 @@ run "acid panel: dial, switches, wave" "acid panel: all ok" --acid-test --fresh
 run "module panels: knob, slider, switch, selector, step cells" "panels: all ok" --panel-test --fresh
 run "top bar, random panel, module groups: clicks" "topbar: all ok" --topbar-test --fresh --size=1400x860
 run "window: sound display switch, left column, views, voice buttons" "gui: all ok" --gui-test --fresh --sidebar=open
+run "tips stand beside what they are about, the module pictures are sharp" "tips: all ok" --tip-test --fresh --no-autosave --size=1500x950 --sidebar=open
 export PHASE_AUDITION_LOG=1 QT_ASSUME_STDERR_HAS_CONSOLE=1
+run "update: button, dialog, never asked in a test" "update: all ok" --update-test --fresh --no-autosave
+run "update: this program says that it starts" "^PHASE [0-9.]+ ok" --selftest
 run "random: candidates heard, their roles mixed to about -14 LUFS" "mix kick .* hats .* bass .*whole -1[345]" "--render=$TMP/takes" --genres=minimal --takes=1 --bars=1 --seed=5 --audition=2
 wait
 cat "$TMP"/*.txt

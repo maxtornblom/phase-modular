@@ -99,7 +99,7 @@ export function regeneratePattern(m: ModuleState, rng: Rng, tonal?: Tonal): Modu
 const LOW_KICK = ['detroit', 'berlin', 'industrial', 'acid', 'trance', 'electro', 'hardtechno'];
 
 /** How much longer a generated kick rings than the style's range says; some styles (tech house, house, psytrance...) take theirs as written. */
-const ring = (g: Genre): number => (['techhouse', 'hardgroove', 'house', 'psytrance', 'dubtechno'].includes(g.family ?? g.id) ? 1 : 1.35);
+const ring = (g: Genre): number => (['techhouse', 'hardgroove', 'house', 'psytrance', 'dubtechno', 'dubstep', 'nudisco', 'triphop', 'krautrock'].includes(g.family ?? g.id) ? 1 : 1.35);
 
 export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
   const R = (a: number, b: number) => r2(rng.range(a, b));
@@ -248,11 +248,29 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
       break;
   }
   if ((g.family ?? g.id) === 'krautrock') {
-    // tight steps (no random note dropping), with slow structured change over several bars
-    if (m.type === 'drums') Object.assign(p, { prob: 0, variation: R(0.2, 0.35), hatDecay: R(0.05, 0.2), percTune: R(0.3, 0.8) });
-    if (m.type === 'bass') Object.assign(p, { prob: 0, variation: R(0.1, 0.2) });
-    if (m.type === 'lead') Object.assign(p, { prob: 0, variation: R(0.25, 0.4), modDepth: R(0, 0.06) });
-    if (m.type === 'lfo') Object.assign(p, { shape: rng.pick(['sine', 'triangle']), rate: rng.pick(['16', '32']), depth: R(0.2, 0.5) });
+    // machines play this: every hit and every note as written, short and dry, bar after bar. The tune is in the middle, the hiss stays away
+    const stiff = g.character === 'robot' || g.character === 'wood';
+    if (m.type === 'drums' || m.type === 'drumseq') Object.assign(p, { prob: 0, variation: 0, density: 0.95 });
+    if (m.type === 'drums') Object.assign(p, {
+      kickTune: R(47, 57), kickDrive: R(0, 0.1), snareTone: R(0.05, 0.25), hatDecay: R(0.05, 0.16), hatTone: R(0.05, 0.3), percTune: R(0.55, 0.85),
+      snareLevel: R(0.6, 0.72), hatLevel: R(0.6, 0.75), ohhLevel: R(0.4, 0.5), percLevel: g.character === 'wood' ? R(0.6, 0.75) : R(0.38, 0.5),
+    });
+    if (m.type === 'bass') Object.assign(p, { prob: 0, variation: 0, sub: R(0.2, 0.45), level: ['running', 'arpbass'].includes(String(p.style)) ? R(0.48, 0.58) : R(0.6, 0.72), cutoff: Math.round(Math.min(2400, Number(p.cutoff) * 1.3)) });
+    if (m.type === 'lead') {
+      // a long note sings: a light, steady vibrato
+      const sings = p.mode === 'melody';
+      Object.assign(p, {
+        prob: 0, variation: 0, octave: p.mode === 'riff' ? 4 : rng.pick([4, 5]), wave2: rng.pick(['none', 'none', 'square', 'saw']), detune: R(3, 9), cutoff: Math.round(rng.range(4000, 7500)), res: R(0, 4), envAmt: R(0.2, 0.45), fmAmt: 0,
+        level: sings ? R(0.4, 0.5) : R(0.45, 0.58), modDest: 'pitch', modRate: R(5, 6), modDepth: sings ? R(0.2, 0.4) : 0, ...(sings ? { attack: R(0.008, 0.03), sustain: R(0.55, 0.8), release: R(0.15, 0.4) } : {}),
+      });
+    }
+    // the strings of the time: one chord, wide open, without a hall behind it
+    if (m.type === 'pad') Object.assign(p, { voicing: rng.pick(['triad', 'triad', 'triad', 'seventh']), wave: rng.pick(['saw', 'saw', 'square']), detune: R(5, 12), attack: p.movement === 'stab' ? 0.01 : R(0.15, 0.6), release: p.movement === 'stab' ? R(0.12, 0.3) : R(0.4, 1.2), cutoff: Math.round(rng.range(3000, 6000)), octave: rng.pick([3, 4, 4]), res: R(0, 2), chorus: R(0.1, 0.25), space: R(0.08, 0.25), level: R(0.32, 0.46) });
+    if (m.type === 'warmwash') Object.assign(p, { mode: 'ensemble', rate: R(0.3, 0.5), depth: R(0.4, 0.7), fbk: 0, tube: R(0.05, 0.2), mix: R(0.5, 0.7) });
+    // a filter that jumps to another place on every eighth, or one that opens and closes over two bars
+    if (m.type === 'lfo') Object.assign(p, stiff ? { shape: 'random', rate: rng.pick(['0.5', '1']), depth: R(0.2, 0.35) } : { shape: rng.pick(['sine', 'triangle']), rate: '8', depth: R(0.25, 0.45) });
+    if (m.type === 'delay') Object.assign(p, { time: rng.pick(['0.5', '0.75', '1']), feedback: R(0.25, 0.42), tone: Math.round(rng.range(1800, 3200)), wow: R(0.15, 0.35), tapedrive: R(0.1, 0.25), mix: R(0.18, 0.3), pingpong: rng.chance(0.5) });
+    if (m.type === 'reverb') Object.assign(p, { size: R(0.8, 1.6), damp: R(0.4, 0.7), mix: R(0.12, 0.22) });
   }
   if ((g.family ?? g.id) === 'dub') {
     // long, regenerating echoes and a wet space; the bass stays tight under them
@@ -317,6 +335,33 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     if (m.type === 'eq') Object.assign(p, { low: R(-3, -1), mid: R(0.5, 2.5), freq: Math.round(rng.range(380, 480)), high: R(-3, -1) });
     if (m.type === 'delay') Object.assign(p, { time: '0.75', feedback: R(0.58, 0.74), tone: R(1800, 3200), mix: R(0.5, 0.62), pingpong: true });
     if (m.type === 'reverb') Object.assign(p, { size: R(5, 7.5), damp: R(0.45, 0.7), mix: R(0.45, 0.58) });
+  }
+  if ((g.family ?? g.id) === 'dubstep') {
+    // few hits, each with weight, and a dark room behind them; the bass holds its notes for the wobble
+    if (m.type === 'drums') Object.assign(p, { prob: R(0, 0.1), variation: R(0.1, 0.25), kickTune: R(44, 54), kickDrive: R(0.1, 0.35), snareTone: R(0.25, 0.5), hatTone: R(0.3, 0.55), hatLevel: R(0.5, 0.65), ohhLevel: R(0.4, 0.55), snareLevel: R(0.7, 0.85), clapLevel: R(0.5, 0.65) });
+    if (m.type === 'bass') Object.assign(p, { density: R(0.75, 0.9), prob: 0, variation: R(0, 0.05), glide: R(0.02, 0.06) });
+    if (m.type === 'pad') Object.assign(p, { voicing: 'seventh', wave: rng.pick(['saw', 'square']), octave: 3, attack: 0.01, release: R(0.5, 1), cutoff: Math.round(rng.range(600, 1300)), space: R(0.6, 0.85), level: R(0.34, 0.44) });
+    if (m.type === 'delay') Object.assign(p, { time: rng.pick(['0.75', '1.5']), feedback: R(0.5, 0.68), tone: R(1500, 3000), mix: R(0.3, 0.45), pingpong: true });
+    if (m.type === 'reverb') Object.assign(p, { size: R(4, 7), damp: R(0.5, 0.75) });
+  }
+  if ((g.family ?? g.id) === 'nudisco') {
+    // a round, popping bass, chords as open as the filter lets them be
+    if (m.type === 'drums') Object.assign(p, { kickTune: R(46, 56), kickDrive: R(0.05, 0.2), hatTone: R(0.5, 0.75), clapLevel: R(0.75, 0.9), prob: R(0, 0.1), variation: R(0.1, 0.3) });
+    if (m.type === 'bass') Object.assign(p, { density: R(0.75, 0.88), decay: R(0.1, 0.22), envAmt: R(0.45, 0.75) });
+    if (m.type === 'pad') Object.assign(p, { voicing: rng.pick(['seventh', 'seventh', 'ninth']), wave: rng.pick(['saw', 'square']), octave: rng.pick([3, 4]), attack: 0.01, release: R(0.14, 0.32), cutoff: Math.round(rng.range(2600, 5500)), chorus: R(0.3, 0.6), space: R(0.15, 0.35), level: R(0.38, 0.48) });
+    if (m.type === 'lowpass') Object.assign(p, { cutoff: Math.round(rng.range(1600, 2600)), res: R(2, 6) });
+    if (m.type === 'reverb') Object.assign(p, { size: R(1.4, 2.4), mix: R(0.2, 0.32) });
+    if (m.type === 'duck') Object.assign(p, { depth: R(0.35, 0.6) });
+    if (m.type === 'lead') p.cutoff = Math.round(rng.range(2500, 6000));
+  }
+  if ((g.family ?? g.id) === 'triphop') {
+    // a tired drummer, a bass that lets its notes ring, dark ninths
+    if (m.type === 'drums') Object.assign(p, { prob: 0.05, variation: R(0.1, 0.25), kickTune: R(42, 52), kickDrive: R(0.15, 0.35), hatTone: R(0.2, 0.45), hatLevel: R(0.5, 0.65), snareLevel: R(0.6, 0.75) });
+    if (m.type === 'bass') Object.assign(p, { density: R(0.7, 0.85), prob: 0, decay: R(0.4, 0.8) });
+    if (m.type === 'pad') Object.assign(p, { voicing: rng.pick(['seventh', 'ninth', 'ninth']), wave: rng.pick(['triangle', 'triangle', 'saw']), octave: 3, attack: R(0.05, 0.3), release: R(0.8, 2), cutoff: Math.round(rng.range(700, 1700)), level: R(0.4, 0.5) });
+    if (m.type === 'lead') Object.assign(p, { octave: 4, cutoff: Math.round(rng.range(900, 2400)) });
+    if (m.type === 'delay') Object.assign(p, { time: rng.pick(['0.75', '1']), feedback: R(0.35, 0.5), tone: R(1500, 2800) });
+    if (m.type === 'reverb') Object.assign(p, { size: R(2, 3.5), damp: R(0.5, 0.7) });
   }
   if (isHardstyle(g)) {
     // everything at full weight, every time: nothing is dropped, nothing is polite

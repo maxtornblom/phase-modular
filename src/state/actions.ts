@@ -4,6 +4,7 @@ import { finish, settle } from '../core/generate/finish';
 import { randomParams, randomizeModule as freshModule, regeneratePattern } from '../core/generate/params';
 import { addVoice, rhythmsOf, soloVoice, voiceOf, type VoicePart } from '../core/generate/voices';
 import { applyMix, balance, mixStems, trim, type MixGains, type StemLevel } from '../core/generate/mixdown';
+import { characterBeside, characterOf, charactersFor, isKraut } from '../core/generate/characters';
 import { addPartSetup, buildSetup, factoryPreset, rerollPart, tonalOf } from '../core/generate/setup';
 import { keepBody } from '../core/generate/sounds';
 import { GENRES, getGenre } from '../core/genres';
@@ -14,6 +15,7 @@ import { FX, STRIP, copyChannels, keepChannels, mixerWith, rackIds, rackName, wi
 import { cableKey, createEmptyPatch, createModule, newId } from '../core/patch';
 import { canLead, deskOf, dissolvePart } from '../core/parts';
 import { Rng } from '../core/rng';
+import { orderAfter } from '../core/trackOrder';
 import { pruneSong, remapSongIds } from '../core/song';
 import type { DrumLane, MasterState, ModuleState, ModuleType, ParamValue, Patch, PortRef, Rack, Song, Variant, ViewState } from '../core/types';
 import { getRackView, rackOf, setRackView, type RackView } from './rackView';
@@ -66,14 +68,14 @@ function mixerAfter(p: Patch, modules: ModuleState[], cables: Patch['cables']): 
 function inRack(p: Patch, rack: RackView, fn: (sub: Patch) => Patch): Patch {
   const mine = (m: ModuleState) => rackOf(m) === rack;
   const ids = new Set(p.modules.filter(mine).map((m) => m.id));
-  const r = fn({ ...p, modules: p.modules.filter(mine), cables: p.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module)) });
+  const { trackOrder: _order, ...r } = fn({ ...p, modules: p.modules.filter(mine), cables: p.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module)) });
   const tag = (m: ModuleState): ModuleState => {
     const { rack: _r, ...rest } = m;
     return rack === 'main' ? rest : { ...rest, rack };
   };
   const modules = [...p.modules.filter((m) => !mine(m)), ...r.modules.map(tag)];
   const cables = [...p.cables.filter((c) => !ids.has(c.from.module) && !ids.has(c.to.module)), ...r.cables];
-  return { ...r, racks: p.racks, ...(p.firstRack ? { firstRack: p.firstRack } : {}), notes: p.notes, mixer: mixerAfter(p, modules, cables), song: pruneSong(p.song, new Set(modules.map((m) => m.id))), modules, cables };
+  return { ...r, racks: p.racks, ...(p.firstRack ? { firstRack: p.firstRack } : {}), ...orderAfter(p.trackOrder, p.modules, modules), notes: p.notes, mixer: mixerAfter(p, modules, cables), song: pruneSong(p.song, new Set(modules.map((m) => m.id))), modules, cables };
 }
 
 /** True for the modules of the master chain rack (MASTER IN, MASTER OUT and the effects between). */
@@ -225,10 +227,13 @@ export function resetChannel(id: string) {
 
 const isStructural = (m: ModuleState, key: string) => STRUCTURAL[m.type]?.includes(key) ?? false;
 
+/** The style a module is rolled in: that of the patch, in the character its rack has (krautrock). */
+const styleOf = (p: Patch, m: ModuleState) => characterOf(p, getGenre(p.genre), rackOf(m));
+
 /** A new sound and pattern for a module; its place in the mix stays. */
 function randomizeOne(m: ModuleState, p: Patch, rng: Rng): ModuleState {
   if (m.locked) return m;
-  const g = getGenre(p.genre);
+  const g = styleOf(p, m);
   const next = freshModule(m, g, rng);
   const params = keepBody(p, m, settle(m, next.params, g, rng));
   return { ...next, params, ...(canLead(m) && next.pattern ? { pattern: regeneratePattern(next, rng, tonalOf(p)) } : {}) };
@@ -236,7 +241,7 @@ function randomizeOne(m: ModuleState, p: Patch, rng: Rng): ModuleState {
 
 /** Re-roll a random share of the (non-structural, numeric) knobs; cables, pattern and discrete choices stay. */
 function nudgeKnobs(m: ModuleState, p: Patch, share: number, rng: Rng): ModuleState {
-  const g = getGenre(p.genre);
+  const g = styleOf(p, m);
   const fresh = keepBody(p, m, settle(m, randomParams(m, g, rng), g, rng));
   const params = { ...m.params };
   for (const [k, v] of Object.entries(fresh)) {
@@ -283,6 +288,9 @@ export function randomKnobs() {
   });
 }
 
+/** Krautrock: the character of the other racks, for the first part of an empty one. */
+const besideOf = (rack: RackView) => characterBeside(store.get().patch, getGenre(store.get().patch.genre), rack, true);
+
 export type PartMode = 'replace' | 'add' | 'solo';
 export const PART_TYPES: ModuleType[] = ['drums', 'bass', 'lead', 'pad', 'sequencer'];
 const SOURCE_SET = new Set<ModuleType>(PART_TYPES);
@@ -319,15 +327,16 @@ function soloPatch(p: Patch, keep: ModuleType): Patch {
 
 /** Part buttons: REPLACE re-rolls the part, ADD layers a second one, SOLO keeps only this part. Locked modules are never re-rolled. */
 export function rollPart(type: ModuleType, mode: PartMode, rack: RackView = currentRack()) {
+  const beside = besideOf(rack);
   store.updatePatch((whole) => inRack(whole, rack, (p) => {
     const rng = new Rng();
     let base = mode === 'solo' ? soloPatch(p, type) : p;
     const existing = base.modules.filter((m) => partOf(m.type) === type);
-    if (existing.length === 0) return addPartSetup(base, type, rng);
+    if (existing.length === 0) return addPartSetup(base, type, rng, beside);
     if (mode === 'add') {
       // a second copy of the part's main module; a part played the modular way (no module of that type) gets a new standard one
       const own = existing.filter((m) => m.type === type);
-      if (own.length === 0) return addPartSetup(base, type, rng);
+      if (own.length === 0) return addPartSetup(base, type, rng, beside);
       const src = own[own.length - 1];
       const copy = randomizeOne({ ...src, id: newId(type), ...freeSpot(base.modules, src.type, src.x, src.y, src.rack), locked: false }, base, rng);
       const desk = canLead(src) ? deskOf(base, src) : undefined;
@@ -339,7 +348,7 @@ export function rollPart(type: ModuleType, mode: PartMode, rack: RackView = curr
       if (desk) extra.push(...base.cables.filter((c) => c.from.module === desk.id).map((c) => ({ ...c, id: newId('c'), from: { module: copy.id, port: 'out' } })));
       return { ...base, modules: [...base.modules, copy], cables: [...base.cables, ...extra] };
     }
-    const g = getGenre(base.genre);
+    const g = characterOf(base, getGenre(base.genre));
     let next: Patch = { ...base, modules: base.modules.map((m) => (partOf(m.type) === type && !canLead(m) ? randomizeOne(m, base, rng) : m)) };
     // a bass or a lead may come back with other modules
     for (const m of existing) if (canLead(m)) next = rerollPart(next, m.id, g, rng, (x) => randomizeOne(x, { ...next, cables: [] }, rng));
@@ -574,7 +583,7 @@ const respectsHarmonyLock = (p: Patch) => (getSettings().randomizeRespectsHarmon
 function rolled(whole: Patch, genre: string | undefined, seed?: number, gains?: MixGains): Patch {
   let made: Song | undefined;
   const next = inRack(whole, currentRack(), (p) => {
-    const rack = buildSetup(p, genre ?? p.genre, new Rng(seed), [], respectsHarmonyLock(whole));
+    const rack = buildSetup(p, genre ?? p.genre, new Rng(seed), [], respectsHarmonyLock(whole), whoseTurn(whole, genre ?? whole.genre)?.is);
     const r = gains ? applyMix(rack, gains) : rack;
     made = r.song;
     return r;
@@ -596,6 +605,24 @@ interface NextRoll {
 }
 const nextRolls = new Map<string, NextRoll>();
 const turns = new Map<string, number>(); // presses per style: a take is used once
+// Krautrock: all takes made for one press are the same character. (Heard against each other, the slow and the wooden one never win.)
+const whose = new Map<string, number>();
+const latest = new Map<string, string>(); // the character of the last press
+/** The character of the next press: what goes on playing says it, else it is drawn, and never the one of the press before. `is`: as
+ *  buildSetup takes it. */
+function whoseTurn(p: Patch, genre: string): { id: string; is: number | string } | undefined {
+  const g = getGenre(genre);
+  if (!isKraut(g)) return undefined;
+  const beside = characterBeside(p, g, currentRack());
+  if (beside) return { id: beside, is: beside };
+  if (!whose.has(genre)) whose.set(genre, Math.random());
+  const pool = charactersFor(g, respectsHarmonyLock(p) ? p.scale : undefined);
+  let at = Math.floor(whose.get(genre)! * pool.length);
+  if (pool[at].id === latest.get(genre)) at = (at + 1) % pool.length;
+  return { id: pool[at].id, is: (at + 0.5) / pool.length };
+}
+/** The next press gets another character: at least one place further in the row of six, and not all the way round. */
+const nextTurn = (genre: string) => whose.has(genre) && whose.set(genre, (whose.get(genre)! + 1 / 6 + (Math.random() * 4) / 6) % 1);
 
 /** What the next Random of this style depends on ('' = nothing to audition: the free-form styles have no rules to judge by). */
 export function auditionKey(genre?: string): string {
@@ -606,7 +633,7 @@ export function auditionKey(genre?: string): string {
   const kept = p.modules.filter((m) => rackOf(m) === rack && m.locked);
   const ids = new Set(kept.map((m) => m.id));
   const cables = p.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module));
-  return JSON.stringify([g, g === p.genre ? p.bpm : 0, rack, kept, cables, respectsHarmonyLock(p) ? [p.key, p.scale, p.harmony] : 0, p.master]);
+  return JSON.stringify([g, g === p.genre ? p.bpm : 0, rack, kept, cables, respectsHarmonyLock(p) ? [p.key, p.scale, p.harmony] : 0, p.master, ...(isKraut(getGenre(g)) ? [whoseTurn(p, g)!.is] : [])]);
 }
 
 /** The style to audition next: the one about to be pressed, the current one, then the others. null = all are ready. */
@@ -661,15 +688,19 @@ export function randomizeAll(genre?: string) {
   const id = genre ?? store.get().patch.genre;
   const ready = nextRolls.get(id);
   const take = ready && ready.key === auditionKey(genre) ? ready : undefined;
+  const who = whoseTurn(store.get().patch, id);
   nextRolls.delete(id);
   turns.set(id, (turns.get(id) ?? 0) + 1);
   store.updatePatch((whole) => rolled(whole, genre, take?.seed, take?.gains));
+  if (who) latest.set(id, who.id);
+  nextTurn(id);
   if (first || genre) requestFit();
 }
 
 /** Add a single source part to the current patch, properly generated and wired. */
 export function addPart(type: ModuleType) {
-  store.updatePatch((whole) => inRack(whole, currentRack(), (p) => addPartSetup(p, type, new Rng())));
+  const beside = besideOf(currentRack());
+  store.updatePatch((whole) => inRack(whole, currentRack(), (p) => addPartSetup(p, type, new Rng(), beside)));
   requestFit();
 }
 
@@ -688,7 +719,8 @@ export function regenerateHarmony() {
     if (p.harmony.locked) return p;
     const g = getGenre(p.genre);
     const rng = new Rng();
-    return { ...p, harmony: { ...p.harmony, progression: generateProgression(rng, g.progressions), barsPerChord: rng.pick(g.barsPerChord) } };
+    // (krautrock: chords from the whole style, since some characters have only one pair; how long each lasts stays the character's)
+    return { ...p, harmony: { ...p.harmony, progression: generateProgression(rng, g.progressions), barsPerChord: rng.pick(characterOf(p, g).barsPerChord) } };
   });
 }
 

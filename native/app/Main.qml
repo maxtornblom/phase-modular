@@ -31,7 +31,7 @@ Window {
             if (Qt.application.arguments.indexOf("--no-autosave") >= 0) setAutosaveAllowed(false)   // screenshots and tests: never replace the user's rack
             openAudio()
             setAuditions(Qt.application.arguments.indexOf("--no-autosave") < 0)   // (screenshots and tests roll as they come)
-            if (logicPath !== "" && (window.arg("--fresh") !== "" || Qt.application.arguments.indexOf("--fresh") >= 0 || !restoreAutosave())) run("phase.actions.randomizeAll('acid')")
+            if (logicPath !== "" && (window.arg("--fresh") !== "" || Qt.application.arguments.indexOf("--fresh") >= 0 || !(resumeAfterUpdate() || restoreAutosave()))) run("phase.actions.randomizeAll('acid')")
             if (window.arg("--run=") !== "") run(window.arg("--run="))   // e.g. --run=phase.song.autoArrangeSong()
         }
         logicPath: window.arg("--logic=") !== "" ? window.arg("--logic=") : window.patchArg() === "" ? defaultLogic() : ""
@@ -56,6 +56,7 @@ Window {
     }
 
     ContextMenu { id: menu }
+    TipLayer { anchors.fill: parent; z: 90; area: body; blocked: menu.visible }
     Binding { target: Prefs; property: "menuOpen"; value: menu.visible }
     Item { // a click anywhere outside a text field leaves it, so that Space and the other keys work again
         anchors.fill: parent; z: 1000
@@ -86,8 +87,11 @@ Window {
     Binding { target: Prefs; property: "showScope"; value: engine.settings.showScope !== false }
     Binding { target: Prefs; property: "showMeters"; value: engine.settings.showMeters !== false }
     ExportDialog { id: exportDialog; engine: engine }
-    SettingsDialog { id: settingsDialog; engine: engine; menu: menu }
+    SettingsDialog { id: settingsDialog; engine: engine; menu: menu; updater: updater; onUpdateRequested: { close(); updateDialog.open() } }
     StyleManager { id: styleManager; engine: engine }
+    Updater { id: updater; objectName: "updater"; engine: engine }
+    Timer { interval: 3000; running: engine.hasLogic; onTriggered: { updater.checkAtStart(); if (updater.state === "failed") updateDialog.open() } }
+    UpdateDialog { id: updateDialog; updater: updater }
     WelcomeDialog { id: welcomeDialog; engine: engine; onOpenFileRequested: openDialog.open() }
     Component.onCompleted: { focusView(); if (engine.hasLogic) { Help.load(engine); Skin.setCategories(engine.eval("phase.categories")) } Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--focus=") !== "") focusTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
 
@@ -108,9 +112,11 @@ Window {
         onExportRequested: exportDialog.open()
         onWelcomeRequested: welcomeDialog.open()
         onSettingsRequested: settingsDialog.open()
+        updater: updater
+        onUpdateRequested: updateDialog.open()
     }
     // while a dialog is open the main window behind it ignores the mouse, wheel included (scrolling a dialog must not zoom the rack)
-    readonly property bool dialogOpen: exportDialog.visible || settingsDialog.visible || welcomeDialog.visible || styleManager.visible
+    readonly property bool dialogOpen: exportDialog.visible || settingsDialog.visible || welcomeDialog.visible || styleManager.visible || updateDialog.visible
 
     Shortcut { sequence: "M"; enabled: engine.hasLogic; onActivated: engine.setSetting("metronome", engine.settings.metronome !== true) }
     Shortcut { sequence: "L"; enabled: engine.hasLogic; onActivated: engine.setSetting("cableStyle", Prefs.tidyCables ? "curved" : "tidy") }

@@ -150,7 +150,7 @@ TEST_CASE("plug voices: registered")
         CHECK(d->modSource == m.mod);
         CHECK(d->stereo == m.stereo);
         CHECK(modulePorts(m.type).count > 0);
-        CHECK(makePlug(m.type, 1) != nullptr);
+        CHECK(makePlug(m.type, 1).get() != nullptr);
     }
 }
 

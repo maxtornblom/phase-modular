@@ -111,6 +111,15 @@ export const DRUM_STYLES = optsL(
   ['classichouse', 'Club'],
   ['psytrance', 'Psy'],
   ['dubtechno', 'DubT'],
+  ['halftime', 'Half'],
+  ['nudisco', 'NuDis'],
+  ['triphop', 'TripH'],
+  ['robot', 'Robot'],
+  ['orbit', 'Orbit'],
+  ['city', 'City'],
+  ['salon', 'Salon'],
+  ['neon', 'Neon'],
+  ['wood', 'Wood'],
 );
 
 export const BASS_STYLES = optsL(
@@ -130,6 +139,10 @@ export const BASS_STYLES = optsL(
   ['dub', 'Dub'],
   ['reverse', 'Rev'],
   ['psy', 'Psy'],
+  ['wobble', 'Wob'],
+  ['disco', 'Disco'],
+  ['figure', 'Figure'],
+  ['running', 'Run'],
 );
 
 export const SPECS: Record<ModuleType, ModuleSpec> = {
@@ -346,7 +359,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ports: [{ id: 'rst', label: 'RESET', type: 'gate', dir: 'in', aux: true }, { id: 'out', label: 'MOD', type: 'mod', dir: 'out' }, ...(['sin', 'tri', 'saw', 'sqr'] as const).map((id): PortDef => ({ id, label: id.toUpperCase(), type: 'mod', dir: 'out', aux: true })), { id: 'ratein', label: 'RATE', type: 'mod', dir: 'in', aux: true }],
     params: [
       sel('shape', 'SHAPE', optsL(['sine', 'Sine'], ['triangle', 'Tri'], ['sawtooth', 'Saw'], ['square', 'Sqr'], ['random', 'S&H']), 'sine'),
-      sel('rate', 'RATE', optsL(['0.25', '1/16'], ['0.5', '1/8'], ['1', '1/4'], ['2', '1/2'], ['4', '1 bar'], ['8', '2 bar'], ['16', '4 bar'], ['32', '8 bar']), '4'),
+      sel('rate', 'RATE', optsL(['0.25', '1/16'], ['0.333333', '1/8T'], ['0.5', '1/8'], ['0.666667', '1/4T'], ['1', '1/4'], ['2', '1/2'], ['4', '1 bar'], ['8', '2 bar'], ['16', '4 bar'], ['32', '8 bar']), '4'),
       knob('depth', 'AMP', 0, 1, 0.4),
     ],
     description: 'Tempo-synced modulation. Patch into CUT or PITCH inputs.',

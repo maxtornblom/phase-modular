@@ -31,7 +31,7 @@ const ROLE_OF: Partial<Record<ModuleType, MixRole>> = {
   bass: 'bass', acid: 'bass',
   lead: 'lead', vco: 'lead',
   pad: 'pad',
-  noise: 'atmos', drone: 'atmos', osc: 'atmos',
+  noise: 'atmos', drone: 'atmos', osc: 'atmos', weather: 'atmos',
 };
 /** A kick that is only heard through a reverb is the rumble under the real one (generate/rumble.ts). */
 function roleOf(p: Patch, m: ModuleState): MixRole | undefined {
@@ -157,6 +157,10 @@ const BALANCE: Record<string, Partial<Balance>> = {
   house: { hats: -8.5, pad: -8.5, lead: -11 },
   psytrance: { snare: -12, hats: -10, bass: -2, lead: -9, atmos: -19 },
   dubtechno: { kick: -1, snare: -13, hats: -15, perc: -16, bass: -3, pad: -3, atmos: -18 },
+  dubstep: { kick: -1.5, snare: -2.5, hats: -9.5, perc: -15, bass: 0, pad: -13, atmos: -19 },
+  nudisco: { kick: 0, snare: -6.5, hats: -8, perc: -12, bass: -2.5, lead: -9, pad: -7, atmos: -22 },
+  triphop: { kick: -2, snare: -0.5, hats: -11, perc: -14, bass: -3, lead: -10.5, pad: -9, atmos: -22 },
+  krautrock: { kick: 0.5, snare: -3.5, hats: -16, perc: -8.5, bass: -2, lead: 0, pad: -5, atmos: -22 },
   electro: { snare: -5, bass: -4, lead: -9, pad: -14 },
   synthpop: { snare: -5, lead: -6, pad: -9 },
   italo: { snare: -6, lead: -7, pad: -9 },

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import "lettering.mjs" as Lettering
 
 // A vertical slider on a module panel (envelope stages, mixer levels): the label above, ticks beside the slot.
@@ -40,7 +39,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true; cursorShape: Qt.SizeVerCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        ToolTip.visible: containsMouse && !pressed && root.help !== ""; ToolTip.delay: 700; ToolTip.text: Lettering.sentence(root.label) + ": " + root.text + "\n" + root.help
+        Tip { delay: 700; shown: area.containsMouse && !area.pressed && root.help !== ""; text: Lettering.sentence(root.label) + ": " + root.text + "\n" + root.help }
         property real lastY
         property real at
         property bool spent    // it was double-clicked: the rest of this press turns nothing

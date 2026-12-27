@@ -21,15 +21,16 @@ PHASE is a free random rack generator for modular music. Pick a style, press Ran
 - **Add parts** — add individual modules (lead, pad, etc.) to an already-generated patch without regenerating everything
 - **Cables** — each in its own colour (or coloured by signal), hanging or tidied into lanes between the rows
 - **Lock modules** — lock any module before randomizing to keep it while everything else rebuilds
-- **Genres** — 31 presets that set tempo, scale, drum and bass styles, lead modes and effects (see below)
+- **Genres** — 34 presets that set tempo, scale, drum and bass styles, lead modes and effects, listed A to Z (see below)
 - **Export** — mix, per-part stems, per-rack stems or MIDI; 16 or 24 bit WAV, rendered faster than real time in the background
-- **Arrange** — clips per part on a timeline with named sections: move, copy, trim, split and fade them, give a clip its own variation, loop a stretch. Auto-arrange builds the whole song from the rack
-- **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on Random), interface (knob sensitivity, cable style, meters, sound display), light and dark theme, autosave
+- **Arrange** — clips per part on a timeline with named sections: move, copy, trim, split and fade them, give a clip its own variation or colour, drag a track by its head to change the order, loop a stretch. Auto-arrange builds the whole song from the rack
+- **Settings** — audio device (driver, device, sample rate, buffer), output level, generation defaults (startup genre, part length, harmony lock on Random), interface (knob sensitivity, cable style, meters, sound display), light and dark theme, autosave, updates
+- **Updates** — PHASE looks for a new version when it starts (there is a switch for that in the settings) and installs nothing until you say so. The Linux download (unpacked in a folder you can write to) and the Windows installer version update themselves; the Windows zip and self-built copies only tell you
 - **Mixer** — a strip per part and per rack with dB fader, meter, pan, EQ, compressor and sends to a shared reverb and delay, variations, on/off and solo, and a master chain you can patch like any rack
 - **Rack tabs, notes, saved parts and racks, style manager** — several racks on one clock, each with a name and a level, notes pinned on the canvas, your own styles
 - **Save / load patches** — JSON patch files preserve the full rack state
 - **Stereo mixes** — generated racks pan hats, percussion and leads and run most delays, choruses and reverbs in stereo; kick, bass and the drum kit stay centred. A pan survives a mono effect after it
-- **Panels like hardware** — every module is a metal front panel with fluted knobs, switches and chrome jacks, the outputs on a field of their own. Filter curves, step grids and tempo show on small orange displays
+- **Panels like hardware** — every module is a metal front panel with fluted knobs, switches and chrome jacks, the outputs on a field of their own. Filter curves, step grids and tempo show on small orange displays. The drum voices, Delay, Reverb, Tremolo, Drone, Noise and Resonator show their real sound live; ADSR, Compressor and Duck draw their curve from the knobs
 
 ## The window
 
@@ -58,37 +59,40 @@ PHASE is a free random rack generator for modular music. Pick a style, press Ran
 
 | Genre | BPM | Character |
 |-------|-----|-----------|
-| Minimal Techno | 124–130 | Sparse four-on-the-floor, offbeat and sub bass, stab and riff leads |
-| Detroit Techno | 126–134 | Four-on-the-floor or broken drums, melodic leads and chord stabs, minor and dorian |
-| Melodic Techno | 120–126 | Rolling bass, arpeggios over swelling pads, harmonic minor and phrygian |
-| Industrial Techno | 132–145 | Pounding kicks, distortion and bitcrusher, phrygian |
 | Acid Techno | 130–140 | TB-303-style acid bass with slides and resonant filter sweeps |
-| Deep House | 118–124 | Heavily swung house drums, chord stabs, chorus and reverb |
-| Progressive House | 122–128 | Rolling and pulsing bass, arpeggios, filter sweeps on the bass |
-| House | 120–126 | Four on the floor with the clap on 2 and 4, a shaker, a warm round bass and offbeat chord stabs, two to four chords |
-| Trance | 136–142 | Offbeat open hats, pulsing bass, arpeggios, harmonic minor |
-| Psytrance | 138–146 | A short kick with the bass on the three 16ths between, twisting acid, FM and howling leads, zaps, one chord |
-| Hardstyle | 150–160 | Distorted kicks with a tuned tail that follows the chords, reverse bass, supersaw anthems |
-| Hard Techno | 148–158 | A short overdriven kick on every beat over a loud rumble, screeching stabs and riffs, mostly one chord |
-| Tech House | 124–130 | Swung, dry drums with the clap on 2 and 4, a short bouncing bass, stabs and riffs, one or two chords |
-| Hard Groove | 135–145 | Rolling toms, congas and ride over accented sixteenths, rolling bass, one chord |
 | Ambient | 80–100 | Sparse drums in half the patches, sub bass, swelling pads, lots of reverb |
-| Synth Pop | 110–124 | Pop drum machine, octave and 8th-note bass, melodic leads |
-| Electro | 120–132 | Syncopated 808-style kicks, arpeggiated bass |
-| Motorik | 116–130 | Steady Neu!-style beat, driving 8th-note bass, major and mixolydian |
-| Italo Disco | 116–126 | Four-on-the-floor with tom fills, octave bass, melodic leads |
-| Minimal Wave | 100–120 | Motorik, electro or synth-pop drums, square and triangle waves, phrygian |
-| Drum & Bass | 165–175 | Jungle and broken breakbeats, reese bass |
-| UK Garage | 130–136 | Swung 2-step drums, syncopated stepbass |
-| EBM | 125–145 | Marching kick patterns, driving 8th-note bass, distortion |
-| Big Beat | 110–130 | Breakbeats, distortion and flanger, blues scale |
-| Krautrock | 108–128 | Kraftwerk-style machine beats, octave-jumping sequenced bass, bar-locked melodic cells, no swing or per-bar variation |
-| Dub | 68–82 | One-drop and steppers drums, round bass lines with holes in them, bright stabs in long regenerating delay and reverb |
-| Berlin Techno | 128–140 | Dark, hypnotic and rolling, long chord changes, distortion, phrygian |
-| Dub Techno | 116–124 | Soft deep kick, one minor chord stab into a long echo and a big dark room, deep sub, very sparse hats |
-| Chaos | 90–180 | Glitchy and unstable: broken breaks, random note dropping, fast wild LFOs, bitcrusher, locrian and blues |
 | Any (no rules) | 60–200 | Free-form: a random pile of sources and effects wired at random, knobs anywhere in their range, every scale |
+| Berlin Techno | 128–140 | Dark, hypnotic and rolling, long chord changes, distortion, phrygian |
+| Big Beat | 110–130 | Breakbeats, distortion and flanger, blues scale |
+| Chaos | 90–180 | Glitchy and unstable: broken breaks, random note dropping, fast wild LFOs, bitcrusher, locrian and blues |
+| Deep House | 118–124 | Heavily swung house drums, chord stabs, chorus and reverb |
+| Detroit Techno | 126–134 | Four-on-the-floor or broken drums, melodic leads and chord stabs, minor and dorian |
+| Drum & Bass | 165–175 | Jungle and broken breakbeats, reese bass |
+| Dub | 68–82 | One-drop and steppers drums, round bass lines with holes in them, bright stabs in long regenerating delay and reverb |
+| Dub Techno | 116–124 | Soft deep kick, one minor chord stab into a long echo and a big dark room, deep sub, very sparse hats |
+| Dubstep | 138–142 | Half-time drums with the snare on the third beat, a deep sub, a wobble in time that changes its speed from bar to bar |
+| EBM | 125–145 | Marching kick patterns, driving 8th-note bass, distortion |
+| Electro | 120–132 | Syncopated 808-style kicks, arpeggiated bass |
+| Hard Groove | 135–145 | Rolling toms, congas and ride over accented sixteenths, rolling bass, one chord |
+| Hard Techno | 148–158 | A short overdriven kick on every beat over a loud rumble, screeching stabs and riffs, mostly one chord |
+| Hardstyle | 150–160 | Distorted kicks with a tuned tail that follows the chords, reverse bass, supersaw anthems |
+| House | 120–126 | Four on the floor with the clap on 2 and 4, a shaker, a warm round bass and offbeat chord stabs, two to four chords |
+| Industrial Techno | 132–145 | Pounding kicks, distortion and bitcrusher, phrygian |
+| Italo Disco | 116–126 | Four-on-the-floor with tom fills, octave bass, melodic leads |
+| Krautrock | 87–128 | Machine music. Each rack is one of six characters with its own tempo, beat, bass and chords: dry drums, a sequenced bass, a lead that glides or speaks like a robot, no swing |
+| Melodic Techno | 120–126 | Rolling bass, arpeggios over swelling pads, harmonic minor and phrygian |
+| Minimal Techno | 124–130 | Sparse four-on-the-floor, offbeat and sub bass, stab and riff leads |
+| Minimal Wave | 100–120 | Motorik, electro or synth-pop drums, square and triangle waves, phrygian |
 | Modular | 100–140 | Free-form but musical: a clock, a few sources, effects and LFOs patched at random, mostly minor scales |
+| Motorik | 116–130 | Steady Neu!-style beat, driving 8th-note bass, major and mixolydian |
+| Nu Disco | 112–122 | Four on the floor with open hats against it, a bass that pops up to the octave, seventh chords through a filter that opens into the drops |
+| Progressive House | 122–128 | Rolling and pulsing bass, arpeggios, filter sweeps on the bass |
+| Psytrance | 138–146 | A short kick with the bass on the three 16ths between, twisting acid, FM and howling leads, zaps, one chord |
+| Synth Pop | 110–124 | Pop drum machine, octave and 8th-note bass, melodic leads |
+| Tech House | 124–130 | Swung, dry drums with the clap on 2 and 4, a short bouncing bass, stabs and riffs, one or two chords |
+| Trance | 136–142 | Offbeat open hats, pulsing bass, arpeggios, harmonic minor |
+| Trip Hop | 84–92 | A lazy swung break with ghost strokes and a worn second drummer, few deep bass notes, dark ninth chords, vinyl crackle |
+| UK Garage | 130–136 | Swung 2-step drums, syncopated stepbass |
 
 ## Modules
 
@@ -98,7 +102,7 @@ PHASE is a free random rack generator for modular music. Pick a style, press Ran
 - **Lead** — melodic voice with modes: melody, arp, riff, cell (Kraftwerk-style repeating phrase), plus optional FM for bell and metallic tones
 - **Pad** — chord voice with sustain, pulse, or shimmer movement
 - **Sequencer** — step sequencer for melodic or rhythmic patterns; RHYTHM Euclid spreads a number of pulses evenly over the steps
-- **LFO** — modulates filter cutoff, pitch, or volume on any target module; SIN / TRI / SAW / SQR outputs, RESET and RATE inputs
+- **LFO** — modulates filter cutoff, pitch, or volume on any target module; SIN / TRI / SAW / SQR outputs, RESET and RATE inputs, synced rates including the triplets 1/8T and 1/4T
 - **VCO, ADSR, VCA** — patch a synth voice by hand: a sequencer's NOTE plays the VCO (OUT plays the WAVE choice, SIN / TRI / SAW / SQR give every wave at once; pulse width, glide, FM and PWM inputs), its GATE opens the ADSR, and the ADSR's ENV sets the VCA level or sweeps a filter's CUT
 - **Resonator, Shards** — Resonator is a 16-mode body that rings like a string, a metal bar or a bell (STRUCT), struck by TRIG, retuned by V/OCT or fed any audio on IN; Shards fires bursts of up to 22 tiny stereo hits per trigger in eight surfaces (clicks to glass), with INF for an endless cloud
 - **Dirty Filter, LPG, Twin Fold, Strike Filter** — Dirty Filter is a dirty 2-pole filter that clips in its loop and whistles at full resonance; LPG is a vactrol low pass gate pinged by TRIG; Twin Fold has an angular and a soft folder plus a rectify-and-multiply output; Strike Filter fires attack / hold / decay from a trigger or the sound itself to open a filter and a VCA, with an ENV output
@@ -129,7 +133,7 @@ PHASE is an independent project, inspired by hardware modular synths.
 
 ## Getting started
 
-PHASE runs on Linux and Windows: [download the latest version](https://github.com/maxtornblom/phase-modular/releases/latest), or build it from the source. On Linux it needs Qt 6.8 or newer. On Windows 10 and 11, run `PHASE-Setup.exe` to install it, or unpack `phase-windows.zip` and run `phase.exe` without installing.
+PHASE runs on Linux and Windows: [download the latest version](https://github.com/maxtornblom/phase-modular/releases/latest), or build it from the source. On Linux it needs Qt 6.8 or newer. On Windows 10 and 11, run `PHASE-Setup.exe` to install it, or unpack `phase-windows.zip` and run `phase.exe` without installing. PHASE 0.4.3 and older cannot update themselves, so download the newer version by hand once.
 
 Requires Node 20+, CMake 3.22+, Ninja, a C++20 compiler (GCC 12+/Clang 15+) and Qt 6.7+ with the Quick and Quick Controls modules (`qt6-declarative`, `qt6-base`, `qt6-svg`, `qt6-shadertools` on Arch; Qt installer or `aqtinstall` elsewhere). The first build fetches JUCE (used for the audio device only).
 

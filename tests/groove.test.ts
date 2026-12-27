@@ -30,7 +30,7 @@ const fed = (p: Patch, m: ModuleState) => p.cables.some((c) => c.to.module === m
 
 describe('lines', () => {
   it('are phrases of two or four bars that move and breathe', () => {
-    for (const style of ['rolling', 'pulse', 'offbeat', 'sub', 'dub', 'house', 'octave', 'eighths', 'arpbass', 'minimal', 'reese', 'stepbass', 'robot'])
+    for (const style of ['rolling', 'pulse', 'offbeat', 'sub', 'dub', 'house', 'octave', 'eighths', 'arpbass', 'minimal', 'reese', 'stepbass', 'robot', 'wobble', 'disco', 'figure', 'running'])
       for (let s = 0; s < 60; s++) {
         const p = writeBass(new Rng(s), style);
         expect([32, 64]).toContain(p.length);
@@ -111,7 +111,7 @@ describe('sounds', () => {
   });
 
   it('a part of several modules is one part: level, mute, solo, sections', () => {
-    for (const name of ['fm', 'shelf', 'string', 'howl', 'gargle', 'swarm', 'acid'] as VoiceName[]) {
+    for (const name of ['fm', 'shelf', 'string', 'howl', 'gargle', 'swarm', 'acid', 'wobble'] as VoiceName[]) {
       const p0 = createEmptyPatch();
       const plain = addPartSetup({ ...p0, genre: 'krautrock' }, 'bass', new Rng(3));
       const bare = dissolvePart(plain, byType(plain, 'bass')!);

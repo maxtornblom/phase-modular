@@ -89,13 +89,15 @@ Canvas {
         const p = paintedPx, from = paintedFrom * p, W = width, H = height, step = p / 16
         const top = 3, bottom = H - 3, tall = H >= 48
         const y0 = top + (tall ? 15 : 4), y1 = bottom - 4 // (taller lanes keep a line free for the name of the variation)
-        const ink = Theme.light ? Qt.darker(tint, 2.1) : Qt.tint(tint, "#59ffffff")
+        const inkOf = (c) => Theme.light ? Qt.darker(c, 2.1) : Qt.tint(c, "#59ffffff")
+        const laneInk = inkOf(tint)
         const cover = Qt.rgba(Theme.panel.r, Theme.panel.g, Theme.panel.b, 0.74)
         for (let ci = 0; ci < clips.length; ++ci) {
             const c = clips[ci]
             const x0 = snap(c.start * p) - from, x1 = snap((c.start + c.len) * p) - 1 - from
             if (x1 <= 0 || x0 >= W) continue
             const pv = previewOf ? previewOf(c.variant || null) : null
+            const ink = c.color ? inkOf(Qt.color(c.color)) : laneInk
             ctx.fillStyle = ink
             if (pv && p < 5) { // too small for single hits: a line per drum or pitch, stronger where there is more
                 const rows = rowsOf(pv), rh = Math.max(1, Math.min(3, Math.floor((y1 - y0) / 9)))

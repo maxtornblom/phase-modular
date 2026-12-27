@@ -176,7 +176,7 @@ TEST_CASE("Plug lab: registered")
         CHECK(d->stereo == m.stereo);
         CHECK(d->count == m.knobs);
         CHECK(modulePorts(m.type).count == m.ports);
-        CHECK(makePlug(m.type, 1) != nullptr);
+        CHECK(makePlug(m.type, 1).get() != nullptr);
     }
 }
 

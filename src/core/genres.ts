@@ -31,6 +31,8 @@ export interface Genre {
   sweep: number;
   /** custom styles: the built-in style whose special rules this one keeps */
   family?: string;
+  /** krautrock: which of its characters this narrowed copy of the style is (generate/characters.ts) */
+  character?: string;
   /** free-form styles: the rack is built from random modules wired at random, not from the usual drums/bass/lead/pad topology. 'any' also randomizes knobs across their full ranges */
   free?: 'any' | 'modular';
 }
@@ -134,6 +136,14 @@ export const BUILTIN_GENRES: Genre[] = [
     leadWaves: ['triangle', 'square', 'sine'], padMoves: ['stab'], kickDecay: [0.3, 0.42], sweep: 0.1,
   },
   {
+    id: 'nudisco', label: 'Nu Disco', bpm: [112, 122], swing: [0.08, 0.2], groove: [0.1, 0.25],
+    scales: ['major', 'dorian', 'minor', 'mixolydian'], drumStyles: ['nudisco'], bassStyles: ['disco', 'disco', 'octave'],
+    leadModes: ['melody', 'riff'], progressions: [[3, 4, 2, 5], [5, 3, 0, 4], [1, 4, 0, 5], [0, 5, 3, 4], [3, 2, 1, 4]], barsPerChord: [1, 1, 2],
+    parts: { lead: 0.6, pad: 1, sequencer: 0, lfo: 0.7 }, fx: { chorus: 0.5, reverb: 0.8, delay: 0.5, compressor: 0.6, duck: 0.5 },
+    density: [0.55, 0.7], bassWaves: ['saw', 'square'], bassCutoff: [350, 900], bassRes: [2, 7], bassDrive: [0.05, 0.25],
+    leadWaves: ['saw', 'square', 'triangle'], padMoves: ['stab'], kickDecay: [0.28, 0.4], sweep: 0,
+  },
+  {
     id: 'proghouse', label: 'Progressive House', bpm: [122, 128], swing: [0.02, 0.12], groove: [0.05, 0.2],
     scales: ['minor', 'dorian', 'major'], drumStyles: ['house', 'four', 'rolling'], bassStyles: ['rolling', 'pulse', 'offbeat'],
     leadModes: ['arp', 'melody', 'riff'], progressions: [[0, 5, 2, 6], [0, 4, 5, 3], [5, 3, 0, 4]], barsPerChord: [2],
@@ -230,6 +240,14 @@ export const BUILTIN_GENRES: Genre[] = [
     leadWaves: ['triangle', 'square', 'sine'], padMoves: ['stab', 'sustain', 'swell'], kickDecay: [0.3, 0.5], sweep: 0.1,
   },
   {
+    id: 'dubstep', label: 'Dubstep', bpm: [138, 142], swing: [0, 0.08], groove: [0.05, 0.15],
+    scales: ['minor', 'phrygian', 'harmonicMinor'], drumStyles: ['halftime'], bassStyles: ['wobble'],
+    leadModes: ['stab'], progressions: [[0], [0], [0, 5], [0, 1]], barsPerChord: [4, 8],
+    parts: { lead: 0, pad: 1, sequencer: 0, lfo: 0.6 }, fx: { reverb: 1, delay: 0.9, compressor: 0.5 },
+    density: [0.5, 0.65], bassWaves: ['saw', 'square'], bassCutoff: [250, 700], bassRes: [2, 7], bassDrive: [0.3, 0.6],
+    leadWaves: ['square', 'triangle'], padMoves: ['stab'], kickDecay: [0.22, 0.36], sweep: 0,
+  },
+  {
     id: 'ebm', label: 'EBM', bpm: [125, 145], swing: [0, 0.05], groove: [0, 0.1],
     scales: ['phrygian', 'minor', 'locrian'], drumStyles: ['ebm', 'industrial', 'four'], bassStyles: ['eighths', 'octave', 'pulse'],
     leadModes: ['stab', 'riff'], progressions: [[0], [0, 1], [0, 0, 1, 0]], barsPerChord: [2, 4],
@@ -246,12 +264,13 @@ export const BUILTIN_GENRES: Genre[] = [
     leadWaves: ['saw', 'square', 'triangle'], padMoves: ['stab', 'pulse'], kickDecay: [0.4, 0.6], sweep: 0.1,
   },
   {
-    id: 'krautrock', label: 'Krautrock', bpm: [108, 128], swing: [0, 0], groove: [0, 0],
-    scales: ['minor', 'minor', 'dorian', 'major'], drumStyles: ['electronic'], bassStyles: ['robot', 'robot', 'octave', 'eighths'],
-    leadModes: ['cell', 'cell', 'melody', 'arp'], progressions: [[0, 3], [0, 5, 3, 4], [0, 6, 5, 6], [0, 3, 5, 4], [0, 0, 3, 4], [0, 5, 3, 0]], barsPerChord: [1, 2, 2],
-    parts: { lead: 1, pad: 0.7, sequencer: 0, lfo: 0.6, drums: 1 }, fx: { chorus: 0.4, delay: 0.6, reverb: 0.25, compressor: 0.5 },
+    // (a rack is one of six characters, which narrow this: generate/characters.ts)
+    id: 'krautrock', label: 'Krautrock', bpm: [87, 128], swing: [0, 0], groove: [0, 0],
+    scales: ['minor', 'minor', 'dorian', 'major'], drumStyles: ['robot', 'orbit', 'city', 'salon', 'neon', 'wood'], bassStyles: ['figure', 'running', 'eighths', 'octave', 'robot', 'arpbass'],
+    leadModes: ['cell', 'melody', 'riff'], progressions: [[0], [0, 3], [0, 5], [0, 6]], barsPerChord: [2, 4],
+    parts: { lead: 1, pad: 1, sequencer: 0, lfo: 0.85, drums: 1 }, fx: { delay: 0.85, reverb: 0.2, compressor: 0.3 },
     density: [0.8, 0.9], bassWaves: ['saw', 'square'], bassCutoff: [700, 2000], bassRes: [1, 4], bassDrive: [0, 0.05],
-    leadWaves: ['square', 'square', 'saw', 'triangle'], padMoves: ['sustain', 'swell'], kickDecay: [0.15, 0.3], sweep: 0,
+    leadWaves: ['square', 'square', 'saw', 'triangle'], padMoves: ['sustain', 'swell'], kickDecay: [0.16, 0.28], sweep: 0,
   },
   {
     id: 'dub', label: 'Dub', bpm: [68, 82], swing: [0.1, 0.3], groove: [0.2, 0.4],
@@ -268,6 +287,14 @@ export const BUILTIN_GENRES: Genre[] = [
     parts: { lead: 0, pad: 1, sequencer: 0, lfo: 0.8 }, fx: { reverb: 1, delay: 1, lowpass: 1, duck: 0.3, compressor: 0.3 },
     density: [0.35, 0.5], bassWaves: ['sine', 'sine', 'triangle'], bassCutoff: [160, 400], bassRes: [0, 2], bassDrive: [0, 0.15],
     leadWaves: ['triangle', 'sine'], padMoves: ['stab'], kickDecay: [0.35, 0.55], sweep: 0,
+  },
+  {
+    id: 'triphop', label: 'Trip Hop', bpm: [84, 92], swing: [0.4, 0.62], groove: [0.25, 0.45],
+    scales: ['minor', 'dorian'], drumStyles: ['triphop'], bassStyles: ['sub'],
+    leadModes: ['melody', 'riff'], progressions: [[0], [0, 5], [0, 3], [0, 5, 3, 4]], barsPerChord: [2, 4],
+    parts: { lead: 0.55, pad: 1, sequencer: 0, lfo: 0.5 }, fx: { delay: 0.7, reverb: 0.9, compressor: 0.8 },
+    density: [0.45, 0.6], bassWaves: ['sine', 'triangle'], bassCutoff: [180, 480], bassRes: [0, 2], bassDrive: [0.1, 0.25],
+    leadWaves: ['triangle', 'sine'], padMoves: ['sustain', 'swell'], kickDecay: [0.3, 0.45], sweep: 0,
   },
   {
     id: 'berlin', label: 'Berlin Techno', bpm: [128, 140], swing: [0, 0.08], groove: [0.05, 0.2],
@@ -346,6 +373,12 @@ export function applyStyleConfig(cfg: StyleConfig) {
 }
 
 export const allGenres = (): Genre[] => everyGenre;
+
+/** The order styles are listed in on screen: by name. (GENRES keeps its own order: its first one is the fallback.) */
+export function byLabel<T extends { label: string }>(list: readonly T[]): T[] {
+  const name = (g: T) => g.label.toLowerCase();
+  return [...list].sort((a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
+}
 
 export function getGenre(id: string): Genre {
   return everyGenre.find((g) => g.id === id) ?? GENRES[0];

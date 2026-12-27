@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Shapes
-import QtQuick.Controls
 
 // A rotary knob like the web app's: a 270 degree arc, drag vertically (Shift = fine), wheel, double-click = default.
 Item {
@@ -193,9 +192,7 @@ Item {
         acceptedButtons: root.ownMenu ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
         hoverEnabled: true
         cursorShape: Qt.SizeVerCursor
-        ToolTip.visible: containsMouse && !pressed && root.help !== ""
-        ToolTip.delay: 700
-        ToolTip.text: root.label + ": " + root.fmt(root.value) + "\n" + root.help + "\nDrag or scroll to change, double-click to reset"
+        Tip { delay: 700; shown: parent.containsMouse && !parent.pressed && root.help !== ""; text: root.label + ": " + root.fmt(root.value) + "\n" + root.help + "\nDrag or scroll to change, double-click to reset" }
         property real lastY
         property real at       // where the drag has got to: a stepped knob only follows it a step at a time
         property bool turned

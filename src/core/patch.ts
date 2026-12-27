@@ -3,6 +3,7 @@ import { REST, hasRest, soundingTracks } from './audible';
 import { cleanChannel, cleanFx, mixerWith } from './channels';
 import { PANEL_H, SPECS, defaultParams } from './moduleSpecs';
 import { SONG_TRACK_TYPES, defaultSong, normalizeSong } from './song';
+import { cleanOrder } from './trackOrder';
 import type { Cable, ModuleState, ModuleType, Patch, Rack, RackNote, Variant } from './types';
 
 let counter = 0;
@@ -64,6 +65,27 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /** The slowest and the fastest tempo: what the styles use. The same range is on the tempo in the top bar and on the Clock. */
 export const BPM = [60, 200] as const;
 
+/** Modules of a rack that is gone join the first rack, under what is there; an output of theirs gives way to the one of that rack. Changes
+ *  `modules`; hands back which output stands for which. */
+function takeIn(modules: ModuleState[], lost: ReadonlySet<ModuleState>): Map<string, string> {
+  const outputs = new Map<string, string>();
+  if (!lost.size) return outputs;
+  const own = modules.filter((m) => !m.rack && !lost.has(m));
+  const out = own.find((m) => m.type === 'output') ?? [...lost].find((m) => m.type === 'output');
+  const others = own.filter((m) => m.type !== 'output');
+  const news = [...lost].filter((m) => m.type !== 'output');
+  if (others.length && news.length) {
+    const down = Math.max(...others.map((m) => m.y + estimateHeight(m.type))) + 60 - Math.min(...news.map((m) => m.y));
+    for (const m of news) m.y += down;
+  }
+  for (const m of lost)
+    if (out && m.type === 'output' && m !== out) {
+      outputs.set(m.id, out.id);
+      modules.splice(modules.indexOf(m), 1);
+    }
+  return outputs;
+}
+
 /** Validate and normalize a loaded patch. Throws on structurally invalid data. */
 export function parsePatch(json: string): Patch {
   const raw = JSON.parse(json) as unknown;
@@ -74,11 +96,12 @@ export function parsePatch(json: string): Patch {
   const modules: ModuleState[] = [];
   const racks = parseRacks(raw.racks);
   const rackIds = new Set(['main', 'master', ...racks.map((r) => r.id)]);
+  const lost = new Set<ModuleState>(); // of a rack that is gone (earlier versions could go on building in one)
   for (const m of raw.modules as unknown[]) {
     if (!isObj(m) || typeof m.id !== 'string' || !(String(m.type) in SPECS)) continue;
-    if (m.rack !== undefined && !rackIds.has(String(m.rack))) continue; // a module of a rack that is gone
     const type = m.type as ModuleType;
-    modules.push({
+    const gone = m.rack !== undefined && m.rack !== '' && !rackIds.has(String(m.rack));
+    const made: ModuleState = {
       id: m.id,
       type,
       x: Number(m.x) || 0,
@@ -86,10 +109,13 @@ export function parsePatch(json: string): Patch {
       params: { ...defaultParams(type), ...(isObj(m.params) ? (m.params as ModuleState['params']) : {}) },
       pattern: isObj(m.pattern) ? (m.pattern as unknown as ModuleState['pattern']) : undefined,
       locked: !!m.locked,
-      ...(typeof m.rack === 'string' && m.rack !== '' && m.rack !== 'main' ? { rack: m.rack } : {}),
+      ...(!gone && typeof m.rack === 'string' && m.rack !== '' && m.rack !== 'main' ? { rack: m.rack } : {}),
       ...parseVariants(m.variants),
-    });
+    };
+    modules.push(made);
+    if (gone) lost.add(made);
   }
+  const outputs = takeIn(modules, lost);
   if (!modules.some((m) => m.type === 'output' && !m.rack)) modules.push(base.modules[0]);
   for (const r of racks) if (!modules.some((m) => m.type === 'output' && m.rack === r.id)) modules.push({ ...createModule('output', 1420, 300), rack: r.id });
   const ids = new Set(modules.map((m) => m.id));
@@ -98,6 +124,7 @@ export function parsePatch(json: string): Patch {
   // (off and solo find cables by their ids: every one needs its own)
   const taken = new Set<string>();
   const cables = (raw.cables as Cable[])
+    .map((c) => (isObj(c) && outputs.has(c.to?.module) ? { ...c, to: { ...c.to, module: outputs.get(c.to.module)! } } : c))
     .filter((c) => isObj(c) && ids.has(c.from?.module) && ids.has(c.to?.module))
     .map((c) => {
       const own = typeof c.id === 'string' && c.id !== '' && !taken.has(c.id) ? c : { ...c, id: newId('c') };
@@ -120,17 +147,18 @@ export function parsePatch(json: string): Patch {
     cables,
     ...(racks.length ? { racks } : {}),
     ...(typeof raw.firstRack === 'string' && raw.firstRack.trim() ? { firstRack: raw.firstRack.trim().slice(0, 40) } : {}),
-    ...parseNotes(p.notes),
+    ...cleanOrder(raw.trackOrder, new Set(modules.map((m) => m.id))),
+    ...parseNotes(p.notes, rackIds),
     song: normalizeSong(p.song, ids, new Map(modules.map((m) => [m.id, m.type]))),
     ...parseMixer(p.mixer, ids, { modules, cables }),
   };
 }
 
-function parseNotes(raw: unknown): { notes: RackNote[] } | Record<string, never> {
+function parseNotes(raw: unknown, rackIds: ReadonlySet<string>): { notes: RackNote[] } | Record<string, never> {
   if (!Array.isArray(raw)) return {};
   const notes = raw
     .filter((n): n is RackNote => isObj(n) && typeof n.id === 'string' && n.id !== '' && Number.isFinite(Number(n.x)) && Number.isFinite(Number(n.y)))
-    .map((n) => ({ id: n.id, x: Math.round(Number(n.x)), y: Math.round(Number(n.y)), text: typeof n.text === 'string' ? n.text.slice(0, 500) : '', ...(typeof n.rack === 'string' && n.rack ? { rack: n.rack } : {}) }));
+    .map((n) => ({ id: n.id, x: Math.round(Number(n.x)), y: Math.round(Number(n.y)), text: typeof n.text === 'string' ? n.text.slice(0, 500) : '', ...(typeof n.rack === 'string' && n.rack && rackIds.has(n.rack) ? { rack: n.rack } : {}) }));
   return notes.length ? { notes } : {};
 }
 

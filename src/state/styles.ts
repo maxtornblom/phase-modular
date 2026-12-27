@@ -1,5 +1,5 @@
 // Style manager: hide styles, make your own (a built-in one with another name and ranges), import and export them.
-import { applyStyleConfig, allGenres, BUILTIN_GENRES, normalizeStyleConfig, type CustomStyle, type StyleConfig } from '../core/genres';
+import { applyStyleConfig, allGenres, BUILTIN_GENRES, byLabel, normalizeStyleConfig, type CustomStyle, type StyleConfig } from '../core/genres';
 
 const KEY = 'phase.styles.v1';
 let config: StyleConfig = { hidden: [], custom: [] };
@@ -24,7 +24,7 @@ function save(next: StyleConfig) {
 }
 
 /** Every style with what the manager needs: whether it is shown, and whether it is the user's own. */
-export const styleList = () => allGenres().map((g) => ({ id: g.id, label: g.label, hidden: config.hidden.indexOf(g.id) >= 0, custom: config.custom.some((c) => c.id === g.id), base: config.custom.find((c) => c.id === g.id)?.base ?? g.id, bpm: g.bpm, swing: g.swing, density: g.density }));
+export const styleList = () => byLabel(allGenres()).map((g) => ({ id: g.id, label: g.label, hidden: config.hidden.indexOf(g.id) >= 0, custom: config.custom.some((c) => c.id === g.id), base: config.custom.find((c) => c.id === g.id)?.base ?? g.id, bpm: g.bpm, swing: g.swing, density: g.density }));
 
 export function setStyleHidden(id: string, hidden: boolean) {
   const rest = config.hidden.filter((h) => h !== id);

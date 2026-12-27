@@ -251,6 +251,64 @@ export function generateDrums(rng: Rng, style: string): DrumPattern {
       }
       break;
     }
+    // ---- the characters of krautrock (characters.ts): a machine, so every hit counts in full and each bar is the same ----
+    case 'robot':
+      // stiff: one and three, two and four, and a zap that answers
+      set('kick', 0, 1, 1);
+      set('kick', 8, 1, 1);
+      for (const s of rng.pick([[], [], [6], [10], [11], [14]])) set('kick', s, 1, 0.8);
+      backbeat('snare', 1);
+      for (const s of rng.pick([[2, 6, 10, 14], [2, 10], [6, 14], [0, 2, 4, 6, 8, 10, 12, 14]])) set('chh', s, 1, s % 4 === 2 ? 0.7 : 0.45);
+      for (const s of rng.pick([[3, 11], [7], [15], [6, 7], [10, 13], [14]])) set('perc', s, 1, 0.75);
+      break;
+    case 'orbit':
+      // an even four and the hats against it; everything else is up to the bass
+      four();
+      if (rng.chance(0.7)) for (const s of rng.pick([[4, 12], [12]])) set('snare', s, 1, 0.65);
+      offHats('chh', 1);
+      if (rng.chance(0.4)) for (const s of rng.pick([[3, 11], [7, 15], [15]])) set('chh', s, 1, 0.4);
+      if (rng.chance(0.4)) for (const s of rng.pick([[7], [11], [14, 15], [3, 10]])) set('perc', s, 1, 0.55);
+      break;
+    case 'city':
+      // the pulse of a hall full of machines: eighths, one of them struck harder, and something metal between
+      set('kick', 0, 1, 1);
+      set('kick', 8, 1, 0.95);
+      for (const s of rng.pick([[4, 12], [4, 12], [6], [10, 14]])) set('kick', s, 1, 0.85);
+      backbeat('snare', 1);
+      for (let s = 0; s < len; s += 2) set('chh', s, 1, s % 8 === 6 ? 0.8 : s % 4 === 2 ? 0.6 : 0.4);
+      for (const s of rng.pick([[3, 6, 11, 14], [2, 5, 10, 13], [6, 14], [3, 7, 11]])) set('perc', s, 1, s % 2 ? 0.6 : 0.75);
+      break;
+    case 'salon':
+      // dry and plain: a kick, a snare, not much on top
+      set('kick', 0, 1, 1);
+      for (const s of rng.pick([[8], [8], [8, 10], [7, 8], [6, 8]])) set('kick', s, 1, s === 8 ? 1 : 0.8);
+      backbeat('snare', 1);
+      for (const s of rng.pick([[2, 6, 10, 14], [0, 4, 8, 12], [2, 10], [0, 2, 4, 6, 8, 10, 12, 14]])) set('chh', s, 1, s % 4 === 2 ? 0.65 : 0.45);
+      if (rng.chance(0.3)) set('perc', rng.pick([7, 11, 14, 15]), 1, 0.55);
+      break;
+    case 'neon':
+      // light on its feet: soft hats, a snare that hardly touches
+      set('kick', 0, 1, 1);
+      for (const s of rng.pick([[8], [8], [4, 8, 12], [8, 14], [6, 8]])) set('kick', s, 1, s % 4 === 0 ? 0.95 : 0.7);
+      backbeat('snare', 1);
+      for (let s = 0; s < len; s += 2) set('chh', s, 1, s % 4 === 2 ? 0.6 : 0.4);
+      if (rng.chance(0.5)) set('ohh', rng.pick([14, 6]), 1, 0.45);
+      if (rng.chance(0.4)) for (const s of rng.pick([[3, 11], [7, 14], [10, 13]])) set('perc', s, 1, 0.5);
+      break;
+    case 'wood': {
+      // the tune is on wood blocks: a figure of one bar, off the beat, and only a kick and a snare to hold it
+      const holes = rng.pick([[2, 5, 8, 11], [1, 4, 9, 14], [3, 6, 9, 13], [2, 7, 10, 13], [1, 5, 8, 12]]);
+      const spots = Array.from({ length: len }, (_, s) => s).filter((s) => !holes.includes(s));
+      const many = rng.int(6, 8);
+      // (the beat it starts on stays; of the others some fall out, so that there are gaps to hear it by)
+      while (spots.length > many) spots.splice(rng.int(1, spots.length - 1), 1);
+      spots.forEach((s, k) => set('perc', s, 1, k === 0 ? 0.95 : s % 4 === 0 ? 0.6 : 0.8));
+      set('kick', 0, 1, 1);
+      for (const s of rng.pick([[8], [7], [10], [7, 10], [6, 9]])) set('kick', s, 1, 0.9);
+      for (const s of rng.pick([[4, 12], [4, 12], [12]])) set('snare', s, 1, 0.9);
+      if (rng.chance(0.5)) for (const s of rng.pick([[6, 14], [2, 10], [14]])) set('chh', s, 1, 0.5);
+      break;
+    }
     case 'onedrop':
       // reggae one drop: the bar's weight is on the third beat, kick and rim together, nothing on the first
       set('kick', 8, 1, 1);
@@ -330,6 +388,40 @@ export function generateDrums(rng: Rng, style: string): DrumPattern {
       if (rng.chance(0.55)) for (const s of rng.pick([[12], [4, 12]])) set('clap', s, 0.7, 0.35);
       for (const s of rng.pick([[7], [11], [3, 14], [13], [6, 9]])) set('perc', s, 0.75, rng.range(0.3, 0.5));
       break;
+    case 'halftime':
+      // 140 that walks like 70: a kick on the first beat, the snare alone on the third, and air around them
+      set('kick', 0, 1, 1);
+      for (const s of rng.pick([[], [10], [6], [3], [14], [11], [6, 10], [3, 10]])) set('kick', s, 0.95, 0.78);
+      set('snare', 8, 1, 1);
+      set('clap', 8, 0.95, 0.75);
+      for (const s of rng.pick([[2, 6, 10, 14], [0, 3, 6, 10, 12, 14], [2, 4, 6, 10, 12, 14, 15], [4, 6, 7, 12, 14]])) set('chh', s, 0.95, s % 4 === 2 ? 0.75 : 0.45);
+      if (rng.chance(0.5)) set('ohh', rng.pick([14, 6, 4]), 0.85, 0.6);
+      if (rng.chance(0.3)) set('snare', rng.pick([15, 6]), 0.85, 0.3);
+      for (const s of rng.pick([[3, 11], [7, 13], [5, 14], [6, 11, 15]])) set('perc', s, 0.85, rng.range(0.35, 0.55));
+      break;
+    case 'nudisco':
+      // four on the floor, the clap on two and four, the open hat against every kick, hand percussion that leans on the swing
+      four();
+      if (rng.chance(0.25)) set('kick', rng.pick([10, 14, 15]), 0.7, 0.6);
+      backbeat('clap', 1);
+      if (rng.chance(0.4)) backbeat('snare', 0.8);
+      offHats('ohh', 1);
+      for (let s = 0; s < len; s++) if (s % 4 !== 2) set('chh', s, s % 4 === 0 ? 0.85 : 0.75, s % 4 === 0 ? 0.4 : 0.55);
+      for (const s of rng.pick([[3, 6, 11, 14], [2, 5, 10, 13], [3, 7, 11, 15], [6, 7, 14, 15], [3, 6, 10, 13]])) set('perc', s, 0.9, s % 2 ? 0.55 : 0.7);
+      break;
+    case 'triphop': {
+      // a lazy break: the kick answers itself behind the beat, ghost strokes around the snares, eighth hats with a late 16th
+      set('kick', 0, 1, 1);
+      for (const s of rng.pick([[10], [7, 10], [2, 10], [10, 11], [9], [7, 11]])) set('kick', s, 1, s === 10 ? 0.92 : 0.7);
+      backbeat('snare', 1);
+      for (const s of rng.pick([[7, 9], [9, 15], [6, 15], [7, 15], [9, 11]])) set('snare', s, 0.85, rng.range(0.22, 0.36));
+      const gaps = rng.pick([[], [12], [6], [0, 8]]);
+      for (let s = 0; s < len; s += 2) if (!gaps.includes(s)) set('chh', s, 0.95, s % 4 === 2 ? 0.75 : 0.5);
+      for (const s of rng.pick([[7], [15], [3, 11], [7, 15]])) set('chh', s, 0.8, 0.3);
+      if (rng.chance(0.5)) set('ohh', rng.pick([6, 14]), 0.8, 0.5);
+      if (rng.chance(0.6)) for (const s of rng.pick([[3], [11], [5, 13]])) set('perc', s, 0.75, rng.range(0.3, 0.5));
+      break;
+    }
     case 'sparse':
       set('kick', 0, rng.range(0.6, 1), 0.8);
       set('kick', rng.pick([10, 11]), rng.range(0.2, 0.45), 0.6);

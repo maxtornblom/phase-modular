@@ -1,7 +1,7 @@
 // Entry point of the logic bundle that runs inside the Qt app's JavaScript engine (no DOM, no React): the patch
 // store with undo/redo, every action, and the conversion to the engine's JSON. Bundled by scripts/bundle-logic.mjs.
 import { CATEGORIES, styleColor } from '../core/catalog';
-import { GENRES } from '../core/genres';
+import { byLabel, GENRES } from '../core/genres';
 import { PARAM_HELP, PORT_HELP } from '../core/help';
 import { estimateHeight } from '../core/patch';
 import { deletePreset, listPresets, loadPreset, savePreset } from '../state/library';
@@ -143,7 +143,7 @@ const welcomeList = () => {
       /* unreadable preset */
     }
   }
-  welcomeCards = { recent, demos: GENRES.map((g) => card(g.label, actions.factoryPatch(g.id))) };
+  welcomeCards = { recent, demos: byLabel(GENRES).map((g) => card(g.label, actions.factoryPatch(g.id))) };
   const strip = (c: Card) => ({ name: c.name, sub: c.sub, thumb: c.thumb });
   return { recent: recent.map(strip), demos: welcomeCards.demos.map(strip) };
 };
@@ -210,7 +210,7 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   loadJson,
   noteNames: NOTE_NAMES,
   scales: Object.entries(SCALES).map(([id, s]) => ({ id, label: s.label })),
-  genres: () => GENRES.map((g) => ({ id: g.id, label: g.label, color: styleColor(g.id) })),
+  genres: () => byLabel(GENRES).map((g) => ({ id: g.id, label: g.label, color: styleColor(g.id) })),
   generators: moduleList(SOURCE_TYPES),
   effects: moduleList(EFFECT_TYPES),
   categories: CATEGORIES.map((c) => ({ id: c.id, label: c.label, icon: c.icon, list: moduleList(c.types).map((m) => ({ ...m, effect: EFFECT_TYPES.includes(m.type as ModuleType) })) })),

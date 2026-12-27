@@ -313,7 +313,56 @@ function psy(rng: Rng): Bar[] {
   return rng.chance(0.6) ? [a, copy(a), copy(a), turn] : [a, turn];
 }
 
-const BASS: Record<string, (rng: Rng) => Bar[]> = { reverse, rolling, pulse, offbeat, sub, dub, house, octave, eighths, arpbass, minimal, reese, stepbass, robot, psy };
+/** Long notes for a wobble to move in. */
+const WOB: Bar[] = [
+  bar([0, 0, 8, 'a'], [8, 0, 6]), bar([0, 0, 6, 'a'], [6, 0, 2], [10, 0, 6, 'a']), bar([0, 0, 7, 'a'], [10, -1, 4], [14, 0, 2]),
+  bar([0, 0, 12, 'a'], [12, 2, 4]), bar([0, 0, 4, 'a'], [4, 0, 4], [9, -3, 3], [12, 0, 4, 'a']), bar([2, 0, 6, 'a'], [10, 0, 4], [14, 2, 2]),
+];
+const WOB_END: Bar[] = [bar([0, 0, 8, 'a'], [8, 3, 4], [12, 2, 4]), bar([0, 0, 6, 'a'], [10, -1, 6]), bar([0, 0, 4, 'a'], [4, 0, 4], [8, 7, 3], [12, -1, 4]), bar([0, 2, 8, 'a'], [10, 0, 2], [12, -3, 4])];
+function wobble(rng: Rng): Bar[] {
+  const a = rng.pick(WOB);
+  return phrase(rng, 0.75, a, () => bend(rng, a, [-1, 2, -3]), () => copy(rng.pick(WOB_END)));
+}
+
+/** Disco: the root on the beat, its octave popped behind it, and a fourth beat that walks on. */
+const DISCO: Bar[] = [
+  bar([0, 0, 2, 'a'], [2, 7, 1], [4, 0, 1, 'g'], [6, 7, 1, 'a'], [7, 0, 1, 'g'], [8, 0, 2], [10, 7, 1, 'a'], [12, 4, 1], [14, 6, 1]),
+  bar([0, 0, 2, 'a'], [3, 0, 1, 'g'], [4, 7, 1], [6, 0, 1], [7, 7, 1, 'a'], [10, 0, 1], [11, 7, 1], [13, 4, 1, 'g'], [14, 6, 1]),
+  bar([0, 0, 1, 'a'], [2, 7, 1], [3, 0, 1, 'g'], [6, 7, 1, 'a'], [8, 0, 1], [10, 7, 1], [11, 4, 1, 'g'], [12, 2, 1], [14, 4, 1]),
+  bar([0, 0, 2, 'a'], [2, 7, 1], [5, 0, 1, 'g'], [6, 7, 1], [8, 0, 1, 'a'], [9, 0, 1, 'g'], [10, 7, 1], [13, 7, 1], [14, 6, 1, 'a']),
+  bar([0, 0, 3, 'a'], [3, 7, 1], [6, 0, 1], [7, 7, 1, 'a'], [8, 0, 2], [11, 7, 1], [12, 4, 1, 'g'], [14, 2, 1]),
+];
+function disco(rng: Rng): Bar[] {
+  const a = rng.pick(DISCO);
+  const other = rng.pick(DISCO.filter((x) => x !== a));
+  return phrase(rng, 0.6, a, () => (rng.chance(0.5) ? [...before(a, 8), ...copy(other.filter((h) => h.s >= 8))] : ghosts(rng, a, 1)), () => (rng.chance(0.55) ? walk(rng, a) : run(rng, a)), () => bend(rng, a, [7, 6, 4]));
+}
+
+/** Where the notes of a short figure may start: a group on the beat, a hole, and a push. */
+const STARTS: number[][] = [[0, 2, 3], [0, 3, 6], [0, 1, 3], [0, 2, 5], [0, 3, 4], [0, 4, 6]];
+const PUSHES: number[][] = [[8, 11], [10, 11], [7, 10], [10, 14], [8, 10, 11], [11, 14], [9, 10], [12, 14]];
+function figure(rng: Rng): Bar[] {
+  // a cell of a few short notes and a hole, over and over; the last bar closes the hole or falls through it
+  const tones = rng.pick([[0, 0, 6], [0, 0, 2], [0, 7, 6], [0, 4, 6], [0, -1, 2], [0, 0, 4], [0, 2, 3], [0, -3, -1]]);
+  const way = rng.pick([[0, 0, 1, 0, 2], [0, 1, 0, 2, 0], [0, 0, 0, 2, 1], [0, 1, 2, 0, 0], [0, 2, 0, 0, 1]]);
+  const spots = [...rng.pick(STARTS), ...rng.pick(PUSHES)];
+  const a: Bar = spots.map((s, k) => n(s, tones[way[k % 5]], k + 1 < spots.length && spots[k + 1] - s > 2 && rng.chance(0.4) ? 2 : 1, k === 0 || s === 8 || s === 10 ? 'a' : ''));
+  return phrase(rng, 0.5, a, () => bend(rng, a, [tones[1], tones[2], 0]), () => (rng.chance(0.4) ? hole(a, 7) : rng.chance(0.5) ? walk(rng, a) : run(rng, a)));
+}
+
+function running(rng: Rng): Bar[] {
+  // sixteenths without a stop: the root, and one or two others that come round in threes, fours or sixes
+  const high = rng.pick([7, 7, 7, 4]);
+  const other = rng.pick([6, 4, 2].filter((d) => d !== high));
+  const cell = rng.pick([[0, 0, high, 0], [0, high, 0, other], [0, 0, high, other], [0, high, other, high], [0, 0, 0, high, 0, other], [0, high, 0, 0, other, high, 0, high]]);
+  const gaps = rng.pick([[], [], [15], [7, 15], [3, 11]]);
+  const make = (tones: number[]): Bar => Array.from({ length: 16 }, (_, s) => s).filter((s) => !gaps.includes(s)).map((s) => ({ ...n(s, tones[s % tones.length], 1, s % 4 === 0 ? 'a' : ''), w: 1 }));
+  const a = make(cell);
+  const moved = cell.map((d) => (d === other ? rng.pick([3, 5, 2].filter((x) => x !== other)) : d));
+  return phrase(rng, 0.7, a, () => make(moved), () => (rng.chance(0.5) ? run(rng, a) : make([...cell.slice(0, -1), rng.pick([-1, 9, 5])])));
+}
+
+const BASS: Record<string, (rng: Rng) => Bar[]> = { reverse, rolling, pulse, offbeat, sub, dub, house, octave, eighths, arpbass, minimal, reese, stepbass, robot, psy, wobble, disco, figure, running };
 
 /** Where the chord changes behind the last note of a bar, that note leads there: a step under or over the coming root if it is always
  *  the same way off, else the fifth, which goes anywhere. */

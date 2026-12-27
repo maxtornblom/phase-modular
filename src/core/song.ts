@@ -175,7 +175,15 @@ export function remapSongIds(song: Song, before: ModuleState[], after: ModuleSta
       map.set(m.id, sub.id);
     }
   }
-  const { lanes: _lanes, ...rest } = song; // lanes are re-derived from the remapped sections
+  const { lanes: old, ...rest } = song;
+  const now = (id: string) => (afterIds.has(id) ? id : map.get(id));
+  // (a part that is new plays the same clips, faded and coloured as they were; the variations were the old one's. One that nothing
+  // stands for any more takes its clips along, and one without clips plays where the sections let it)
+  const lanes: Record<string, Clip[]> = {};
+  for (const [id, clips] of Object.entries(old ?? {})) {
+    const to = now(id);
+    if (to) lanes[to] = to === id ? clips : clips.map(({ variant: _v, glide: _g, ...c }) => c);
+  }
   let automation: AutoLane[] | undefined;
   if (song.automation) {
     const seen = new Set<string>();
@@ -196,13 +204,15 @@ export function remapSongIds(song: Song, before: ModuleState[], after: ModuleSta
   return {
     ...rest2,
     ...(automation ? { automation } : {}),
+    ...(old ? { lanes } : {}),
     parts: song.parts.map((p) => {
       const muted: string[] = [];
       for (const id of p.muted) {
         const next = afterIds.has(id) ? id : map.get(id);
         if (next && !muted.includes(next)) muted.push(next);
       }
-      return { ...p, muted };
+      const fades = p.fades && Object.fromEntries(Object.entries(p.fades).flatMap(([id, f]) => (now(id) ? [[now(id)!, f]] : [])));
+      return { ...p, muted, ...(fades ? { fades } : {}) };
     }),
   };
 }

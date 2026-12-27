@@ -76,6 +76,33 @@ bool EngineController::restoreAutosave()
     return refreshFromLogic();
 }
 
+bool EngineController::saveForUpdate(const QString& version)
+{
+    if (!logic_) return false;
+    const QJSValue r = js_.evaluate("phase.serialize()");
+    if (r.isError() || !r.isString()) return false;
+    stop();
+    QSettings s;
+    s.setValue("update/resume", r.toString());
+    s.setValue("update/target", version);
+    s.sync();
+    return s.status() == QSettings::NoError;
+}
+
+bool EngineController::resumeAfterUpdate()
+{
+    QSettings s;
+    const QString text = s.value("update/resume").toString();
+    if (!logic_ || text.isEmpty()) return false;
+    s.remove("update/resume");
+    const QJSValue r = js_.evaluate("phase.loadJson").call({ text });
+    return !r.isError() && refreshFromLogic();
+}
+
+void EngineController::dropUpdate() { QSettings s; s.remove("update/resume"); s.remove("update/target"); }
+
+void EngineController::releaseAudio() { audio_.reset(); }
+
 QString EngineController::saveFile(const QUrl& file)
 {
     const QJSValue r = js_.evaluate("phase.serialize()");

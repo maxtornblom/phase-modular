@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import "lettering.mjs" as Lettering
 
 // A knob seen from above: a fluted body with a printed scale (art/knob-*, art/big-*) and a pointer line that turns. A switch
@@ -133,9 +132,7 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         hoverEnabled: true
         cursorShape: Qt.SizeVerCursor
-        ToolTip.visible: containsMouse && !pressed && root.help !== ""
-        ToolTip.delay: 700
-        ToolTip.text: Lettering.sentence(root.label) + ": " + Lettering.sentence(root.fmt(root.value)) + "\n" + root.help + "\nDrag or scroll to change, double-click to reset"
+        Tip { delay: 700; shown: area.containsMouse && !area.pressed && root.help !== ""; text: Lettering.sentence(root.label) + ": " + Lettering.sentence(root.fmt(root.value)) + "\n" + root.help + "\nDrag or scroll to change, double-click to reset" }
         property real lastY
         property real at       // where the drag has got to: a stepped knob only follows it a step at a time
         property bool turned
