@@ -203,7 +203,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       tog('run', 'RUN', true),
       { ...sel('resetEvery', 'RESET', optsL(['0', 'Off'], ['1', '1 bar'], ['2', '2 bar'], ['4', '4 bar'], ['8', '8 bar'], ['16', '16 bar'], ['32', '32 bar']), '0'), omitDefault: true },
     ],
-    description: 'Distributes the master clock. Generators only play when clocked. The extra outputs give divisions, bar clocks, triplets and a reset pulse.',
+    description: 'The heartbeat of the rack: sequencers and players only run when they get a clock. It also gives slower and faster beats, bars, triplets and a reset.',
   },
   drums: {
     type: 'drums',
@@ -235,7 +235,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('percTune', 'P.TUNE', 0, 1, 0.5),
       pan,
     ],
-    description: 'Synthesized kick, snare, clap, hats and percussion with generative patterns.',
+    description: 'A whole drum kit in one module: kick, snare, clap, hats and percussion, with patterns it makes itself.',
   },
   bass: {
     type: 'bass',
@@ -263,7 +263,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       level,
       pan,
     ],
-    description: 'Scale-aware bassline generator with filter, drive and slides.',
+    description: 'Writes and plays its own bassline in the key of the song, with filter, drive and slides.',
   },
   lead: {
     type: 'lead',
@@ -299,7 +299,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'LEVEL', 0, 1, 0.55),
       pan,
     ],
-    description: 'Melodies, riffs, stabs and arpeggios with dual oscillators and ADSR.',
+    description: 'Writes and plays melodies, riffs, stabs and arpeggios in the key of the song, with two oscillators.',
   },
   pad: {
     type: 'pad',
@@ -324,7 +324,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'LEVEL', 0, 1, 0.45),
       pan,
     ],
-    description: 'Atmospheric chords that follow the global progression.',
+    description: 'Slow, wide chords that follow the chords of the song.',
   },
   sequencer: {
     type: 'sequencer',
@@ -347,7 +347,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('octave', 'OCT', 1, 5, 3, { int: true }),
       knob('gate', 'GATE', 0.1, 2, 0.6),
     ],
-    description: 'Evolving step sequencer. Patch NOTE out into a synth or drum TRIG. RHYTHM Euclid spreads PULSES notes evenly over the steps.',
+    description: 'Makes a line of notes that slowly changes by itself. RHYTHM Euclid spreads PULSES notes evenly over the steps.',
   },
   lfo: {
     type: 'lfo',
@@ -362,7 +362,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('rate', 'RATE', optsL(['0.25', '1/16'], ['0.333333', '1/8T'], ['0.5', '1/8'], ['0.666667', '1/4T'], ['1', '1/4'], ['2', '1/2'], ['4', '1 bar'], ['8', '2 bar'], ['16', '4 bar'], ['32', '8 bar']), '4'),
       knob('depth', 'AMP', 0, 1, 0.4),
     ],
-    description: 'Tempo-synced modulation. Patch into CUT or PITCH inputs.',
+    description: 'A slow wave that turns a knob for you, in time with the song. It makes no sound of its own.',
   },
   reverb: {
     type: 'reverb',
@@ -373,7 +373,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 190,
     ports: [audioIn, audioOut, ...lrOuts],
     params: [knob('size', 'SIZE', 0.3, 10, 3, { curve: 'exp', unit: 's' }), knob('damp', 'DAMP', 0, 1, 0.4), knob('predelay', 'PRE', 0, 0.2, 0.02, { unit: 's' }), mix(0.35), stereoMode],
-    description: 'Algorithmic convolution reverb.',
+    description: 'Puts the sound in a room, from a small one to a huge hall.',
   },
   delay: {
     type: 'delay',
@@ -393,7 +393,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       mix(0.3),
       stereoMode,
     ],
-    description: 'Tempo-synced stereo delay.',
+    description: 'An echo in time with the song. DRIVE and WOW make it sound like old tape.',
   },
   distortion: {
     type: 'distortion',
@@ -420,7 +420,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'OUT', 0, 1, 0.7),
       { ...tog('agc', 'AGC', false), omitDefault: true },
     ],
-    description: 'Waveshaping saturation.',
+    description: 'Makes a sound rough and loud, from gentle warmth to broken fuzz. TYPE picks the kind of dirt.',
   },
   lowpass: {
     type: 'lowpass',
@@ -431,7 +431,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 170,
     ports: [audioIn, cutMod, { ...audioOut, label: 'LP' }, { id: 'bp', label: 'BP', type: 'audio', dir: 'out', aux: true }, { id: 'hp', label: 'HP', type: 'audio', dir: 'out', aux: true }, { id: 'cv2', label: 'CV 2', type: 'mod', dir: 'in', aux: true }, { id: 'cv3', label: 'CV 3', type: 'mod', dir: 'in', aux: true }],
     params: [knob('cutoff', 'FREQ', 40, 18000, 4000, { curve: 'exp', unit: 'Hz' }), knob('res', 'RES', 0, 20, 2), { ...knob('cvamt', 'CV AMT', -1, 1, 1), omitDefault: true }],
-    description: 'Resonant low-pass filter with cutoff modulation.',
+    description: 'Takes away the bright part of a sound and keeps the dark part. RES makes the edge sing.',
   },
   highpass: {
     type: 'highpass',
@@ -442,7 +442,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 170,
     ports: [audioIn, cutMod, audioOut, { id: 'cv2', label: 'CV 2', type: 'mod', dir: 'in', aux: true }, { id: 'cv3', label: 'CV 3', type: 'mod', dir: 'in', aux: true }],
     params: [knob('cutoff', 'CUTOFF', 20, 8000, 200, { curve: 'exp', unit: 'Hz' }), knob('res', 'RES', 0, 20, 1), { ...knob('cvamt', 'CV AMT', -1, 1, 1), omitDefault: true }],
-    description: 'Resonant high-pass filter with cutoff modulation.',
+    description: 'Takes away the low part of a sound and keeps the bright part.',
   },
   compressor: {
     type: 'compressor',
@@ -462,7 +462,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       { ...knob('cmix', 'MIX', 0, 1, 1), omitDefault: true },
       stereoMode,
     ],
-    description: 'Dynamics compressor.',
+    description: 'Turns the loud moments down, so the whole sound is more even and can be louder.',
   },
   bitcrusher: {
     type: 'bitcrusher',
@@ -473,7 +473,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 190,
     ports: [audioIn, audioOut, { id: 'ratecv', label: 'RATE CV', type: 'mod', dir: 'in', aux: true }, { id: 'bitscv', label: 'BITS CV', type: 'mod', dir: 'in', aux: true }],
     params: [knob('bits', 'BITS', 1, 16, 8, { int: true }), knob('rate', 'DOWN', 1, 40, 4, { int: true }), { ...knob('ratehz', 'RATE', 500, 48000, 48000, { curve: 'exp', unit: 'Hz' }), omitDefault: true }, { ...knob('cdrive', 'DRIVE', 0, 1, 0), omitDefault: true }, { ...knob('cvamt', 'CV AMT', -1, 1, 1), omitDefault: true }, mix(0.5)],
-    description: 'Bit depth and sample-rate reduction (AudioWorklet).',
+    description: 'Makes a sound rough and digital, like an old game console or a cheap sampler.',
   },
   chorus: {
     type: 'chorus',
@@ -489,7 +489,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       mix(0.5),
       stereoMode,
     ],
-    description: 'Stereo chorus with LFO-modulated delay lines.',
+    description: 'Makes one sound seem like several playing together: wider and softer.',
   },
   fold: {
     type: 'fold',
@@ -582,7 +582,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 150,
     ports: [cutMod, audioOut, { id: 'white', label: 'WHITE', type: 'audio', dir: 'out', aux: true }, { id: 'pink', label: 'PINK', type: 'audio', dir: 'out', aux: true }, { id: 'red', label: 'RED', type: 'audio', dir: 'out', aux: true }, { id: 'in', label: 'IN', type: 'audio', dir: 'in', aux: true }, { id: 'trig', label: 'TRIG', type: 'gate', dir: 'in', aux: true }, { id: 'sh', label: 'S&H', type: 'mod', dir: 'out', aux: true }],
     params: [sel('colour', 'COLOUR', optsL(['white', 'White'], ['pink', 'Pink'], ['brown', 'Brown']), 'white'), knob('tone', 'TONE', 200, 16000, 12000, { curve: 'exp', unit: 'Hz' }), knob('level', 'LEVEL', 0, 1, 0.5), pan],
-    description: 'Free-running noise, white, pink or brown. Patch an LFO into CUT for sweeps and risers. Not clocked: it sounds as long as it is cabled.',
+    description: 'A steady hiss: bright white, softer pink or deep brown. It sounds as long as it is cabled, without a clock.',
   },
   osc: {
     type: 'osc',
@@ -599,7 +599,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'LEVEL', 0, 1, 0.5),
       pan,
     ],
-    description: 'A plain oscillator at a fixed pitch. Patch an LFO into PITCH for vibrato or sirens. Not clocked.',
+    description: 'A plain tone at one fixed pitch. It sounds as long as it is cabled, without a clock.',
   },
   drone: {
     type: 'drone',
@@ -618,7 +618,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'LEVEL', 0, 1, 0.5),
       pan,
     ],
-    description: 'Holds one note of the patch key with three slightly detuned oscillators and a filter. Follows the KEY setting. Not clocked.',
+    description: 'Holds one long note in the key of the song, with three oscillators slightly out of tune. It needs no clock.',
   },
   flanger: {
     type: 'flanger',
@@ -635,7 +635,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       mix(0.5),
       stereoMode,
     ],
-    description: 'Flanger with LFO-modulated comb filter and feedback.',
+    description: 'A sweeping, jet-like whoosh made by mixing a sound with a copy of itself that is a tiny bit late.',
   },
   drumseq: {
     type: 'drumseq',
@@ -652,7 +652,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('prob', 'PROB', 0, 1, 0.2),
       knob('variation', 'VAR', 0, 1, 0.3),
     ],
-    description: 'Pattern-only drum sequencer. Each lane outputs gates: patch BD, SD, CP, CH, OH, PC into drum voice modules.',
+    description: 'A drum pattern without any sound: every row sends hits to a drum module of your choice.',
   },
   kick: {
     type: 'kick',
@@ -673,7 +673,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'LEVEL', 0, 1, 0.9),
       pan,
     ],
-    description: 'Synthesized kick voice. A gate on TRIG plays it.',
+    description: 'A bass drum. Every hit on TRIG plays it.',
   },
   snare: {
     type: 'snare',
@@ -684,7 +684,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 150,
     ports: [gateIn, audioOut],
     params: [knob('tone', 'TONE', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.6), pan],
-    description: 'Synthesized snare voice. A gate on TRIG plays it.',
+    description: 'A simple snare drum. Every hit on TRIG plays it.',
   },
   clap: {
     type: 'clap',
@@ -695,7 +695,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 150,
     ports: [gateIn, audioOut],
     params: [knob('level', 'LEVEL', 0, 1, 0.55), pan],
-    description: 'Synthesized clap voice. A gate on TRIG plays it.',
+    description: 'A simple hand clap. Every hit on TRIG plays it.',
   },
   hat: {
     type: 'hat',
@@ -714,7 +714,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'LEVEL', 0, 1, 0.5),
       pan,
     ],
-    description: 'Synthesized hi-hat voice, closed or open. A gate on TRIG plays it.',
+    description: 'A hi-hat, closed or open. Every hit on TRIG plays it.',
   },
   perc: {
     type: 'perc',
@@ -725,7 +725,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 150,
     ports: [gateIn, audioOut],
     params: [knob('tune', 'TUNE', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.45), pan],
-    description: 'Synthesized percussion voice. A gate on TRIG plays it.',
+    description: 'A small tuned percussion sound. Every hit on TRIG plays it.',
   },
   hardkick: {
     type: 'hardkick',
@@ -747,7 +747,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'LEVEL', 0, 1, 0.85),
       pan,
     ],
-    description: 'Hard / industrial kick: a clean punch, then a separately distorted tail, then hard clipping. Kick and rumble in one module.',
+    description: 'A hard kick: a clean punch first, then a distorted tail, then hard clipping. Kick and rumble in one module.',
   },
   deepkick: {
     type: 'deepkick',
@@ -866,7 +866,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'LEVEL', 0, 1, 0.6),
       pan,
     ],
-    description: 'A basic oscillator played from V/OCT: OUT plays the WAVE choice, and SIN, TRI, SAW and SQR give every wave at once. Pulse width, glide, FM from an LFO and PWM.',
+    description: 'The basic tone of a modular synth. It plays the pitch it gets, and gives every wave at once: sine, triangle, saw and square.',
   },
   vca: {
     type: 'vca',
@@ -877,7 +877,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 150,
     ports: [audioIn, { id: 'amp', label: 'CV', type: 'mod', dir: 'in' }, { id: 'amp2', label: 'CV 2', type: 'mod', dir: 'in', aux: true }, audioOut],
     params: [knob('level', 'LEVEL', 0, 1, 1), { ...tog('exp', 'EXP', false), omitDefault: true }],
-    description: 'Amplifier: LEVEL times the CV input. Patch an ADSR into CV to shape each note.',
+    description: 'A volume knob that other modules can turn.',
   },
   adsr: {
     type: 'adsr',
@@ -895,7 +895,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('depth', 'DEPTH', 0, 1, 1),
       { ...tog('long', 'LONG', false), omitDefault: true },
     ],
-    description: 'Envelope: each gate opens it for the note length. Patch ENV into a VCA for volume or into CUT for filter sweeps.',
+    description: 'Gives every note a shape: how fast it starts, falls, holds and fades away.',
   },
   euclid: {
     type: 'euclid',
@@ -911,7 +911,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('rotate', 'ROTATE', 0, 15, 0, { int: true }),
       knob('prob', 'PROB', 0, 1, 1),
     ],
-    description: 'Euclidean rhythms: PULSES hits spread as evenly as possible over STEPS (3 of 8 is the tresillo). Patch TRIG into a drum voice.',
+    description: 'Spreads a number of hits as evenly as it can over the steps. Many rhythms from around the world come out this way.',
   },
   random: {
     type: 'random',
@@ -929,7 +929,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('octave', 'OCT', 1, 6, 3, { int: true }),
       tog('quant', 'QUANT', true),
     ],
-    description: 'A looping random note and gate generator: a 16-step memory repeats until CHANGE lets steps be replaced. QUANT keeps the notes in the patch key and scale.',
+    description: 'Makes random notes that repeat. CHANGE decides how often a step is replaced, and QUANT keeps the notes in key.',
   },
   acidseq: {
     type: 'acidseq',
@@ -941,7 +941,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     patterned: true,
     ports: [clkIn, rstIn, { id: 'key', label: 'KEY', type: 'note', dir: 'in', aux: true }, { id: 'cv', label: 'CV', type: 'note', dir: 'out' }, gateOut('gate', 'GATE'), gateOut('acc', 'ACC'), gateOut('slide', 'SLIDE')],
     params: [knob('length', 'LENGTH', 1, 64, 16, { int: true }), knob('transpose', 'TRANSP', -12, 12, 0, { int: true }), knob('octave', 'OCT', 1, 4, 2, { int: true })],
-    description: 'Acid bass sequencer: 16 steps, or up to 64 with LENGTH (four bars), of note, octave up / down, accent, slide and rest. Patch CV and GATE into an Acid Synth (CV carries the slides and accents).',
+    description: 'Writes acid basslines: up to 64 steps, each with a note, an octave up or down, an accent and a slide.',
   },
   chordarp: {
     type: 'chordarp',
@@ -960,7 +960,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('oct', 'OCT', -2, 2, 0, { int: true }),
       knob('gate', 'GATE', 0.05, 1, 0.5),
     ],
-    description: 'Arpeggios over the patch chords: the grid picks the chord note of each step (R, 3, 5 and the same an octave up), the chord moves on after EVERY loops. C1-C4 and ROOT send the chord notes for a pad or a bass.',
+    description: 'Plays the notes of the song\'s chords one after another. The grid picks which chord note each step plays.',
   },
   chanceseq: {
     type: 'chanceseq',
@@ -980,7 +980,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('jitter', 'JITTER', 0, 1, 0),
       sel('chanceScale', 'SCALE', optsL(['patch', 'Patch'], ['major', 'Maj'], ['minor', 'Min'], ['minorPent', 'Pent'], ['chromatic', 'Chr']), 'patch'),
     ],
-    description: 'Musical random: three rhythm outputs (T1-T3) and three note outputs (X1-X3). LOOP near 1 keeps a line you like; near 0 it is always new.',
+    description: 'Dice for music: three rhythms and three lines of notes. LOOP decides if a line you like comes back.',
   },
   perc4: {
     type: 'perc4',
@@ -1008,7 +1008,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('level', 'LEVEL', 0, 1, 0.7),
       pan,
     ],
-    description: 'Four-voice percussion synth: FM pairs with a pitch bend during the hit and some noise, one set of knobs for all four. VARI picks one of 8 character sets. OUT 1-4 are the voices on their own, MIX all four.',
+    description: 'Four small drums in one module that share their knobs. VARI picks one of eight kits.',
   },
   resonator: {
     type: 'resonator',
@@ -1025,7 +1025,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('bright', 'BRIGHT', 0, 1, 0.5),
       knob('level', 'LEVEL', 0, 1, 0.6),
     ],
-    description: 'A modal resonator with 16 modes that rings like a string, a metal bar or a bell. Strike it with a trigger, or feed it audio to give any sound a tuned, metallic body.',
+    description: 'Rings like a string, a metal bar or a bell when it is struck. It can also ring along with any sound.',
   },
   fracture: {
     type: 'fracture',
@@ -1047,7 +1047,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       tog('inf', 'INF', false),
       knob('level', 'LEVEL', 0, 1, 0.6),
     ],
-    description: 'Particle percussion: each trigger fires a burst of up to 22 tiny hits spread in pitch and stereo. Eight surface types give glitchy shakers, crackles, rattles and textures; INF keeps an endless cloud going.',
+    description: 'Throws a burst of tiny hits on every trigger: shakers, crackles, rattles and glass. INF keeps the burst going.',
   },
   rawvcf: {
     type: 'rawvcf',
@@ -1065,7 +1065,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('mode', 'LP/BP', optsL(['lp', 'LP'], ['bp', 'BP']), 'lp'),
       tog('analog', 'ANALOG', false),
     ],
-    description: 'A raw 2-pole filter that clips inside its loop: dirty and loud, and at full resonance it whistles by itself.',
+    description: 'A dirty, loud filter. With RES all the way up it whistles by itself.',
   },
   lpg: {
     type: 'lpg',
@@ -1081,7 +1081,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('mode', 'MODE', optsL(['vca', 'VCA'], ['lp', 'LP'], ['both', 'Both']), 'both'),
       tog('analog', 'ANALOG', false),
     ],
-    description: 'A vactrol low pass gate: a trigger pings it open and it closes slowly and rubbery, like a West Coast plucked sound. CV holds it open; OFFSET keeps it a little open for drones.',
+    description: 'A soft gate that opens on a hit and closes slowly, like a plucked string or a drop of water.',
   },
   multifold: {
     type: 'multifold',
@@ -1098,7 +1098,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('cvamt', 'CV AMT', -1, 1, 1),
       tog('analog', 'ANALOG', false),
     ],
-    description: 'Two wavefolders: A folds angular and bright, B folds soft like a sine (on IN 2 when patched), C multiplies the rectified A by B.',
+    description: 'Two wavefolders for bright, buzzing tones: A is sharp, B is soft, and C is both at once.',
   },
   carve: {
     type: 'carve',
@@ -1122,7 +1122,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('vca', 'VCA', 0, 1, 1),
       tog('gate', 'GATE', false),
     ],
-    description: 'An envelope that carves each hit: a trigger (or the sound itself above THRESH) fires attack, hold and decay, which open a filter and a VCA. ENV sends the envelope out.',
+    description: 'Cuts a new shape into every hit: it opens a filter and the volume, holds, and lets go.',
   },
   dualfilter: {
     type: 'dualfilter',
@@ -1151,7 +1151,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       mix(1),
       tog('analog', 'ANALOG', false),
     ],
-    description: 'Two filters in series or parallel, each low-pass, band-pass, high-pass or notch (2- or 4-pole), with a built-in modulator on both cutoffs. LINK makes FREQ 2 an offset from FREQ 1.',
+    description: 'Two filters in one, after each other or side by side, with a built-in LFO that moves both.',
   },
   morphfilter: {
     type: 'morphfilter',
@@ -1169,7 +1169,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('drive', 'DRIVE', 0, 1, 0),
       mix(1),
     ],
-    description: 'Four resonant peaks that morph between two shapes of a frame: vowels, phaser, comb, sweep, talkbox, metal, dub.',
+    description: 'Four peaks that make a sound talk, sweep or ring. MORPH moves between two shapes.',
   },
   morphxy: {
     type: 'morphxy',
@@ -1191,7 +1191,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('xamt', 'X AMT', -1, 1, 1),
       knob('yamt', 'Y AMT', -1, 1, 1),
     ],
-    description: 'Seven resonant stages that morph between four frames of a set: X moves left / right, Y bottom / top. SPREAD puts L and R at slightly different places. Stereo.',
+    description: 'A filter you steer in two directions: X moves left and right, Y up and down, between four shapes.',
   },
   sieve: {
     type: 'sieve',
@@ -1215,7 +1215,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('ssweep', 'SWEEP', 0, 1, 0),
       knob('spread', 'SPREAD', 0, 1, 0),
     ],
-    description: 'A row of 2 to 10 notches (or peaks, or phaser stages) with a built-in sweep. SPACING goes from one deep cut through harmonic to stretched; MORPH moves every second one the other way. Stereo.',
+    description: 'Cuts a row of narrow holes in the sound and moves them, like a phaser with many more settings.',
   },
   xmod: {
     type: 'xmod',
@@ -1233,7 +1233,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('osc', 'OSC', optsL(['0', 'Off'], ['1', 'Sine'], ['2', 'Saw'], ['3', 'Sqr']), '0'),
       knob('freq', 'FREQ', 20, 4000, 220, { curve: 'exp', unit: 'Hz' }),
     ],
-    description: 'Combines two sounds, moving smoothly through nine ways: crossfade, fold, analog ring, digital ring, XOR, compare and three vocoders (short, long, frozen). OSC replaces the carrier with a built-in oscillator.',
+    description: 'Mixes two sounds into a new one. ALGO glides through nine ways, from a crossfade to a robot voice.',
   },
   stepseq: {
     type: 'stepseq',
@@ -1254,7 +1254,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('nudge', 'NUDGE', 0, 1, 0),
       knob('push', 'PUSH', 0, 1, 0),
     ],
-    description: 'A 16-step sequencer: a note per step (semitones, octave up / down), accents and ratchets (RAT: two hits in the step). CHANCE, HUMAN, SWING, NUDGE and PUSH loosen it up.',
+    description: 'A line of 16 notes you write yourself, with accents and double hits. HUMAN, SWING and NUDGE make it less stiff.',
   },
   seq16: {
     type: 'seq16',
@@ -1266,7 +1266,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     patterned: true,
     ports: [clkIn, rstIn, { id: 'cv', label: 'CV', type: 'note', dir: 'out' }, gateOut('gate', 'GATE')],
     params: [knob('length', 'LENGTH', 1, 16, 16, { int: true }), knob('octave', 'OCT', 1, 6, 3, { int: true })],
-    description: 'A plain 16-step sequencer: a note per step (semitones), gates on or off, a length.',
+    description: 'The plain one: 16 steps with a note each, on or off.',
   },
   sliderseq: {
     type: 'sliderseq',
@@ -1298,7 +1298,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('length', 'LENGTH', 1, 8, 8, { int: true }),
       knob('octave', 'OCT', 1, 6, 3, { int: true }),
     ],
-    description: 'Eight sliders (a pitch each, snapped to semitones over RANGE octaves) and eight gates, played forward, at random or there and back.',
+    description: 'Eight faders, one for each note, played forward, at random or there and back.',
   },
   metroseq: {
     type: 'metroseq',
@@ -1353,7 +1353,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('gatelen', 'GATE LEN', 0.05, 1, 0.5),
       knob('octave', 'OCT', 1, 6, 3, { int: true }),
     ],
-    description: 'Eight stages, each with a pitch, a PULSE count (how many clock pulses it lasts) and a gate MODE: hold one long gate, repeat on every pulse, one on the first pulse, or rest. SKP skips a stage.',
+    description: 'Eight stages that can last a different number of beats each: hold a note, repeat it, or rest.',
   },
   quantizer: {
     type: 'quantizer',
@@ -1368,7 +1368,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('root', 'ROOT', 0, 11, 0, { int: true }),
       knob('oct', 'OCT', -2, 2, 0, { int: true }),
     ],
-    description: 'Snaps a CV (1 unit = 1 octave above C4) or the notes on NOTE to a scale. With TRIG patched the CV is only read on each trigger. CHANGE pulses on each new note.',
+    description: 'Moves any signal to the nearest note of a scale, so everything stays in tune. CHANGE gives a hit on every new note.',
   },
   coin: {
     type: 'coin',
@@ -1379,7 +1379,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 150,
     ports: [{ id: 'trig', label: 'TRIG', type: 'gate', dir: 'in' }, gateOut('a', 'A'), gateOut('b', 'B')],
     params: [knob('prob', 'PROB', 0, 1, 0.5)],
-    description: 'Each trigger goes to A or B at random: PROB is the chance of B.',
+    description: 'Every hit goes to A or to B by chance. PROB is how often it is B.',
   },
   twindrum: {
     type: 'twindrum',
@@ -1401,7 +1401,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('b3', 'B 3', 0, 1, 0.5),
       knob('b4', 'B 4', 0, 1, 0.4),
     ],
-    description: 'Two channels, each a bass drum, snare, hat, FM drum, envelope or LFO with four knobs (1 = pitch, attack or rate). Drums play on OUT A / B, the envelope and LFO on MOD A / B.',
+    description: 'Two voices side by side. Each can be a kick, snare, hat, FM drum, envelope or LFO.',
   },
   randmem: {
     type: 'randmem',
@@ -1433,7 +1433,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('xmode', 'X MODE', optsL(['same', 'Same'], ['mid', 'Mid'], ['tilt', 'Tilt']), 'same'),
       knob('gwidth', 'WIDTH', 0.05, 1, 0.5),
     ] as ParamDef[]).map((p) => ({ ...p, omitDefault: true })),
-    description: 'Random gates and voltages with a memory. T1-T3 share the beats by T MODE (leaning to T1 or T3 with T BIAS), X1-X3 are random notes (on X CLK, or with the gates), Y a slow random of its own. MEMORY: 0 always new, the middle repeats the last LENGTH steps, 1 new again. Runs at RATE until T CLK is patched.',
+    description: 'Random rhythms and notes with a memory: it can repeat what it just played, or always be new.',
   },
   harmony: {
     type: 'harmony',
@@ -1460,7 +1460,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('hbassin', 'BASS IN', optsL(['off', 'Off'], ['1', 'IN 1'], ['2', 'IN 2'], ['3', 'IN 3'], ['4', 'IN 4']), 'off'),
       ...[0, 5, 2, 6, 0, 5, 2, 6].map((d, i) => sel(`hd${i + 1}`, String(i + 1), optsL(['0', 'i'], ['1', 'ii'], ['2', 'III'], ['3', 'iv'], ['4', 'v'], ['5', 'VI'], ['6', 'VII']), String(d))),
     ] as ParamDef[]).map((p) => ({ ...p, omitDefault: true })),
-    description: 'A chord progression: every BARS bars the next of LENGTH chords (a scale degree per slot, 1-8) sounds on ROOT, 3RD, 5TH and 7TH, shaped by COLOR; BASS is the root an octave down and CHANGE pulses on each chord. LEAD moves each output the least it can. Notes on IN 1-4 are moved along the scale to the nearest tone of the chord (the BASS IN input gets the root). PUSH makes the chord change up to 4 sixteenths early. Counts the master 16ths until CLK is patched.',
+    description: 'Plays a chord progression you write, one chord every few bars. Lines you patch in are moved to fit the chord.',
   },
   multiseq: {
     type: 'multiseq',
@@ -1483,7 +1483,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('mscale', 'SCALE', optsL(['patch', 'Patch'], ['minor', 'Minor'], ['dorian', 'Dorian'], ['phrygian', 'Phryg'], ['major', 'Major']), 'patch'),
       ...MS_TRACKS.flatMap(multiseqTrackParams),
     ] as ParamDef[]).map((p) => ({ ...p, omitDefault: true })),
-    description: 'Four note tracks of 16 steps, each on every DIV-th clock. NOTES plays the steps, ARP counts chord tones over another track, the CHORD input or the patch progression, FOLLOW plays its own notes on every hit of SRC. A-D above the grid picks the track the grid and knobs edit. ACC gates on accented steps, VEL holds the velocity.',
+    description: 'Four lines of notes in one module. A line can play its own steps, run up and down a chord, or follow another line.',
   },
   mixer: {
     type: 'mixer',
@@ -1499,7 +1499,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       ...[1, 2, 3, 4, 5, 6].map((i): ParamDef => ({ ...knob(`pan${i}`, `PAN ${i}`, -1, 1, 0), omitDefault: true })),
       { ...tog('part', 'PART', false), omitDefault: true },
     ],
-    description: 'Six-channel audio mixer with a master level. With PART on it is the level of the Bass or Lead that plays into it: it goes silent with that part, and the part\'s fader in the Mixer view turns its MASTER.',
+    description: 'Brings up to six sounds together, each with its own fader. With PART on, it follows that part\'s fader in the Mixer view.',
   },
   acid: {
     type: 'acid',
@@ -1531,7 +1531,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       level,
       pan,
     ],
-    description: 'Monophonic acid bass voice. GATE and CV come from a Sequencer; CUT takes an LFO.',
+    description: 'A squelching bass synth that plays one note at a time.',
   },
   width: {
     type: 'width',
@@ -1546,7 +1546,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('bassHz', 'MONO LO', 20, 500, 120, { curve: 'exp', unit: 'Hz' }),
       knob('haas', 'HAAS', 0, 30, 0, { unit: 'ms' }),
     ],
-    description: 'Stereo width: 0 is mono, 1 leaves the sound as it is, 2 is extra wide. The bass below BASS stays centred. HAAS delays the right side to widen a mono sound.',
+    description: 'Makes a sound wider or narrower between the speakers. The bass stays in the middle.',
   },
   // plug modules (native/core/src/modules/Plug.h): the ports keep the order of Semantics.cpp
   swarm: {
@@ -1556,7 +1556,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('coarse', 'COARSE', -24, 24, 0, { int: true }), knob('fine', 'FINE', -1, 1, 0), knob('crowd', 'BLEND', 0, 1, 0.8), knob('sub', 'SUB', 0, 1, 0),
       knob('detune', 'DETUNE', 0, 1, 0.4), knob('blendw', 'WAVE', 0, 1, 0), knob('spread', 'SPREAD', 0, 1, 0.7), knob('age', 'AGE', 0, 1, 0), knob('level', 'LEVEL', 0, 1, 0.6),
     ],
-    description: 'Seven oscillators around one note, from a thick single voice to a wall of sound. WAVE goes from saw to pulse. Stereo.',
+    description: 'Seven oscillators around one note: from one thick voice to a wall of sound.',
   },
   waveshelf: {
     type: 'waveshelf', label: 'Wave Shelf', short: 'WSH', category: 'source', color: '#e0a458', width: 250,
@@ -1566,7 +1566,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('crush', 'CRUSH', 0, 1, 0), knob('sub', 'SUB', 0, 1, 0), knob('age', 'AGE', 0, 1, 0), knob('level', 'LEVEL', 0, 1, 0.6),
       knob('waveamt', 'WAVE CV', -1, 1, 1), knob('shelfamt', 'SHELF CV', -1, 1, 1), knob('fm', 'FM', 0, 1, 0),
     ],
-    description: 'Sixteen shelves with eight waves each. WAVE glides through the shelf, so an LFO or an envelope there makes the tone move.',
+    description: 'A library of 128 waves on 16 shelves. WAVE glides along the shelf, so the tone never has to stand still.',
   },
   choir: {
     type: 'choir', label: 'Slow Choir', short: 'CHO', category: 'source', color: '#b388ff', width: 250,
@@ -1577,7 +1577,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('bright', 'BRIGHT', 0, 1, 0.6), sel('chord', 'CHORD', optsL(['off', 'Inputs'], ['minor', 'Minor'], ['min7', 'Min 7'], ['min9', 'Min 9'], ['sus2', 'Sus 2'], ['sus4', 'Sus 4'], ['fifths', 'Fifths'], ['cluster', 'Cluster'], ['maj7', 'Maj 7']), 'off'),
       knob('age', 'AGE', 0, 1, 0), knob('level', 'LEVEL', 0, 1, 0.7),
     ],
-    description: 'Four notes of three oscillators each that never quite stand still: strings, brass and pads. CHORD builds a chord on the first input. Stereo.',
+    description: 'Four notes with three oscillators each, always drifting a little: strings, brass and soft pads.',
   },
   weather: {
     type: 'weather', label: 'Weather', short: 'WTH', category: 'source', color: '#9aa7b8', width: 250,
@@ -1586,7 +1586,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('weather', 'MODE', optsL(['crackle', 'Crackle'], ['dust', 'Dust'], ['drops', 'Drops'], ['hiss', 'Hiss'], ['static', 'Static']), 'crackle'),
       knob('density', 'DENSITY', 0, 1, 0.5), knob('level', 'LEVEL', 0, 1, 0.5), knob('tone', 'TONE', 0, 1, 0.6), knob('body', 'BODY', 0, 1, 0.3), knob('drift', 'DRIFT', 0, 1, 0.2), knob('spread', 'SPREAD', 0, 1, 0.8),
     ],
-    description: 'The small noises that make a room: vinyl crackle, dust, water drops, tape hiss and radio static, each landing somewhere else. Stereo.',
+    description: 'The small noises of a room: vinyl crackle, dust, water drops, tape hiss and radio.',
   },
   risefall: {
     type: 'risefall', label: 'Rise Fall', short: 'R/F', category: 'utility', color: '#b388ff', width: 150,
@@ -1595,25 +1595,25 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('rise', 'RISE', 0.001, 10, 0.05, { curve: 'exp', unit: 's' }), knob('fall', 'FALL', 0.001, 10, 0.4, { curve: 'exp', unit: 's' }),
       sel('slope', 'SHAPE', optsL(['log', 'Log'], ['lin', 'Lin'], ['exp', 'Exp']), 'lin'), tog('cycle', 'CYCLE', false), knob('depth', 'DEPTH', 0, 1, 1),
     ],
-    description: 'One slope up and one down. A trigger makes it an envelope, CYCLE an LFO, and a signal on IN glides at the two speeds.',
+    description: 'One slope up and one slope down. A hit starts it, or CYCLE lets it run round and round.',
   },
   roamer: {
     type: 'roamer', label: 'Roamer', short: 'ROM', category: 'utility', color: '#b388ff', width: 150,
     ports: [modIn('roamcv', 'RATE'), modOut('out', 'A'), modOut('b', 'B'), modOut('c', 'C'), modOut('chaos', 'CHAOS'), modOut('wowout', 'WOW')],
     params: [knob('roam', 'RATE', 0, 1, 0.45), tog('slow', 'SLOW', false), knob('depth', 'DEPTH', 0, 1, 0.5), knob('steps', 'SHAPE', 0, 1, 0)],
-    description: 'Random movement that never comes back the same: three curves at three speeds, a chaotic one, and a tape-like wobble for pitch.',
+    description: 'Wanders around at random and never repeats itself: slow, medium and fast, and a wobble like worn tape.',
   },
   hertz: {
     type: 'hertz', label: 'Hertz Shift', short: 'HZS', category: 'effect', color: '#ffb4a2', width: 330,
     ports: [audioIn, modIn('octcv', 'OCT'), modIn('shiftcv', 'MOD'), { ...audioOut, label: 'MIX' }, ...([['upout', 'UP'], ['downout', 'DOWN'], ['sinout', 'SIN'], ['cosout', 'COS']] as const).map(([id, label]): PortDef => ({ id, label, type: 'audio', dir: 'out' }))],
     params: [knob('ingain', 'IN GAIN', 0, 2, 1), knob('shift', 'SHIFT', -1, 1, 0.35), knob('feedback', 'FDBK', 0, 1, 0), knob('dry', 'DRY', 0, 1, 0), knob('up', 'UP', 0, 1, 1), knob('down', 'DOWN', 0, 1, 0), tog('lin', 'LIN', false)],
-    description: 'Moves every part of a sound by the same number of hertz, up and down at once. Small shifts beat and swirl, large ones turn anything into a bell.',
+    description: 'Moves every part of a sound up or down by the same amount. Small steps shimmer, large ones turn anything into a bell.',
   },
   ceiling: {
     type: 'ceiling', label: 'Ceiling', short: 'CEI', category: 'effect', color: '#9aa0a6', width: 150,
     ports: [audioIn, audioOut, ...lrOuts],
     params: [knob('drivedb', 'DRIVE', 0, 24, 6, { unit: 'dB' }), knob('knee', 'KNEE', 0, 1, 0.4), knob('ceil', 'CEIL', -18, 0, -1, { unit: 'dB' }), mix(1), tog('analog', 'ANALOG', false)],
-    description: 'A clipper: louder and denser, never over CEIL. KNEE goes from a hard edge to round saturation. Stereo.',
+    description: 'Makes a sound louder and denser by cutting off its peaks. KNEE goes from hard to round.',
   },
   fourheads: {
     type: 'fourheads', label: 'Four Heads', short: '4HD', category: 'effect', color: '#7fb2ff', width: 330,
@@ -1623,7 +1623,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       tog('head1', 'HEAD 1', true), tog('head2', 'HEAD 2', false), tog('head3', 'HEAD 3', true), tog('head4', 'HEAD 4', false),
       knob('feedback', 'FDBK', 0, 1.2, 0.4), tog('swell', 'SWELL', false), knob('tone', 'TONE', 0, 1, 0.5), knob('wow', 'WOW', 0, 1, 0.3),
     ],
-    description: 'An echo with four playing heads on one turning drum: switch heads on and off for rhythms, turn FDBK past 1 and it feeds itself. THROW lets single hits in. Stereo.',
+    description: 'An echo with four playing heads. Switch heads on and off for new rhythms. With FDBK past 1 it feeds itself.',
   },
   graincloud: {
     type: 'graincloud', label: 'Grain Cloud', short: 'GRC', category: 'effect', color: '#7fb2ff', width: 250,
@@ -1632,7 +1632,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('size', 'SIZE', 0.01, 0.5, 0.12, { curve: 'exp', unit: 's' }), knob('grate', 'DENSITY', 1, 80, 18, { curve: 'exp', unit: '/s' }), knob('texture', 'TEXTURE', 0, 1, 0.2), knob('spread', 'SPREAD', 0, 1, 0.6),
       mix(0.6), knob('position', 'POSITION', 0, 1, 0.1), knob('gpitch', 'PITCH', -24, 24, 0, { int: true }), tog('freeze', 'FREEZE', false),
     ],
-    description: 'Plays the last seconds back in small pieces: a shimmer, a stutter or a cloud. FREEZE holds the moment. Stereo.',
+    description: 'Plays the last seconds back in tiny pieces: a shimmer, a stutter or a cloud. FREEZE holds the moment.',
   },
   funnel: {
     type: 'funnel', label: 'Funnel', short: 'FNL', category: 'utility', color: '#b388ff', width: 200,
@@ -1640,7 +1640,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [
       sel('pick', 'PICK', optsL(['last', 'Last'], ['first', 'First'], ['low', 'Low'], ['high', 'High'], ['add', 'Add']), 'last'), knob('gap', 'GAP', 0, 20, 2, { unit: 'ms' }), knob('glide', 'GLIDE', 0, 1, 0, { unit: 's' }),
     ],
-    description: 'Folds up to three note lines into one, for a voice that can only play one note at a time.',
+    description: 'Turns up to three lines of notes into one, for a synth that can only play one note at a time.',
   },
   gaterule: {
     type: 'gaterule', label: 'Gate Rule', short: 'RUL', category: 'utility', color: '#b388ff', width: 200,
@@ -1648,7 +1648,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [
       sel('rule', 'RULE', optsL(['both', 'Both'], ['any', 'Any'], ['one', 'One'], ['notboth', 'Not both'], ['none', 'None'], ['same', 'Same']), 'both'), knob('hold', 'HOLD', 0, 2, 0, { unit: 's' }), knob('depth', 'DEPTH', 0, 1, 1),
     ],
-    description: 'Compares two gates with one rule and says yes or no.',
+    description: 'Compares two rhythms and answers yes or no. Both: only when they hit together. One: only when they don\'t.',
   },
   fourhills: {
     type: 'fourhills', label: 'Four Hills', short: 'HIL', category: 'utility', color: '#b388ff', width: 250,
@@ -1657,7 +1657,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('run', 'RUN', optsL(['once', 'Once'], ['cycle', 'Cycle'], ['held', 'Held']), 'cycle'), sel('family', 'FAMILY', optsL(['level', 'Level'], ['phase', 'Phase'], ['ratio', 'Ratio'], ['gates', 'Gates']), 'phase'),
       knob('hrate', 'RATE', 0.02, 2000, 2, { curve: 'exp', unit: 'Hz' }), knob('lean', 'LEAN', 0, 1, 0.3), knob('bend', 'BEND', 0, 1, 0.5), knob('soft', 'SOFT', 0, 1, 0.4), knob('apart', 'APART', 0, 1, 0.5), knob('depth', 'DEPTH', 0, 1, 1),
     ],
-    description: 'Four related shapes from one slow or fast cycle, pulled further apart by APART.',
+    description: 'Four slow waves that belong together but move differently. APART pulls them away from each other.',
   },
   stagepath: {
     type: 'stagepath', label: 'Stage Path', short: 'STP', category: 'utility', color: '#b388ff', width: 320,
@@ -1669,7 +1669,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       ]),
       knob('depth', 'DEPTH', 0, 1, 1),
     ],
-    description: 'A shape built from up to four stages, played once or looped from any of them.',
+    description: 'Draws a movement in up to four stages, played once or looped from the stage you pick.',
   },
   gargle: {
     type: 'gargle', label: 'Gargle', short: 'GGL', category: 'source', color: '#e0a458', width: 260,
@@ -1681,7 +1681,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('wobshape', 'SHAPE', optsL(['sine', 'Sine'], ['tri', 'Tri'], ['sawup', 'Saw up'], ['sawdown', 'Saw dn'], ['square', 'Sqr'], ['sh', 'S&H']), 'sine'),
       knob('sub', 'SUB', 0, 1, 0.3), knob('dark', 'DARK', 0, 1, 0.2), knob('drive', 'DRIVE', 0, 1, 0.3),
     ],
-    description: 'A talking, wobbling bass: a rough two-operator tone pushed through moving vowel filters.',
+    description: 'A bass that growls and talks. WOBBLE moves it in time with the song.',
   },
   foldpair: {
     type: 'foldpair', label: 'Fold Pair', short: 'FPR', category: 'source', color: '#e0a458', width: 260,
@@ -1690,7 +1690,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('coarse', 'COARSE', -24, 24, 0, { int: true }), knob('ratiob', 'RATIO B', -24, 36, 7, { int: true }), knob('fmamt', 'FM', 0, 1, 0.3), knob('foldamt', 'FOLD', 0, 1, 0.3),
       knob('shapeb', 'SHAPE B', 0, 1, 0), tog('sync', 'SYNC', false), knob('age', 'AGE', 0, 1, 0),
     ],
-    description: 'Two oscillators: B bends the pitch of A, and A runs into a folder for bright, metallic tones.',
+    description: 'Two oscillators that bend each other: bright, metallic and restless tones.',
   },
   voiceprint: {
     type: 'voiceprint', label: 'Voice Print', short: 'VPR', category: 'effect', color: '#7fb2ff', width: 200,
@@ -1699,7 +1699,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('formant', 'FORMANT', -12, 12, 0, { int: true }), knob('narrow', 'NARROW', 0, 1, 0.5), knob('fallms', 'FALL', 5, 200, 40, { curve: 'exp', unit: 'ms' }),
       knob('hiss', 'HISS', 0, 1, 0.3), knob('dry', 'DRY', 0, 1, 0), knob('level', 'LEVEL', 0, 2, 1),
     ],
-    description: 'A vocoder: the sound at VOICE shapes the sound at IN.',
+    description: 'A robot voice: the sound at VOICE shapes the sound at IN.',
   },
   stairwell: {
     type: 'stairwell', label: 'Stairwell', short: 'STW', category: 'effect', color: '#7fb2ff', width: 260,
@@ -1710,7 +1710,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('window', 'WINDOW', 0.02, 0.2, 0.08, { curve: 'exp', unit: 's' }), knob('tone', 'TONE', 700, 18000, 7000, { curve: 'exp', unit: 'Hz' }),
       knob('spread', 'SPREAD', 0, 1, 0.8), tog('cross', 'CROSS', false), mix(0.4),
     ],
-    description: 'A two-line delay where every repeat steps up or down in pitch. Stereo.',
+    description: 'An echo where every repeat climbs or falls in pitch.',
   },
   frost: {
     type: 'frost', label: 'Frost', short: 'FRS', category: 'effect', color: '#7fb2ff', width: 200,
@@ -1718,7 +1718,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [
       sel('way', 'WAY', optsL(['smear', 'Smear'], ['move', 'Move'], ['few', 'Few'], ['scatter', 'Scatter'], ['teeth', 'Teeth']), 'smear'), knob('amount', 'AMOUNT', 0, 1, 0.6), mix(1),
     ],
-    description: 'Takes the sound apart into its frequencies and smears, moves or thins them out.',
+    description: 'Takes a sound apart and smears, moves or thins out the pieces.',
   },
   bigair: {
     type: 'bigair', label: 'Big Air', short: 'AIR', category: 'effect', color: '#7fb2ff', width: 260,
@@ -1727,7 +1727,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('space', 'SPACE', optsL(['room', 'Room'], ['hall', 'Hall'], ['plate', 'Plate'], ['glow', 'Glow'], ['cloud', 'Cloud'], ['bloom', 'Bloom']), 'hall'), knob('decay', 'DECAY', 0.3, 24, 3, { curve: 'exp', unit: 's' }),
       knob('size', 'SIZE', 0, 1, 0.6), knob('pre', 'PRE', 0, 0.25, 0.02, { unit: 's' }), knob('tone', 'TONE', 0, 1, 0.6), knob('sway', 'SWAY', 0, 1, 0.3), knob('glow', 'GLOW', 0, 1, 0.3), mix(0.35),
     ],
-    description: 'A large reverb for long tails, with an optional rising shimmer. FREEZE holds the tail. Stereo.',
+    description: 'A huge reverb with very long tails. GLOW adds a rising shimmer, FREEZE holds the tail.',
   },
   howl: {
     type: 'howl', label: 'Howl', short: 'HWL', category: 'source', color: '#e0a458', width: 260,
@@ -1737,7 +1737,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('cutoff', 'CUTOFF', 60, 14000, 1800, { curve: 'exp', unit: 'Hz' }), knob('res', 'RES', 0, 1, 0.5), knob('drive', 'DRIVE', 0, 1, 0.3),
       knob('fenv', 'ENV', 0, 1, 0.5), knob('decay', 'DECAY', 0.03, 6, 0.5, { curve: 'exp', unit: 's' }), knob('dive', 'DIVE', 0, 1, 0), tog('thru', 'THRU', false),
     ],
-    description: 'A big detuned lead that can be bent by a second oscillator into harsh, screaming tones.',
+    description: 'A big, screaming lead that can go from fat to harsh.',
   },
   chimebox: {
     type: 'chimebox', label: 'Chime Box', short: 'CHM', category: 'source', color: '#e0a458', width: 320,
@@ -1747,7 +1747,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('poly', 'POLY', optsL(['1', '1'], ['2', '2'], ['4', '4']), '2'), knob('coarse', 'COARSE', -24, 24, 0, { int: true }), knob('struct', 'STRUCT', 0, 1, 0.4), knob('bright', 'BRIGHT', 0, 1, 0.5),
       knob('damp', 'DAMP', 0, 1, 0.5), knob('pos', 'POS', 0, 1, 0.3), knob('fmamt', 'FM', 0, 1, 0), knob('fx', 'FX', 0, 1, 0.3),
     ],
-    description: 'Struck and plucked sounds: bars, strings and bells that keep ringing. Strike it, or feed it a sound to excite it.',
+    description: 'Bars, strings and bells that keep ringing after they are struck.',
   },
   pitchdust: {
     type: 'pitchdust', label: 'Pitch Dust', short: 'PDS', category: 'effect', color: '#7fb2ff', width: 200,
@@ -1755,7 +1755,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [
       knob('gpitch', 'PITCH', -12, 12, 7), knob('size', 'SIZE', 0.01, 0.3, 0.08, { curve: 'exp', unit: 's' }), knob('chaos', 'CHAOS', 0, 1, 0.1), knob('fbk', 'FDBK', 0, 1, 0.2), mix(0.5),
     ],
-    description: 'Shifts the pitch of a sound in small overlapping pieces, from a clean interval to a scattered cloud.',
+    description: 'Changes the pitch of a sound in small pieces: a clean second voice, or a scattered cloud.',
   },
   warmwash: {
     type: 'warmwash', label: 'Warm Wash', short: 'WWS', category: 'effect', color: '#7fb2ff', width: 260,
@@ -1764,7 +1764,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       sel('mode', 'MODE', optsL(['echo', 'Echo'], ['flange', 'Flange'], ['ensemble', 'Ensemble']), 'ensemble'), knob('rate', 'RATE', 0, 1, 0.35), knob('depth', 'DEPTH', 0, 1, 0.5),
       knob('fbk', 'FDBK', 0, 1, 0.3), knob('tube', 'TUBE', 0, 1, 0.25), mix(0.5), tog('neg', 'NEG', false),
     ],
-    description: 'A warm echo, flanger or ensemble with a touch of tube saturation. Stereo.',
+    description: 'Three old favourites in one box: a warm echo, a flanger and a string ensemble, with a little tube warmth.',
   },
   roundtape: {
     type: 'roundtape', label: 'Round Tape', short: 'RTP', category: 'effect', color: '#7fb2ff', width: 260,
@@ -1773,7 +1773,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('size', 'SIZE', 1, 30, 4, { curve: 'exp', unit: 's' }), knob('speed', 'SPEED', -2, 2, 1), knob('keep', 'KEEP', 0, 1, 0.7), knob('drift', 'DRIFT', 0, 1, 0),
       knob('spread', 'SPREAD', 0, 1, 0.5), mix(0.5), tog('rec', 'REC', true),
     ],
-    description: 'A tape loop that records over itself and plays forwards or backwards at any speed. Stereo.',
+    description: 'A loop of tape that records over itself. It plays forwards or backwards at any speed.',
   },
   threemoons: {
     type: 'threemoons', label: 'Three Moons', short: '3MN', category: 'utility', color: '#b388ff', width: 250,
@@ -1781,13 +1781,13 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     params: [
       knob('speed', 'SPEED', 0, 1, 0.4), knob('chaos', 'CHAOS', 0, 1, 0.4), knob('depth', 'DEPTH', 0, 1, 1), knob('seat', 'SEAT', 1, 16, 1, { int: true }),
     ],
-    description: 'Three bodies pulling on each other, as slow modulation that never quite repeats.',
+    description: 'Three moons that pull on each other. Their paths are slow movements that never quite repeat.',
   },
   binder: {
     type: 'binder', label: 'Binder', short: 'BND', category: 'effect', color: '#7fb2ff', width: 160,
     ports: [audioIn, audioOut, ...lrOuts],
     params: [knob('amount', 'AMOUNT', 0, 1, 0.4), tog('limit', 'LIMIT', true)],
-    description: 'A one-knob compressor that glues a mix together, with a limiter for the peaks. Stereo.',
+    description: 'One knob that holds a mix together, with a limiter for the peaks.',
   },
   cloudlab: {
     type: 'cloudlab', label: 'Cloud Lab', short: 'CLB', category: 'effect', color: '#7fb2ff', width: 440,
@@ -1797,7 +1797,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('position', 'POSITION', 0, 1, 0.2), knob('size', 'SIZE', 0, 1, 0.5), knob('gpitch', 'PITCH', -24, 24, 0), knob('density', 'DENSITY', 0, 1, 0.7), knob('texture', 'TEXTURE', 0, 1, 0.5),
       tog('lofi', 'LOFI', false), mix(0.5), knob('spread', 'SPREAD', 0, 1, 0.5), knob('fbk', 'FDBK', 0, 1, 0), knob('verb', 'VERB', 0, 1, 0.2), tog('freeze', 'FREEZE', false),
     ],
-    description: 'Records what comes in and plays it back as grains, a stretched copy, a loop or a frozen spectrum. Stereo.',
+    description: 'Records what comes in and plays it back as grains, a stretched copy, a loop or a frozen sound.',
   },
   stumble: {
     type: 'stumble', label: 'Stumble', short: 'SMB', category: 'effect', color: '#7fb2ff', width: 200,
@@ -1806,7 +1806,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('repeat', 'REPEAT', 0, 1, 0.3), sel('slice', 'SLICE', optsL(['0.5', '1/2'], ['1', '1'], ['2', '2'], ['4', '4']), '1'),
       knob('reverse', 'REVERSE', 0, 1, 0.15), knob('speed', 'SPEED', 0.25, 2, 1, { curve: 'exp' }), mix(1),
     ],
-    description: 'Now and then repeats the last slice of the beat, sometimes backwards or at another speed.',
+    description: 'Now and then it trips: it repeats the last bit of the beat, sometimes backwards or at another speed.',
   },
   sendsteps: {
     type: 'sendsteps', label: 'Send Steps', short: 'SND', category: 'effect', color: '#7fb2ff', width: 420,
@@ -1815,7 +1815,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       ...SEND_STEPS.map((i) => sel(`s${i}`, `STEP ${i}`, optsL(['off', 'Off'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']), i % 4 === 1 ? String((i + 3) / 4) : 'off')),
       knob('length', 'LENGTH', 1, 16, 16, { int: true }), knob('hold', 'HOLD', 0.1, 1, 0.8), knob('smooth', 'SMOOTH', 2, 50, 5, { curve: 'exp', unit: 'ms' }), knob('dry', 'DRY', 0, 1, 1),
     ],
-    description: 'A step sequencer for effects: on each step the sound goes to one of four effect outputs.',
+    description: 'A step sequencer for effects: every step sends the sound to one of four outputs.',
   },
 };
 

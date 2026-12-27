@@ -1,4 +1,4 @@
-// What a module's display shows of its sound: the lowest and the highest sample of every few milliseconds (or less), in a ring.
+// What a module's display shows of its sound (Funnel and Quantizer: of its notes, as MIDI numbers, 0 = none): the lowest and the highest sample of every few milliseconds (or less), in a ring.
 // The audio thread writes, the message thread reads: no locks, nothing allocated. A reader that comes late misses columns, it never gets
 // half of one.
 #pragma once
@@ -32,7 +32,7 @@ struct ModuleScope
             case ModuleType::compressor: case ModuleType::tremolo: case ModuleType::delay: case ModuleType::reverb:
             case ModuleType::voiceprint: case ModuleType::warmwash: case ModuleType::chorus: case ModuleType::flanger: case ModuleType::xmod: case ModuleType::lpg: return 0.007;
             case ModuleType::stumble: case ModuleType::vca: return 0.014;
-            case ModuleType::lfo: case ModuleType::risefall: return 0.015;
+            case ModuleType::lfo: case ModuleType::risefall: case ModuleType::gaterule: case ModuleType::funnel: case ModuleType::quantizer: return 0.015;
             default: return 0;
         }
     }

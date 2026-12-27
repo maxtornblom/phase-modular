@@ -211,6 +211,7 @@ signals:
     void changed();
     /** The modules or cables changed: the QML rack models are rebuilt (not on knob turns or on every tick). */
     void structureChanged();
+    void fitRequested();   // the logic asks to show the whole rack (Random, another rack, a loaded patch); comes after everything else has changed
     /** The TypeScript logic bundle finished loading (what the genre chips and module list are built from). */
     void logicLoaded();
     /** The rack tabs, the rack on screen or the master chain's existence changed. */
@@ -330,5 +331,6 @@ private:
     double peak_ = 0;
     QString rackView_ = "main";
     bool hasChain_ = false; // module id -> {x, y}
+    int fitTick_ = 0;
     QByteArray structure_; // layout + cables as last shown; the QML models are only rebuilt when this changes
 };

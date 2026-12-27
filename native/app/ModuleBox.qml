@@ -397,9 +397,10 @@ Rectangle {
                 readonly property int columns: Math.max(2, Math.floor(width))
                 readonly property real cycle: root.info.type === "lfo" ? Number(root.vals.rate ?? 4) * 60 / Number((root.engine && root.engine.globals.bpm) || 128)
                     : Number(root.vals.rise ?? 0.05) + Number(root.vals.fall ?? 0.4)
-                control: root.info.type === "lfo" || root.info.type === "risefall"
-                unipolar: root.info.type === "risefall"
-                stretch: control ? Math.max(1, Math.min(Math.floor(992 / columns), Math.ceil(2 * cycle / (columns * 0.015)))) : 1
+                control: ["lfo", "risefall", "gaterule", "funnel", "quantizer"].indexOf(root.info.type) >= 0
+                unipolar: root.info.type === "risefall" || root.info.type === "gaterule"
+                melody: root.info.type === "funnel" || root.info.type === "quantizer"
+                stretch: root.info.type === "lfo" || root.info.type === "risefall" ? Math.max(1, Math.min(Math.floor(992 / columns), Math.ceil(2 * cycle / (columns * 0.015)))) : 1
                 x: 6; y: 6; width: parent.width - 12; height: parent.height - 12 - (words.visible ? 13 : 0)
                 engine: root.engine; module: root.info.id; color: Skin.led; zoom: words.k
                 // (an LFO runs on in the engine after Stop: its display empties and sleeps all the same)

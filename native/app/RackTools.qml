@@ -27,7 +27,7 @@ Row {
     TbBtn { icon: "minus"; onClicked: root.rack.zoomAt(Qt.point(root.rack.width / 2, root.rack.height / 2), root.rack.zoom / 1.2) }
     Text { anchors.verticalCenter: parent.verticalCenter; width: 44; horizontalAlignment: Text.AlignHCenter; text: Math.round(root.rack.zoom * 100) + "%"; color: Theme.dim; font.pixelSize: 11 }
     TbBtn { icon: "plus"; onClicked: root.rack.zoomAt(Qt.point(root.rack.width / 2, root.rack.height / 2), root.rack.zoom * 1.2) }
-    TbBtn { icon: "fit"; onClicked: { root.rack.userMoved = false; root.rack.fit() } }
+    TbBtn { icon: "fit"; onClicked: root.rack.showAll() }
     TbBtn { icon: "tidy"; onClicked: root.rack.tidy(); Tip { shown: parent.hovered; text: "Tidy: lay the modules out in rows (T)" } }
     TbBtn { icon: Prefs.tidyCables ? "lanes" : "hang"; onClicked: root.rack.engine.setSetting("cableStyle", Prefs.tidyCables ? "curved" : "tidy"); Tip { shown: parent.hovered; text: Prefs.tidyCables ? "Let the cables hang (L)" : "Tidy cables: each in its own lane between the rows (L)" } }
     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: 18; color: Theme.border }

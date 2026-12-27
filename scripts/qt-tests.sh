@@ -30,6 +30,8 @@ run "arrange: move, delete, loop, draw" "draw tool at the end of lane 0: clips [
 run "arrange: fades, rubber band, paste, snap, zoom, sections, headers, freehand" "arrange: all ok" --arrange-test --fresh --size=1400x860 --panels=arrange '--run=phase.song.autoArrangeSong()'
 run "the hand and the song on one knob, slips, keys and hidden views" "hands: all ok" --hands-test --fresh --size=1600x950
 run "automation: knob menu, lane click / drag / double-click / marquee" "automation: all ok" --automation-test --fresh --panels=racks,arrange
+run "a new rack is shown whole" "fit: all ok" --fit-test --fresh --no-autosave --size=1400x860
+run "views: the edges of Arrange can be dragged, views and tracks close and keep their height" "split: all ok" --split-test --fresh --no-autosave --size=1400x1000 --panels=racks,arrange '--run=phase.song.autoArrangeSong()'
 run "acid panel: dial, switches, wave" "acid panel: all ok" --acid-test --fresh
 run "module panels: knob, slider, switch, selector, step cells" "panels: all ok" --panel-test --fresh
 run "top bar, random panel, module groups: clicks" "topbar: all ok" --topbar-test --fresh --size=1400x860

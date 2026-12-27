@@ -37,7 +37,7 @@ qt_add_qml_module(phase
     VERSION 1.0
     QML_FILES LevelMeter.qml EqCurve.qml RackStrip.qml SendsStrip.qml ClipContent.qml ArrangeOverview.qml AutomationPicker.qml Prefs.qml Theme.qml Help.qml Main.qml Rack.qml ModuleBox.qml CableLine.qml Btn.qml
         DragNumber.qml Sheet.qml Tick.qml ExportDialog.qml SettingsDialog.qml WelcomeDialog.qml StyleManager.qml NoteItem.qml UpdateDialog.qml TipLayer.qml TopBar.qml ActionBar.qml Tip.qml RackThumb.qml Icon.qml
-        Logo.qml BottomBar.qml PanelFrame.qml
+        Logo.qml BottomBar.qml PanelFrame.qml EdgeGrip.qml
         Choice.qml Knob.qml DrumGrid.qml StepStrip.qml FilterCurve.qml AcidGrid.qml AcidFace.qml SliderBank.qml PanelGraph.qml ShapeGraph.qml PanelPlate.qml Fader1.qml MixerLanes.qml ContextMenu.qml Sidebar.qml RackTabs.qml LiveMeter.qml ChordStrip.qml RackText.qml Fader.qml MixerStrip.qml MixerPanel.qml Rail.qml RacksPanel.qml ArrangePanel.qml SmallBtn.qml
         Skin.qml MasterKnob.qml RingKnob.qml Waves.qml RackTools.qml
     RESOURCES routes.mjs lettering.mjs ${PHASE_ART}

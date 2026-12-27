@@ -124,8 +124,15 @@ public:
     /** The CV input (a mod signal, nullptr = unpatched): new notes as it moves (or on each TRIG). */
     void render(const QuantizerParams& p, const float* cv, int count, const TimeGrid& grid, int64_t f0, ModuleHost& host) noexcept;
     static double quantize(const QuantizerParams& p, double midi) noexcept;
+    /** For the display, after render(): the note sent out at each sample, 0 = none. A note from the CV lasts until the next. */
+    const float* melody(bool cvCabled, int count, const TimeGrid& grid, int64_t f0) noexcept;
 
 private:
+    struct Shown { double time = 0, midi = 0, end = 0; };
+    void show(double time, double midi, double end) noexcept;
+    Shown coming[16] {}, now {};
+    int nComing = 0;
+    float line[kChunk] {};
     void send(double time, double midi, ModuleHost& host) noexcept;
     double trigs[16] {};
     int nTrig = 0;

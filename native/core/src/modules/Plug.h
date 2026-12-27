@@ -75,6 +75,8 @@ public:
     const GateOut* gates() const noexcept { return made.data(); }
     int gateCount() const noexcept { return nMade; }
     void clearGates() noexcept { nMade = 0; }
+    /** What the module's display shows, if that is not its output (audio thread, the last process() call). */
+    virtual const float* shown() const noexcept { return nullptr; }
     const float* tap(int k) const noexcept { return taps[(size_t) (k < kPlugTaps ? k : 0)].data(); }
 
 protected:

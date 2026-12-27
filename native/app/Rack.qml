@@ -72,10 +72,11 @@ Item {
     Connections {
         target: root.engine
         function onPositionChanged(id, x, y) { root.pos[id] = { x: x, y: y }; root.posChanged() }
+        function onFitRequested() { root.showAll() }   // (a new rack: wherever the user was in the old one)
     }
 
     readonly property var signalColors: ({ audio: "#F59B42", note: "#5AAEE6", mod: "#A88BEA", clock: "#62C27C", gate: "#EE6F9A" })
-    readonly property real zMin: 0.18
+    readonly property real zMin: 0.04   // (so that a tall rack fits a low view too)
     readonly property real zMax: 1.6
 
     property real topInset: 46   // room for the rack tabs above the rack
@@ -237,7 +238,7 @@ Item {
     function zoomToModule(id) {
         const m = layout.find(x => x.id === id)
         if (!m) return
-        if (zoomedId === id) { zoomedId = ""; userMoved = false; fit(); return }
+        if (zoomedId === id) { showAll(); return }
         selectedId = id
         zoomedId = id
         const q = pos[id] || m
@@ -331,16 +332,19 @@ Item {
     function addNote() { const c = centre(); engine.act("notes.add", [c.x - 90, c.y - 40]) }
     function centre() { return { x: (width / 2 - panX) / zoom, y: (height / 2 - panY) / zoom } }
 
-    function fit(minZoom) {   // minZoom: how far it may zoom out (default 0.18: the whole rack)
+    /** The whole rack in the view, and it stays so until the user moves it. */
+    function showAll() { glide.stop(); zoomedId = ""; userMoved = false; fit() }
+    function fit() {
         if (!layout || layout.length === 0 || width <= 0 || height <= 0) return
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
         for (const m of layout) {
-            x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y)
-            x1 = Math.max(x1, m.x + m.w); y1 = Math.max(y1, m.y + m.h)
+            const q = pos[m.id] || m   // (where it was dragged to)
+            x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y)
+            x1 = Math.max(x1, q.x + m.w); y1 = Math.max(y1, q.y + m.h)
         }
         x0 -= 40; y0 -= 40; x1 += 40; y1 += 60   // (and the cables hanging from the last row)
         const h = height - topInset
-        const z = Math.max(minZoom === undefined ? 0.18 : minZoom, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
+        const z = Math.max(zMin, Math.min(1.1, Math.min(width / (x1 - x0), h / (y1 - y0))))
         zoom = z
         panX = (width - (x1 - x0) * z) / 2 - x0 * z
         panY = topInset + (h - (y1 - y0) * z) / 2 - y0 * z
@@ -541,7 +545,7 @@ Item {
 
     Keys.onPressed: (e) => {
         const c = Qt.point(width / 2, height / 2)
-        if (e.key === Qt.Key_F) { if (selectionCount > 1) zoomToSelection(); else if (selectedId !== "") zoomToModule(selectedId); else { zoomedId = ""; userMoved = false; fit() } }
+        if (e.key === Qt.Key_F) { if (selectionCount > 1) zoomToSelection(); else if (selectedId !== "") zoomToModule(selectedId); else showAll() }
         else if (e.key === Qt.Key_H && !(e.modifiers & Qt.ControlModifier)) tool = "hand"
         else if (e.key === Qt.Key_V && !(e.modifiers & Qt.ControlModifier)) tool = "select"
         else if (e.key === Qt.Key_T && !(e.modifiers & Qt.ControlModifier)) tidy()

@@ -220,6 +220,11 @@ bool EngineController::refreshFromLogic()
     if (timing) qInfo("refresh: logic %.1f ms, read %.1f ms (%d kB), show %.1f ms", made, read - made, (int) text.size() / 1024, clock.nsecsElapsed() / 1e6 - read);
     if (ok) scheduleAutosave();
     if (ok) scheduleAudition();
+    if (const int tick = eval("phase.store.get().fitTick").toInt(); ok && tick != fitTick_)
+    {
+        fitTick_ = tick;
+        emit fitRequested();
+    }
     return ok;
 }
 

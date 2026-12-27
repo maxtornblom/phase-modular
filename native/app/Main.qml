@@ -62,9 +62,11 @@ Window {
         anchors.fill: parent; z: 1000
         PointHandler {
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-            onActiveChanged: if (active) window.leaveField(point.scenePosition)
+            onActiveChanged: if (active) { window.handY = point.scenePosition.y; window.leaveField(point.scenePosition) }
+            onPointChanged: if (active) window.handY = point.scenePosition.y
         }
     }
+    property real handY: 0         // where the pressed mouse is
     function leaveField(at) {
         const f = window.activeFocusItem
         if (!f || f.cursorPosition === undefined || f.contains(f.mapFromItem(null, at.x, at.y))) return
@@ -93,7 +95,7 @@ Window {
     Timer { interval: 3000; running: engine.hasLogic; onTriggered: { updater.checkAtStart(); if (updater.state === "failed") updateDialog.open() } }
     UpdateDialog { id: updateDialog; updater: updater }
     WelcomeDialog { id: welcomeDialog; engine: engine; onOpenFileRequested: openDialog.open() }
-    Component.onCompleted: { focusView(); if (engine.hasLogic) { Help.load(engine); Skin.setCategories(engine.eval("phase.categories")) } Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--focus=") !== "") focusTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
+    Component.onCompleted: { focusView(); readHeights(); if (engine.hasLogic) { Help.load(engine); Skin.setCategories(engine.eval("phase.categories")) } Theme.light = arg("--theme=") !== "" ? arg("--theme=") === "light" : (engine.hasLogic && engine.eval("localStorage.getItem('phase.theme')") === "light"); if (arg("--select=") !== "") Qt.callLater(function () { for (const m of engine.layout) if (m.type === arg("--select=")) { racksPanel.rack.selectedId = m.id; break } }); if (arg("--dialog=") === "export") Qt.callLater(exportDialog.open); if (arg("--dialog=") === "styles") Qt.callLater(styleManager.open); if (arg("--dialog=") === "welcome") Qt.callLater(welcomeDialog.open); if (Qt.application.arguments.length <= 2 && engine.hasLogic && engine.eval("phase.welcome.atStartup()") === true) Qt.callLater(welcomeDialog.open); if (arg("--dialog=") === "settings") Qt.callLater(settingsDialog.open); if (Qt.application.arguments.indexOf("--fit") >= 0) fitTimer.start(); if (arg("--focus=") !== "") focusTimer.start(); if (arg("--zoom=") !== "") Qt.callLater(function () { const r = racksPanel.rack; r.zoomAt(Qt.point(r.width / 2, r.height / 2), parseFloat(arg("--zoom="))) }) }   // --dialog=export shows it at start, --fit fits the whole rack (screenshots)
 
     Timer { id: fitTimer; interval: 700; onTriggered: racksPanel.rack.fit() }   // --fit: after the start-up fit request
     Timer { // --focus=bass: zoom to the first module of that type and select it (screenshots)
@@ -155,7 +157,7 @@ Window {
         if (add) {
             let next = shown.indexOf(id) >= 0 ? (shown.length > 1 ? shown.filter(x => x !== id) : shown) : shown.concat([id])
             // too many for this window: the one that has been there longest makes room
-            const need = (list) => list.reduce((h, x) => h + minimum[x] + 8, -8)
+            const need = (list) => list.reduce((h, x) => h + minimum[x] + split.gap, -split.gap)
             while (comes && next.length > 1 && split.height > 0 && need(next) > split.height) next = next.slice(1)
             shown = next
         }
@@ -163,6 +165,15 @@ Window {
         focusView(comes ? id : undefined)
     }
     readonly property var minimum: ({ racks: 150, mixer: 260, arrange: 200 })   // lower, and a view is no use
+    // ---- how high Mixer and Arrange are when they share the window: the user's own choice is kept ----
+    readonly property var usual: ({ mixer: 380, arrange: 300 })
+    /** The most a view can have while the others on screen keep their least. */
+    function roomFor(id) { return split.height - shown.filter(x => x !== id).reduce((h, x) => h + minimum[x] + split.gap, 0) }
+    function heights() { return { mixer: Math.round(mixerFrame.SplitView.preferredHeight), arrange: Math.round(arrangeFrame.SplitView.preferredHeight) } }
+    function keepHeights() { if (engine.hasLogic) engine.run("localStorage.setItem('phase.heights'," + JSON.stringify(JSON.stringify(heights())) + ")") }
+    function setHeights(h) { for (const id of ["mixer", "arrange"]) if (h && h[id] >= minimum[id]) (id === "mixer" ? mixerFrame : arrangeFrame).SplitView.preferredHeight = h[id] }
+    function usualHeights() { setHeights(usual); keepHeights() }
+    function readHeights() { if (!engine.hasLogic) return; try { setHeights(JSON.parse(engine.eval("localStorage.getItem('phase.heights')") || "null")) } catch (e) {} }
     function cyclePanels() {
         const i = order.indexOf(shown.length ? shown[0] : "racks")
         showPanel(order[(i + 1) % order.length], false)
@@ -240,9 +251,28 @@ Window {
 
         SplitView {
             id: split
+            readonly property int gap: 10
             anchors.fill: parent
             orientation: Qt.Vertical
-            handle: Rectangle { implicitHeight: 8; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 60; height: 3; radius: 2; color: SplitHandle.pressed ? Theme.accent : SplitHandle.hovered ? Theme.border : "transparent" } }
+            handle: Item { // the edge between two views: drag it up or down, a double click puts the usual height back
+                id: edge
+                objectName: "split-handle"
+                implicitHeight: split.gap
+                EdgeGrip { anchors.centerIn: parent; active: edge.SplitHandle.pressed; hovered: edge.SplitHandle.hovered }
+                HoverHandler { cursorShape: Qt.SizeVerCursor }
+                property real lastPress: 0
+                property bool again: false
+                property var was: null
+                SplitHandle.onPressedChanged: { // (the SplitView keeps the clicks to itself, so a double click is counted here)
+                    if (SplitHandle.pressed) { const t = Date.now(); again = t - lastPress < Qt.styleHints.mouseDoubleClickInterval; lastPress = t; was = window.heights() }
+                    else if (window.handY < body.y + 70 && window.firstShown === "racks" && edge.y < racksPanel.height + 20) { // drawn all the way up: the racks close
+                        const h = was
+                        Qt.callLater(() => { window.showPanel("racks", true); window.setHeights(h); window.keepHeights() })
+                    }
+                    else if (again) { again = false; Qt.callLater(window.usualHeights) }
+                }
+            }
+            onResizingChanged: if (!resizing) window.keepHeights()
 
             PanelFrame {
                 visible: window.shown.indexOf("racks") >= 0
@@ -254,16 +284,20 @@ Window {
                     id: racksPanel
                     anchors.fill: parent
                     engine: engine
+                    closable: window.shown.length > 1
+                    onCloseRequested: window.showPanel("racks", true)
                     onMenuRequested: (items, sx, sy) => menu.open(sx, sy, items)
                 }
             }
             PanelFrame {
+                id: mixerFrame
                 visible: window.shown.indexOf("mixer") >= 0
                 title: "Mixer"
                 onCloseRequested: window.showPanel("mixer", true)
                 SplitView.fillHeight: window.firstShown === "mixer"
-                SplitView.preferredHeight: 380
+                SplitView.preferredHeight: window.usual.mixer
                 SplitView.minimumHeight: window.minimum.mixer
+                SplitView.maximumHeight: window.firstShown === "mixer" ? Infinity : Math.max(window.minimum.mixer, window.roomFor("mixer") - (window.shown.indexOf("arrange") >= 0 ? arrangeFrame.height - window.minimum.arrange : 0))
                 MixerPanel {
                     id: mixerPanel
                     anchors.fill: parent
@@ -274,12 +308,14 @@ Window {
                 }
             }
             PanelFrame {
+                id: arrangeFrame
                 visible: window.shown.indexOf("arrange") >= 0
                 title: "Arrange"
                 onCloseRequested: window.showPanel("arrange", true)
                 SplitView.fillHeight: window.firstShown === "arrange"
-                SplitView.preferredHeight: 300
+                SplitView.preferredHeight: window.usual.arrange
                 SplitView.minimumHeight: window.minimum.arrange
+                SplitView.maximumHeight: window.firstShown === "arrange" ? Infinity : Math.max(window.minimum.arrange, window.roomFor("arrange"))
                 ArrangePanel {
                     id: arrangePanel
                     anchors.fill: parent
@@ -288,6 +324,25 @@ Window {
                     onGoToSource: (id) => window.goToSource(id)
                 }
             }
+        }
+        MouseArea { // Mixer or Arrange alone: its upper edge can be drawn down, and the racks come into the room above it
+            id: topEdge
+            objectName: "top-edge"
+            property string view: ""
+            property real from: 0
+            visible: pressed || (engine.hasLogic && window.shown.length === 1 && window.firstShown !== "racks" && split.height >= window.minimum.racks + window.minimum[window.firstShown] + split.gap)
+            z: 3; y: -9; width: parent.width; height: 12
+            hoverEnabled: true; cursorShape: Qt.SizeVerCursor; preventStealing: true
+            onPressed: (e) => { view = window.firstShown; from = e.y }
+            onPositionChanged: (e) => {
+                if (!pressed) return
+                const down = mapToItem(body, 0, e.y).y - (y + from)
+                if (window.shown.length === 1) { if (down < 24) return; window.showPanel("racks", true) }
+                const frame = view === "mixer" ? mixerFrame : arrangeFrame
+                frame.SplitView.preferredHeight = Math.max(window.minimum[view], Math.min(window.roomFor(view), body.height - down))
+            }
+            onReleased: if (window.shown.length > 1) window.keepHeights()
+            EdgeGrip { anchors.horizontalCenter: parent.horizontalCenter; y: 3; visible: window.shown.length === 1; active: topEdge.pressed; hovered: topEdge.containsMouse }
         }
     }
 }

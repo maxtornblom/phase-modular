@@ -3,6 +3,7 @@
 import { CATEGORIES, styleColor } from '../core/catalog';
 import { byLabel, GENRES } from '../core/genres';
 import { PARAM_HELP, PORT_HELP } from '../core/help';
+import { TRY_THIS } from '../core/tryThis';
 import { estimateHeight } from '../core/patch';
 import { deletePreset, listPresets, loadPreset, savePreset } from '../state/library';
 import type { ModuleType, Patch } from '../core/types';
@@ -183,6 +184,11 @@ const presets = {
   },
 };
 
+/** What the module list tells about a module beside its picture. */
+function aboutModule(type: ModuleType) {
+  const jacks = (dir: 'in' | 'out') => SPECS[type].ports.filter((p) => p.dir === dir).map((p) => p.label);
+  return { about: SPECS[type].description, tryThis: TRY_THIS[type], ins: jacks('in'), outs: jacks('out') };
+}
 const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPECS[t as keyof typeof SPECS].label, short: SPECS[t as keyof typeof SPECS].short, color: SPECS[t as keyof typeof SPECS].color, width: SPECS[t as keyof typeof SPECS].width }));
 
 (globalThis as unknown as { phase: unknown }).phase = {
@@ -213,5 +219,5 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   genres: () => byLabel(GENRES).map((g) => ({ id: g.id, label: g.label, color: styleColor(g.id) })),
   generators: moduleList(SOURCE_TYPES),
   effects: moduleList(EFFECT_TYPES),
-  categories: CATEGORIES.map((c) => ({ id: c.id, label: c.label, icon: c.icon, list: moduleList(c.types).map((m) => ({ ...m, effect: EFFECT_TYPES.includes(m.type as ModuleType) })) })),
+  categories: CATEGORIES.map((c) => ({ id: c.id, label: c.label, icon: c.icon, list: moduleList(c.types).map((m) => ({ ...m, ...aboutModule(m.type as ModuleType), effect: EFFECT_TYPES.includes(m.type as ModuleType) })) })),
 };

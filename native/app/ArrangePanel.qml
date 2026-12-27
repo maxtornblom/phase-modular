@@ -45,7 +45,7 @@ Rectangle {
     // a part being moved by its head: its row, and where the head is held; the others make room
     property int rowFrom: -1
     property real rowY: 0
-    readonly property int rowTo: rowFrom < 0 ? -1 : clamp(Math.round((rowY + flick.contentY) / (laneH + laneGap)), 0, tracks.length - 1)
+    readonly property int rowTo: rowFrom < 0 ? -1 : rowUnder(rowFrom, rowY + flick.contentY)
     // the rows are made anew when parts come or go (undo, Random) and a section with every change: the hand then holds nothing, and hears
     // no release either
     readonly property string rowIds: tracks.map(t => t.id).join()
@@ -64,14 +64,39 @@ Rectangle {
     property var autoDraft: ({})                       // laneId -> points while one is being dragged
     property var autoSel: ({ lane: "", idx: ({}) })    // the selected points of one lane: index -> true
     property string flashLane: ""
+    // ---- how high each row is: the size of all (S, M, L), or its own, drawn with the mouse ----
+    readonly property real leastH: 28
+    readonly property real mostH: 240
+    property var ownH: ({})           // the id of a part or an automation lane -> its height
+    readonly property var rowHs: tracks.map(t => ownH[t.id] || laneH)
+    readonly property var rowYs: {    // where each part's row begins, in the order on screen (one may be in the hand)
+        const at = [], out = []
+        for (let i = 0; i < rowHs.length; ++i) at[rowAt(i)] = i
+        let y = 0
+        for (const i of at) { out[i] = y; y += rowHs[i] + laneGap }
+        return out
+    }
+    /** The row that part `i` gets when its upper edge is held at `y`: after every other part it has passed the middle of. */
+    function rowUnder(i, y) {
+        let n = 0, top = 0
+        for (let k = 0; k < tracks.length; ++k) { if (k === i) continue; const h = ownH[tracks[k].id] || laneH; if (top + h / 2 < y) ++n; top += h + laneGap }
+        return n
+    }
+    /** `all`: every part gets the height, and the automation lanes keep theirs. 0 = the usual one again. */
+    function setRowH(id, h, all) {
+        const next = Object.assign({}, ownH)
+        for (const k of all && trackOf(id) ? tracks.map(t => t.id) : [id]) if (h > 0) next[k] = clamp(Math.round(h), leastH, mostH); else delete next[k]
+        ownH = next
+    }
+    function setLaneSize(s) { laneSize = s; ownH = ({}); saveView() }
     readonly property real autoH: 72
     readonly property real autoCollapsedH: 24
     readonly property real autoHeadH: 26
-    readonly property real trackBottom: headH + tracks.length * (laneH + laneGap)
+    readonly property real trackBottom: headH + rowHs.reduce((y, h) => y + h + laneGap, 0)
     readonly property var autoRows: {
         const out = []
         let y = trackBottom + autoHeadH
-        for (const l of autos) { const h = l.collapsed ? autoCollapsedH : autoH; out.push({ y: y, h: h }); y += h + laneGap + 2 }
+        for (const l of autos) { const h = l.collapsed ? autoCollapsedH : Math.max(56, ownH[l.id] || autoH); out.push({ y: y, h: h }); y += h + laneGap + 2 }
         return out
     }
     readonly property real autoBottom: autos.length && autoRows.length ? autoRows[autoRows.length - 1].y + autoRows[autoRows.length - 1].h : trackBottom + autoHeadH
@@ -157,8 +182,13 @@ Rectangle {
         if (["S", "M", "L"].indexOf(v.laneSize) >= 0) laneSize = v.laneSize
         if ([1, 4, 8].indexOf(Number(v.grid)) >= 0) grid = Number(v.grid)
         if (v.follow === false) follow = false
+        if (v.heights && typeof v.heights === "object") { const o = {}; for (const k in v.heights) if (v.heights[k] >= leastH && v.heights[k] <= mostH) o[k] = v.heights[k]; ownH = o }
     }
-    function saveView() { engine.call("arrangement.setView", [{ laneSize: laneSize, grid: grid, follow: follow }]) }
+    function saveView() {
+        const o = {}   // (only of rows that are still there)
+        for (const r of tracks.concat(autos)) if (ownH[r.id]) o[r.id] = ownH[r.id]
+        engine.call("arrangement.setView", [{ laneSize: laneSize, grid: grid, follow: follow, heights: o }])
+    }
 
     // playhead: the last bar the engine reported, cleared when no event arrives for about 2 bars
     property real lastEvent: 0
@@ -361,9 +391,9 @@ Rectangle {
             { label: "Move down", disabled: at >= root.tracks.length - 1, run: () => root.engine.act("song.moveTrack", [t.id, at + 1]) },
             { label: "Usual order", disabled: !root.arr.ownOrder, run: () => root.engine.act("song.resetTrackOrder", []) },
             { sep: true },
-            { label: "Small lanes", checked: root.laneSize === "S", run: () => { root.laneSize = "S"; root.saveView() } },
-            { label: "Medium lanes", checked: root.laneSize === "M", run: () => { root.laneSize = "M"; root.saveView() } },
-            { label: "Large lanes", checked: root.laneSize === "L", run: () => { root.laneSize = "L"; root.saveView() } }], g.x, g.y)
+            { label: "Small lanes", checked: root.laneSize === "S", run: () => root.setLaneSize("S") },
+            { label: "Medium lanes", checked: root.laneSize === "M", run: () => root.setLaneSize("M") },
+            { label: "Large lanes", checked: root.laneSize === "L", run: () => root.setLaneSize("L") }], g.x, g.y)
     }
     readonly property var ownColors: [["Red", "#ff6b6b"], ["Orange", "#ff9f45"], ["Yellow", "#ffd166"], ["Green", "#6fcf7c"], ["Blue", "#4db6e8"], ["Purple", "#b388ff"]]
     function sectionMenu(s, g) {
@@ -460,7 +490,7 @@ Rectangle {
                     id: setup
                     x: 4
                     Word { text: "Snap " + root.grid; ink: Theme.dim; tip: "Clips, sections and the loop snap to " + root.grid + (root.grid === 1 ? " bar" : " bars") + ": click for 1, 4 or 8"; onClicked: { root.grid = root.grid === 1 ? 4 : root.grid === 4 ? 8 : 1; root.saveView() } }
-                    Word { text: "Size " + root.laneSize; ink: Theme.dim; tip: "Height of the lanes: click for small, medium or large"; onClicked: { root.laneSize = root.laneSize === "S" ? "M" : root.laneSize === "M" ? "L" : "S"; root.saveView() } }
+                    Word { text: "Size " + root.laneSize; ink: Theme.dim; tip: "Height of all tracks: click for small, medium or large. Drag the lower edge of a track's name for its own height"; onClicked: root.setLaneSize(root.laneSize === "S" ? "M" : root.laneSize === "M" ? "L" : "S") }
                 }
             }
             Glass { // what happens to the chosen clips
@@ -524,7 +554,7 @@ Rectangle {
         Timer { // a part held at the edge brings the rows beyond it into view
             interval: 16; repeat: true; running: root.rowFrom >= 0
             onTriggered: {
-                const over = root.rowY < -6 ? -1 : root.rowY + root.laneH > heads.height + 6 ? 1 : 0
+                const over = root.rowY < -6 ? -1 : root.rowY + (root.rowHs[root.rowFrom] || 0) > heads.height + 6 ? 1 : 0
                 if (over) flick.contentY = root.clamp(flick.contentY + over * 7, 0, Math.max(0, flick.contentHeight - flick.height))
             }
         }
@@ -540,10 +570,10 @@ Rectangle {
                     readonly property var fader: t.fader || null
                     objectName: "track-head"
                     readonly property bool held: root.rowFrom === index
-                    x: 0; y: held ? root.rowY : root.rowAt(index) * (root.laneH + root.laneGap) - flick.contentY
+                    x: 0; y: held ? root.rowY : (root.rowYs[index] || 0) - flick.contentY
                     z: held ? 2 : 0
                     Behavior on y { enabled: root.rowFrom >= 0 && !head.held; NumberAnimation { duration: 110; easing.type: Easing.OutQuad } }
-                    width: root.labelW - 6; height: root.laneH; radius: 10; color: held ? Theme.surface : Theme.panel
+                    width: root.labelW - 6; height: root.rowHs[index] || root.laneH; radius: 10; color: held ? Theme.surface : Theme.panel
                     border.width: held ? 1 : 0; border.color: Theme.accent
                     readonly property bool roomy: height >= 48
 
@@ -583,7 +613,7 @@ Rectangle {
                             if (!(m.buttons & Qt.LeftButton)) return
                             const y = mapToItem(heads, m.x, m.y).y
                             if (!moved && Math.abs(y - downY) > 6 && root.tracks.length > 1) { moved = true; root.rowY = y - grab; root.rowFrom = head.index }
-                            if (moved) root.rowY = root.clamp(y - grab, -root.laneH * 0.6, heads.height - root.laneH * 0.4)
+                            if (moved) root.rowY = root.clamp(y - grab, -head.height * 0.6, heads.height - head.height * 0.4)
                         }
                         onReleased: { const from = root.rowFrom, to = root.rowTo; if (from < 0) return; if (to !== from && head.t.id === id) root.engine.act("song.moveTrack", [id, to]); root.rowFrom = -1 }
                         onCanceled: root.rowFrom = -1
@@ -672,6 +702,30 @@ Rectangle {
                     }
                 }
             }
+            Repeater { // the lower edge of every row: drag it for a higher or lower track
+                model: root.tracks.length + root.autos.length
+                MouseArea {
+                    id: brim
+                    required property int index
+                    readonly property var auto: index < root.tracks.length ? null : root.autos[index - root.tracks.length] || null
+                    readonly property string rowId: auto ? auto.id : (root.tracks[index] || root.noTrack).id
+                    readonly property var autoRow: auto ? root.autoRows[index - root.tracks.length] || null : null
+                    readonly property real rowTop: autoRow ? autoRow.y - root.headH : root.rowYs[index] || 0
+                    readonly property real rowH: autoRow ? autoRow.h : root.rowHs[index] || 0
+                    objectName: "row-brim"
+                    visible: root.rowFrom < 0 && !(auto && auto.collapsed)
+                    z: 3; x: 0; y: rowTop + rowH - 4 - flick.contentY; width: root.labelW - 6; height: 7
+                    hoverEnabled: true; preventStealing: true; cursorShape: Qt.SizeVerCursor
+                    property real downY; property real wasH
+                    property bool spent    // it was double-clicked: the rest of this press draws nothing
+                    onPressed: (m) => { spent = false; downY = mapToItem(heads, m.x, m.y).y + flick.contentY; wasH = rowH }
+                    onPositionChanged: (m) => { if (pressed && !spent) root.setRowH(rowId, Math.max(root.leastH, wasH + mapToItem(heads, m.x, m.y).y + flick.contentY - downY), (m.modifiers & Qt.ShiftModifier) !== 0) }
+                    onReleased: root.saveView()
+                    onDoubleClicked: (m) => { spent = true; root.setRowH(rowId, 0, (m.modifiers & Qt.ShiftModifier) !== 0) }
+                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 3; width: parent.width - 24; height: 2; radius: 1; color: brim.pressed ? Theme.accent : Theme.text2; visible: brim.containsMouse || brim.pressed }
+                    Tip { text: "Drag: higher or lower. Shift: all tracks. Double-click: the usual height"; shown: brim.containsMouse && !brim.pressed }
+                }
+            }
         }
 
         Flickable {
@@ -700,7 +754,7 @@ Rectangle {
             // under the clips: the lanes' panels, the bar lines and the section borders
             Repeater {
                 model: root.tracks.length
-                Rectangle { required property int index; x: 0; y: root.headH + index * (root.laneH + root.laneGap); width: root.contentW; height: root.laneH; radius: 10; color: Theme.panel }
+                Rectangle { required property int index; x: 0; y: root.headH + (root.rowYs[index] || 0); width: root.contentW; height: root.rowHs[index] || root.laneH; radius: 10; color: Theme.panel }
             }
             Repeater {
                 model: Math.floor(root.visibleBars / root.gridStep)
@@ -724,10 +778,10 @@ Rectangle {
                     readonly property var source: root.lanes[modelData.id] || []
                     onSourceChanged: { const k = JSON.stringify(source); if (k !== clipsKey) { clipsKey = k; clips = JSON.parse(k) } }
                     objectName: "lane"
-                    x: 0; y: root.headH + root.rowAt(index) * (root.laneH + root.laneGap)
+                    x: 0; y: root.headH + (root.rowYs[index] || 0)
                     z: root.rowFrom === index ? 1 : 0
                     Behavior on y { enabled: root.rowFrom >= 0; NumberAnimation { duration: 110; easing.type: Easing.OutQuad } }
-                    width: root.contentW; height: root.laneH
+                    width: root.contentW; height: root.rowHs[index] || root.laneH
                     opacity: root.arr.enabled ? modelData.off ? 0.45 : 1 : 0.55
 
                     Repeater { // the bodies
@@ -807,8 +861,8 @@ Rectangle {
                                 root.band = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
                                 const s = Object.assign({}, d.base)
                                 for (let i = 0; i < root.tracks.length; ++i) {
-                                    const top = root.headH + i * (root.laneH + root.laneGap)
-                                    if (top > y1 || top + root.laneH < y0) continue
+                                    const top = root.headH + root.rowYs[i]
+                                    if (top > y1 || top + root.rowHs[i] < y0) continue
                                     for (const c of (root.stored[root.tracks[i].id] || [])) if (c.start * root.px < x1 && (c.start + c.len) * root.px > x0) s[root.keyOf(root.tracks[i].id, c)] = true
                                 }
                                 root.sel = s

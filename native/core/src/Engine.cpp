@@ -2931,7 +2931,7 @@ struct Engine::Impl final : ModuleHost
             CompiledGraph& G = *current;
             modRenderSources(G, n, grid, frame);
             for (CompiledModule& m : G.modules)
-                if (m.scope && (m.adsr || m.lfo || m.kind == NodeKind::plugmod)) m.scope->feed(m.buf, nullptr, n);
+                if (m.scope && (m.adsr || m.lfo || m.kind == NodeKind::plugmod)) m.scope->feed(m.plug && m.plug->shown() ? m.plug->shown() : m.buf, nullptr, n);
             float cut[kChunk], pitch[kChunk], side[kChunk];
             const bool resting = !transport.playing || freeGain < 1;
             if (resting)
@@ -2999,8 +2999,12 @@ struct Engine::Impl final : ModuleHost
                         m.multifold->process(*m.multifoldParams, m.buf, n, grid, m.sideInputs.empty() ? nullptr : side, modSum(G, m, ModPort::cvA, cut, n));
                         break;
                     case NodeKind::quantizer:
-                        m.quant->render(*m.quantParams, modSum(G, m, ModPort::cvA, cut, n), n, grid, frame, *this);
+                    {
+                        const float* cv = modSum(G, m, ModPort::cvA, cut, n);
+                        m.quant->render(*m.quantParams, cv, n, grid, frame, *this);
+                        if (m.scope) m.scope->feed(m.quant->melody(cv != nullptr, n, grid, frame), nullptr, n);
                         break;
+                    }
                     case NodeKind::twindrum:
                         m.twin->render(*m.twinParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n), modSum(G, m, ModPort::cvB, pitch, n));
                         break;
@@ -3247,7 +3251,7 @@ struct Engine::Impl final : ModuleHost
                     }
                 }
                 if (m.scope && m.type == ModuleType::duck) { if (m.extra) m.scope->feed(m.extra->tap(), nullptr, n); } // (how deep the dip is)
-                else if (m.scope && !m.adsr) m.scope->feed(m.buf, m.stereoOut && !m.pan && m.type != ModuleType::tremolo ? m.bufR : nullptr, n); // (auto-pan: left and right together would stand still)
+                else if (m.scope && !m.adsr && !m.quant) m.scope->feed(m.buf, m.stereoOut && !m.pan && m.type != ModuleType::tremolo ? m.bufR : nullptr, n); // (auto-pan: left and right together would stand still)
                 // a panned source: split its mono render into L / R (the DSP classes stay mono)
                 if (m.pan && m.stereoOut && !m.strip) m.pan->apply(m.panPos, m.buf, m.bufR, n, grid);
             }

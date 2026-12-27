@@ -910,3 +910,42 @@ TEST_CASE("module scope: VCA, chorus and LPG record the sound they are fed")
         CHECK(most > 0.01f);
     }
 }
+
+TEST_CASE("module scope: Funnel and Quantizer give their notes, Gate Rule its answer")
+{
+    PatchSnapshot s;
+    s.bpm = 120;
+    s.modules = { modClock(), drumseqModule(modularPattern()), mod("l", ModuleType::lfo, { { "shape", std::string("sine") }, { "rate", std::string("4") }, { "depth", 1.0 } }),
+                  mod("q", ModuleType::quantizer, { { "qscale", std::string("major") } }), mod("f", ModuleType::funnel), mod("silent", ModuleType::funnel),
+                  mod("n", ModuleType::quantizer, { { "qscale", std::string("minor") } }), mod("r", ModuleType::gaterule, { { "rule", std::string("any") }, { "depth", 0.7 } }), outputModule() };
+    s.cables = { cable("a", "clk", "out", "dsq", "clk"), cable("b", "l", "out", "q", "qcv"), cable("c", "q", "cv", "f", "note"), cable("e", "f", "nout", "n", "note"), cable("g", "dsq", "bd", "r", "ga") };
+    Engine e;
+    e.prepare(48000, 256);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(256), r(256);
+    float* out[2] = { l.data(), r.data() };
+    NoteOut notes[64];
+    for (int f = 0; f < 4 * 48000; f += 256) { NoteBlock nb { notes, 64, 0 }; e.process(out, 2, 256, nb); }
+    std::vector<std::pair<float, float>> c;
+    const auto range = [&](const char* id) {
+        CHECK(e.moduleScope(id, 200, c) == doctest::Approx(4.0 / 0.015).epsilon(0.02)); // (fed once, not twice)
+        float least = 999, most = 0;
+        for (const auto& [lo, hi] : c) if (hi > 0) least = std::min(least, hi), most = std::max(most, hi);
+        return std::pair { least, most };
+    };
+    CHECK(range("q") == std::pair { 48.0f, 72.0f }); // an octave down and up again
+    for (const auto& [lo, hi] : c) { CHECK(hi > 0); CHECK(hi == std::floor(hi)); } // held from note to note, in whole semitones
+    CHECK(range("f") == std::pair { 48.0f, 72.0f });
+    bool rests = false;
+    for (const auto& [lo, hi] : c) rests = rests || hi == 0;
+    CHECK(rests); // the notes the quantizer sends are short
+    CHECK(range("n").second > 60);
+    for (const auto& [lo, hi] : c) if (hi > 0) CHECK((((1 << ((int) hi % 12)) & 0b010110101101) != 0)); // C minor
+    CHECK(range("silent").second == 0);
+    range("r");
+    float low = 9, high = 0;
+    for (const auto& [lo, hi] : c) low = std::min(low, lo), high = std::max(high, hi);
+    CHECK(low == 0);
+    CHECK(high == doctest::Approx(0.7f));
+}

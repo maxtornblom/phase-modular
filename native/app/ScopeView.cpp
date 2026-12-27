@@ -90,8 +90,21 @@ void ScopeView::tick()
     if (silent && asleep_) return;   // at rest: nothing to draw
     peak_ = silent ? 0 : std::max(most, peak_ * 0.995f);
     asleep_ = silent;
+    if (melody_) { if (silent) low_ = high_ = 0; else reach(); }
     ++drawn_;
     update();
+}
+
+/** The range of the picture: the notes in sight with a little room, an octave at least. It glides there, so nothing jumps when a note leaves. */
+void ScopeView::reach()
+{
+    double lo = 1e9, hi = -1e9;
+    for (const auto& [a, b] : shown_)
+        if (b > 0) lo = std::min(lo, (double) (a > 0 ? a : b)), hi = std::max(hi, (double) b);
+    if (hi < lo) return;
+    const double middle = (lo + hi) / 2, half = std::max(6.0, (hi - lo) / 2 + 1);
+    const double ease = high_ > low_ ? 0.15 : 1;
+    low_ += (middle - half - low_) * ease, high_ += (middle + half - high_) * ease;
 }
 
 /** The picture is as large as it is on the screen, whatever the rack is zoomed to (Qt adds the scale of the screen itself). */
@@ -105,6 +118,7 @@ void ScopeView::paint(QPainter* p)
 {
     const size_t n = shown_.size();
     if (n < 2) return;
+    if (melody_ && !asleep_ && high_ > low_) { paintMelody(p); return; }
     // a control signal is a line of about 2 px
     const double pixel = 1 / std::clamp(zoom_, 0.1, 4.0), middle = height() / 2;
     const double thin = control_ ? std::max(1.0, pixel) : std::max(0.75, 0.6 * pixel), half = middle - thin;
@@ -129,4 +143,33 @@ void ScopeView::paint(QPainter* p)
     p->setPen(Qt::NoPen);
     p->setBrush(c);
     p->drawPolygon(body);
+}
+
+/** The notes, each a bar at its height; one that slides to the next is one line with it. A column in which a note begins or ends (its low is 0) starts anew. */
+void ScopeView::paintMelody(QPainter* p)
+{
+    const size_t n = shown_.size();
+    const double pixel = 1 / std::clamp(zoom_, 0.1, 4.0), thin = std::max(1.5, pixel), step = width() / (double) n;
+    const auto at = [&](float midi) { return height() - thin - std::clamp((midi - low_) / (high_ - low_), 0.0, 1.0) * (height() - 2 * thin); };
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setPen(Qt::NoPen);
+    p->setBrush(color_);
+    QPolygonF top, bottom;
+    const auto finish = [&] {
+        if (top.isEmpty()) return;
+        std::reverse(bottom.begin(), bottom.end());
+        p->drawPolygon(top + bottom);
+        top.clear(), bottom.clear();
+    };
+    for (size_t i = 0; i < n; ++i)
+    {
+        const auto [low, hi] = shown_[i];
+        if (low <= 0) finish();
+        if (hi <= 0) continue;
+        const float lo = low > 0 ? low : hi;
+        const double x = (double) i * step;
+        for (const double edge : { x, x + step * 0.8 })
+            top << QPointF(edge, at(hi) - thin), bottom << QPointF(edge, at(lo) + thin);
+    }
+    finish();
 }

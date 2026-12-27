@@ -5,6 +5,8 @@ Item {
     id: root
     property var engine
     property alias rack: rack
+    property bool closable: false
+    signal closeRequested
     signal menuRequested(var items, real sx, real sy)
 
     function focusModule(id) { rack.focusModule(id) }
@@ -35,6 +37,8 @@ Item {
         rack: root.rack
         engine: root.engine
         visible: engine.hasLogic
+        closable: root.closable
+        onCloseRequested: root.closeRequested()
         onMenuRequested: (items, sx, sy) => root.menuRequested(items, sx, sy)
     }
 }

@@ -684,7 +684,6 @@ export function auditionDone(key: string) {
 }
 
 export function randomizeAll(genre?: string) {
-  const first = store.get().patch.modules.length <= 1;
   const id = genre ?? store.get().patch.genre;
   const ready = nextRolls.get(id);
   const take = ready && ready.key === auditionKey(genre) ? ready : undefined;
@@ -694,7 +693,7 @@ export function randomizeAll(genre?: string) {
   store.updatePatch((whole) => rolled(whole, genre, take?.seed, take?.gains));
   if (who) latest.set(id, who.id);
   nextTurn(id);
-  if (first || genre) requestFit();
+  requestFit();
 }
 
 /** Add a single source part to the current patch, properly generated and wired. */

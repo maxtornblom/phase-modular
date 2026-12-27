@@ -20,6 +20,7 @@ class Funnel final : public PlugState
     double midi = 60, from = 0, x = 1, y = 0;
     int64_t next = INT64_MIN / 2; // no hit before this frame
     bool pending = false, sounded = false;
+    std::array<float, kPlugBlock> melody {}; // the note heard, 0 = none
 
     void clear() noexcept
     {
@@ -31,6 +32,7 @@ public:
     using PlugState::PlugState;
     void onStart(double) noexcept override { clear(); }
     void onStop() noexcept override { clear(); }
+    const float* shown() const noexcept override { return melody.data(); }
     void process(const PlugParams& p, PlugIo& io) noexcept override
     {
         const int pick = (int) p.v[0];
@@ -69,6 +71,7 @@ public:
                 if (m != midi || !sounded) from = sounded ? y : (m - 60) / 12, x = 0;
                 midi = m, sounded = true;
             }
+            const bool begins = pending && glide <= 0; // (a sample of nothing before it: the display shows two notes, not one)
             if (pending && f >= next)
             {
                 const double left = line[c].end - t;
@@ -87,6 +90,7 @@ public:
                 y = from + ((midi - 60) / 12 - from) * x;
             }
             io.l[i] = (float) y;
+            melody[(size_t) i] = c >= 0 && !begins ? (float) std::clamp(60 + 12 * y, 1.0, 127.0) : 0.0f;
         }
     }
 };

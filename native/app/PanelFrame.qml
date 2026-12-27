@@ -4,6 +4,7 @@ import QtQuick
 Rectangle {
     id: root
     property string title: ""
+    objectName: "frame-" + (title === "" ? "racks" : title.toLowerCase())
     property bool bare: false          // no header (the rack)
     signal closeRequested
     default property alias content: body.data

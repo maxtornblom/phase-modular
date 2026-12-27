@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Window
+import "lettering.mjs" as Lettering
 
 // The left column: the views, a search field, a bar with an icon per group (your projects and saved sounds, the styles,
 // then every kind of module), and beside it what is in the group. A click on a module adds it in the middle of the rack, a drag places it.
@@ -339,7 +340,7 @@ Rectangle {
         }
     }
 
-    // ---- a large picture beside the list while the mouse rests on a module ----
+    // ---- a large picture and a description beside the list while the mouse rests on a module ----
     readonly property real dots: Screen.devicePixelRatio || 1
     property var look: null        // the module on show
     property real lookY: 0
@@ -352,13 +353,15 @@ Rectangle {
     Timer { id: lookTimer; interval: 380; onTriggered: root.showLook() }
     Timer { id: lookOff; interval: 90; onTriggered: if (!root.pointed) root.look = null }
     Connections { target: flick; function onMovementStarted() { root.look = null } }
-    Rectangle {
+    Rectangle { // the picture, and beside it what the module does
+        id: card
         objectName: "module-look"
         visible: root.look !== null && root.visible
         readonly property real wide: root.look ? root.look.width || 200 : 200
-        readonly property int shotH: Math.round(Math.min(588, root.height - 40, (root.Window.width - root.width - 40) * 504 / wide))   // (a little larger than in the rack at 100 %)
+        readonly property int wordsW: 264
+        readonly property int shotH: Math.round(Math.min(588, root.height - 40, (root.Window.width - root.width - 56 - wordsW) * 504 / wide))   // (a little larger than in the rack at 100 %)
         x: root.width + 4; y: Math.round(Math.max(8, Math.min(root.height - height - 8, root.lookY - height / 2))); z: 50
-        width: lookShot.width + 24; height: shotH + 24; radius: 16
+        width: lookShot.width + wordsW + 40; height: Math.max(shotH, words.height) + 24; radius: 16
         color: Theme.panel; border.width: 1; border.color: Theme.border
         Image { // (loaded at the size it is shown, so nothing is scaled a second time)
             id: lookShot
@@ -366,6 +369,33 @@ Rectangle {
             x: 12; y: 12; height: parent.shotH; width: Math.round(height * parent.wide / 504)
             sourceSize: Qt.size(Math.round(width * root.dots), Math.round(height * root.dots))
             source: root.look ? "panels/" + root.look.type + ".jpg" : ""
+        }
+        component Jacks: Column { // the names of the jacks on one side
+            property string title
+            property var names: []
+            visible: names.length > 0; width: parent.width; spacing: 3
+            Text { text: parent.title; color: Theme.dim; font.pixelSize: 11; font.weight: Font.DemiBold }
+            Text { width: parent.width; text: parent.names.map(n => Lettering.sentence(n).replace(/ /g, "\u00a0")).join(",  "); color: Theme.text2; font.pixelSize: 12; wrapMode: Text.WordWrap; lineHeight: 1.2 }
+        }
+        Column {
+            id: words
+            objectName: "module-look-words"
+            readonly property var kind: root.look ? root.categories.find(c => c.list.some(m => m.type === root.look.type)) : null
+            x: lookShot.x + lookShot.width + 16; y: 12; width: card.wordsW; spacing: 14
+            Column {
+                width: parent.width; spacing: 2
+                Text { width: parent.width; text: root.look ? root.look.label : ""; color: Theme.text; font.pixelSize: 19; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
+                Text { text: words.kind ? words.kind.label : ""; color: Theme.dim; font.pixelSize: 12; font.weight: Font.Medium }
+            }
+            Text { objectName: "module-look-about"; width: parent.width; text: root.look ? root.look.about || "" : ""; color: Theme.text; font.pixelSize: 14; wrapMode: Text.WordWrap; lineHeight: 1.25 }
+            Column {
+                visible: !!(root.look && root.look.tryThis); width: parent.width; spacing: 3
+                Text { text: "Try this"; color: Theme.accent; font.pixelSize: 12; font.weight: Font.DemiBold }
+                Text { objectName: "module-look-try"; width: parent.width; text: root.look ? root.look.tryThis || "" : ""; color: Theme.text2; font.pixelSize: 13; wrapMode: Text.WordWrap; lineHeight: 1.25 }
+            }
+            Rectangle { width: parent.width; height: 1; color: Theme.border }
+            Jacks { title: "Goes in"; names: root.look && root.look.ins || [] }
+            Jacks { title: "Comes out"; names: root.look && root.look.outs || [] }
         }
     }
     Rectangle { // how far down the list is

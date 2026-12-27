@@ -164,6 +164,7 @@ void QuantizerState::send(double time, double midi, ModuleHost& host) noexcept
 {
     if (midi == last) return;
     last = midi;
+    show(time, midi, 1e300);
     const NoteEvent ev { time, midi, 0.8, 0.1, false, false };
     host.note(handle, time, midiByte(midi), 0.8f, 0.1f);
     host.emitNotePort(handle, 0, ev); // CV
@@ -175,9 +176,29 @@ void QuantizerState::onNote(const QuantizerParams& p, const NoteEvent& ev, Modul
 {
     NoteEvent q = ev;
     q.midi = quantize(p, ev.midi);
+    show(q.time, q.midi, q.time + std::max(0.001, q.dur));
     host.emitNotePort(handle, 0, q); // a note in: always sent on (repeats too), CHANGE only when it changed
     if (q.midi != last) host.emitNotePort(handle, 1, NoteEvent { ev.time, q.midi, 1, 0.005, false, false }), last = q.midi;
     host.note(handle, q.time, midiByte(q.midi), (float) q.vel, (float) q.dur);
+}
+
+void QuantizerState::show(double time, double midi, double end) noexcept
+{
+    if (nComing < 16) queueInsert(coming, nComing, Shown { time, midi, end }, &Shown::time);
+}
+
+const float* QuantizerState::melody(bool cvCabled, int count, const TimeGrid& grid, int64_t f0) noexcept
+{
+    if (!cvCabled && now.end >= 1e300) now = {}; // (the cable was pulled out)
+    for (int i = 0; i < count; ++i)
+    {
+        const double t = grid.at(f0 + i);
+        int k = 0;
+        while (k < nComing && coming[k].time <= t) now = coming[k++];
+        if (k > 0) std::move(coming + k, coming + nComing, coming), nComing -= k;
+        line[i] = t < now.end && k == 0 ? /* (a sample of nothing where a note begins) */ (float) std::clamp(now.midi, 1.0, 127.0) : 0.0f;
+    }
+    return line;
 }
 
 void QuantizerState::trigger(double time) noexcept

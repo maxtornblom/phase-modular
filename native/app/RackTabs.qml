@@ -7,6 +7,8 @@ Rectangle {
     property var engine
     property var rack
     signal menuRequested(var items, real sx, real sy)
+    property bool closable: false  // there is another view beside the racks
+    signal closeRequested
     property string renaming: ""   // the rack whose name is being typed
     height: 38
     color: Theme.group
@@ -169,6 +171,13 @@ Rectangle {
             width: masterLabel.width + 28
             Text { id: masterLabel; anchors.centerIn: parent; text: "Master"; color: parent.current ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: Font.DemiBold }
             MouseArea { id: hM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.engine.act("openMasterChain", []) }
+        }
+        Item { // away with the racks, the other view gets the room
+            objectName: "racks-close"
+            visible: root.closable; width: 30; height: 38
+            Icon { anchors.centerIn: parent; name: "x"; size: 13; color: xm.containsMouse ? Theme.accent : Theme.dim }
+            Tip { text: "Close the racks (Ctrl+Shift+1)"; shown: xm.containsMouse }
+            MouseArea { id: xm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.closeRequested() }
         }
     }
 }

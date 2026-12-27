@@ -36,6 +36,7 @@
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
+#include <QQmlExpression>
 #include <QQuickWindow>
 #include <QTest>
 #include <QTextStream>
@@ -1098,6 +1099,169 @@ int main(int argc, char* argv[])
             QTextStream(stdout) << (ok ? "arrange: all ok\n" : "arrange: FAILED\n");
             app.exit(ok ? 0 : 1);
         });
+    if (args.contains("--fit-test"))   // a new rack is shown whole, wherever the view was in the old one
+        QTimer::singleShot(1200, &app, [&engine, &app] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            auto* rack = w ? findItem(w->contentItem(), "rack") : nullptr;
+            if (!ctrl || !rack) { app.exit(1); return; }
+            QTextStream out(stdout);
+            bool ok = true;
+            auto check = [&](bool cond, const QString& what) { out << (cond ? "  ok   " : "  FAIL ") << what << "\n"; if (!cond) ok = false; };
+            auto outside = [&] { // modules that are not wholly in sight
+                int n = 0, all = 0;
+                const QRectF view = rack->mapRectToScene(QRectF(0, rack->property("topInset").toDouble(), rack->width(), rack->height() - rack->property("topInset").toDouble()));
+                std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (r->objectName() == "module") { ++all; n += !view.adjusted(-1, -1, 1, 1).contains(r->mapRectToScene(QRectF(0, 0, r->width(), r->height()))); } for (QQuickItem* c : r->childItems()) walk(c); };
+                walk(rack);
+                return all > 1 ? n : 999;
+            };
+            auto zoomIn = [&] { QMetaObject::invokeMethod(rack, "zoomAt", Q_ARG(QVariant, QVariant(QPointF(300, 200))), Q_ARG(QVariant, QVariant(1.4))); QTest::qWait(60); };
+            QString wrong;
+            for (const char* how : { "R", "phase.actions.randomizeAll('dub')", "phase.actions.randomizeAll('hardstyle')", "phase.actions.randomizeAll('any')", "R", "phase.actions.tidyRack()", "phase.actions.loadFactoryPreset('trance')", "R" })
+            {
+                zoomIn();
+                const int before = outside();
+                if (QString(how) == "R") QTest::keyClick(w, Qt::Key_R); else ctrl->run(how);
+                QTest::qWait(150);
+                if (before == 0 || outside() != 0) wrong += QString(how) + ": " + QString::number(outside()) + " of them outside; ";
+            }
+            check(wrong.isEmpty(), "zoomed in, then a new rack: all of it is in sight " + wrong);
+            // on the way to a module when Random comes
+            const QString id = ctrl->layout().value(3).toMap()["id"].toString();
+            QMetaObject::invokeMethod(rack, "focusModule", Q_ARG(QVariant, QVariant(id))); QTest::qWait(80);
+            QTest::keyClick(w, Qt::Key_R); QTest::qWait(600);
+            check(outside() == 0, "Random while the view glides to a module");
+            // a module dragged far away, then the fit button's work
+            ctrl->run("var m = phase.store.get().patch.modules[2]; phase.actions.moveModule(m.id, 6000, 2500)"); QTest::qWait(100);
+            QMetaObject::invokeMethod(rack, "showAll"); QTest::qWait(60);
+            check(outside() == 0, "a module that was dragged away is in sight too");
+            // what the user does to the view stays when the rack only changes a little
+            QTest::keyClick(w, Qt::Key_R); QTest::qWait(150);
+            zoomIn();
+            const double zoom = rack->property("zoom").toDouble(), pan = rack->property("panX").toDouble();
+            QTest::keyClick(w, Qt::Key_N); QTest::keyClick(w, Qt::Key_K); QTest::qWait(150);
+            ctrl->run("phase.actions.addModule('lfo', 100, 100)"); QTest::qWait(100);
+            check(rack->property("zoom").toDouble() == zoom && rack->property("panX").toDouble() == pan, "Variation, Random knobs and a module more leave the view alone");
+            // a low view: Arrange takes most of the window
+            QTest::keyClick(w, Qt::Key_3, Qt::ControlModifier | Qt::ShiftModifier); QTest::qWait(200);
+            w->resize(w->width(), 700); QTest::qWait(200);
+            QTest::keyClick(w, Qt::Key_R); QTest::qWait(250);
+            check(outside() == 0, QString("and all of it in a low view, %1 high").arg(rack->height()));
+            out << "fit: " << (ok ? "all ok" : "FAILED") << "\n"; out.flush();
+            app.exit(ok ? 0 : 1);
+        });
+    if (args.contains("--split-test"))   // the edge between two views, and the upper edge of Arrange alone. --shot-split=X saves pictures
+        QTimer::singleShot(1200, &app, [&engine, &app, args] {
+            auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+            auto* ctrl = w ? w->findChild<EngineController*>() : nullptr;
+            if (!ctrl) { app.exit(1); return; }
+            QTextStream out(stdout);
+            bool ok = true;
+            QString shots;
+            for (const QString& a : args) if (a.startsWith("--shot-split=")) shots = a.mid(13);
+            auto shot = [&](const char* name) { if (!shots.isEmpty()) { QTest::qWait(250); w->grabWindow().save(shots + name); } };
+            auto check = [&](bool cond, const QString& what) { out << (cond ? "  ok   " : "  FAIL ") << what << "\n"; if (!cond) ok = false; };
+            auto item = [&](const char* name) { return findItem(w->contentItem(), name); };
+            auto rect = [&](QQuickItem* i) { return i->mapRectToScene(QRectF(0, 0, i->width(), i->height())); };
+            auto high = [&](const char* name) { auto* i = item(name); return i && i->isVisible() ? i->height() : 0.0; };
+            auto drag = [&](QPoint a, int down) {
+                QTest::mouseMove(w, a); QTest::mousePress(w, Qt::LeftButton, {}, a);
+                for (int i = 1; i <= 20; ++i) { QTest::mouseMove(w, a + QPoint(0, down * i / 20)); QTest::qWait(8); }
+                QTest::mouseRelease(w, Qt::LeftButton, {}, a + QPoint(0, down)); QTest::qWait(600);   // (longer than a double click)
+            };
+            auto edge = [&]() -> QPoint { // the handle on screen
+                QPoint p;
+                std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (r->objectName() == "split-handle" && r->isVisible()) p = rect(r).center().toPoint(); for (QQuickItem* c : r->childItems()) walk(c); };
+                walk(w->contentItem());
+                return p;
+            };
+            auto kept = [&] { return ctrl->eval("JSON.parse(localStorage.getItem('phase.heights') || '{}').arrange || 0").toInt(); };
+            const double before = high("frame-arrange"), racks = high("frame-racks");
+            check(before == 300 && racks > 150, QString("Arrange under the racks: %1 high").arg(before));
+            shot("-two.png");
+            drag(edge(), -120);
+            check(std::abs(high("frame-arrange") - before - 120) < 3 && std::abs(racks - high("frame-racks") - 120) < 3, QString("the edge drawn up: %1").arg(high("frame-arrange")));
+            check(std::abs(kept() - high("frame-arrange")) < 2, QString("and the height is kept: %1").arg(kept()));
+            drag(edge() + QPoint(300, 4), 60);
+            check(std::abs(high("frame-arrange") - before - 60) < 12, QString("taken far from the grip, drawn down: %1").arg(high("frame-arrange")));
+            drag(edge(), int(rect(item("frame-racks")).top()) + 100 - edge().y());
+            check(high("frame-racks") >= 149, QString("the racks keep their least: %1").arg(high("frame-racks")));
+            const QSize size = w->size();
+            w->resize(size.width(), size.height() - 150); QTest::qWait(300);
+            check(high("frame-racks") >= 149 && rect(item("frame-arrange")).bottom() < w->height() - 60, "a lower window: both still fit in it");
+            w->resize(size); QTest::qWait(300);
+            drag(edge(), 2000);
+            check(high("frame-arrange") >= 199 && high("frame-arrange") < 215, QString("and so does Arrange: %1").arg(high("frame-arrange")));
+            QTest::mouseDClick(w, Qt::LeftButton, {}, edge()); QTest::qWait(300);
+            check(high("frame-arrange") == 300 && kept() == 300, "a double click puts the usual height back");
+            // Arrange alone
+            QTest::keyClick(w, Qt::Key_3, Qt::ControlModifier); QTest::qWait(300);
+            const double whole = high("frame-arrange");
+            auto* top = item("top-edge");
+            check(high("frame-racks") == 0 && whole > 450 && top && top->isVisible(), QString("Arrange alone: %1 high").arg(whole));
+            shot("-alone.png");
+            drag(rect(top).center().toPoint(), 10);
+            check(high("frame-arrange") == whole, "a small move does nothing yet");
+            drag(rect(top).center().toPoint(), 260);
+            check(std::abs(whole - high("frame-arrange") - 260) < 14 && high("frame-racks") > 200 && !top->isVisible(), QString("its upper edge drawn down: %1, the racks above it %2").arg(high("frame-arrange")).arg(high("frame-racks")));
+            shot("-drawn.png");
+            const int mine = kept();
+            QTest::keyClick(w, Qt::Key_1, Qt::ControlModifier); QTest::qWait(200);
+            QTest::keyClick(w, Qt::Key_3, Qt::ControlModifier | Qt::ShiftModifier); QTest::qWait(300);
+            check(mine > 0 && std::abs(high("frame-arrange") - mine) < 2, "opened again beside the racks: as high as it was left");
+            // the racks go again: with their x, or with the edge drawn all the way up
+            auto* x = item("racks-close");
+            check(x && x->isVisible(), "the racks have an x");
+            if (x) QTest::mouseClick(w, Qt::LeftButton, {}, rect(x).center().toPoint());
+            QTest::qWait(300);
+            check(high("frame-racks") == 0 && std::abs(high("frame-arrange") - whole) < 2, QString("it closes them, Arrange has the room: %1").arg(high("frame-arrange")));
+            QTest::keyClick(w, Qt::Key_1, Qt::ControlModifier | Qt::ShiftModifier); QTest::qWait(300);
+            check(high("frame-racks") > 150, "and they come back");
+            drag(edge(), int(rect(item("frame-racks")).top()) + 20 - edge().y());
+            check(high("frame-racks") == 0 && std::abs(high("frame-arrange") - whole) < 2, "the edge drawn all the way up closes them too");
+            check(kept() == mine, "the height from before is kept");
+            QTest::keyClick(w, Qt::Key_1, Qt::ControlModifier); QTest::qWait(300);
+            check(x && !x->isVisible(), "the racks alone have no x");
+            // the rows of Arrange, each with its own height
+            QTest::keyClick(w, Qt::Key_3, Qt::ControlModifier); QTest::qWait(300);
+            {
+                std::vector<QQuickItem*> heads, lanes, brims;
+                std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (r->objectName() == "track-head") heads.push_back(r); if (r->objectName() == "lane") lanes.push_back(r); if (r->objectName() == "row-brim") brims.push_back(r); for (QQuickItem* c : r->childItems()) walk(c); };
+                walk(item("frame-arrange"));
+                check(heads.size() >= 3 && lanes.size() == heads.size() && brims.size() >= heads.size(), QString("%1 tracks").arg(heads.size()));
+                const double usual = heads[1]->height(), third = heads[2]->y();
+                auto brim = [&](int i) { return rect(brims[(size_t) i]).center().toPoint(); };
+                drag(brim(1), 60);
+                check(std::abs(heads[1]->height() - usual - 60) < 4 && heads[0]->height() == usual, QString("a track drawn higher: %1 -> %2, the others as before").arg(usual).arg(heads[1]->height()));
+                bool level = std::abs(heads[2]->y() - third - 60) < 4;
+                for (size_t i = 0; i < heads.size(); ++i) level = level && std::abs(rect(heads[i]).top() - rect(lanes[i]).top()) < 0.6 && heads[i]->height() == lanes[i]->height();
+                check(level, "the tracks below make room, names and clips stay side by side");
+                shot("-rows.png");
+                check(ctrl->eval("Object.keys(phase.arrangement.getView().heights || {}).length").toInt() == 1, "the height is kept");
+                const QString second = ctrl->arrange()["tracks"].toList().value(1).toMap()["id"].toString();
+                const QPoint name = rect(heads[1]).topLeft().toPoint() + QPoint(60, 10);
+                drag(name, int(usual));
+                check(ctrl->arrange()["tracks"].toList().value(2).toMap()["id"].toString() == second && heads[2]->height() > usual + 50, "a high track moved down one place keeps its height");
+                drag(brim(2), -500);
+                check(heads[2]->height() == 28, "not lower than its name");
+                QTest::mouseDClick(w, Qt::LeftButton, {}, brim(2)); QTest::qWait(600);
+                check(heads[2]->height() == usual, "a double click: the usual height");
+                const QPoint a = brim(0);
+                QTest::mousePress(w, Qt::LeftButton, Qt::ShiftModifier, a);
+                for (int i = 1; i <= 10; ++i) { QMouseEvent e(QEvent::MouseMove, QPointF(a + QPoint(0, 3 * i)), w->mapToGlobal(QPointF(a + QPoint(0, 3 * i))), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier); QCoreApplication::sendEvent(w, &e); }
+                QTest::mouseRelease(w, Qt::LeftButton, Qt::ShiftModifier, a + QPoint(0, 30)); QTest::qWait(200);
+                bool same = true;
+                for (auto* h : heads) same = same && std::abs(h->height() - usual - 30) < 4;
+                check(same, "with Shift all tracks change");
+            }
+            QTest::keyClick(w, Qt::Key_1, Qt::ControlModifier); QTest::keyClick(w, Qt::Key_3, Qt::ControlModifier | Qt::ShiftModifier); QTest::qWait(300);
+            // all three
+            QTest::keyClick(w, Qt::Key_2, Qt::ControlModifier | Qt::ShiftModifier); QTest::qWait(300);
+            if (high("frame-mixer") > 0 && high("frame-arrange") > 0 && high("frame-racks") > 0)
+                check(high("frame-mixer") >= 259 && high("frame-arrange") >= 199 && high("frame-racks") >= 149 && rect(item("frame-arrange")).bottom() < w->height() - 60, "all three views fit");
+            out << "split: " << (ok ? "all ok" : "FAILED") << "\n"; out.flush();
+            app.exit(ok ? 0 : 1);
+        });
     if (args.contains("--automation-test"))   // knob menu -> Automate -> lane in Arrange: click adds, drag moves, double-click deletes, Delete removes the selection
         QTimer::singleShot(1500, &app, [&engine, &app, args] {
             auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
@@ -1107,7 +1271,7 @@ int main(int argc, char* argv[])
                 ctrl->run("phase.actions.addModule('drums', 100, 400)");
                 ctrl->run("phase.actions.addModule('lowpass', 100, 100)");
                 QTest::qWait(100);
-                if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+                if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit");
                 QTest::qWait(100);
             }
             QQuickItem* knob = nullptr;   // a knob of a rack module (the master bar has knobs too)
@@ -1339,7 +1503,7 @@ int main(int argc, char* argv[])
                 const QString err = ctrl->openFile(QUrl::fromLocalFile(dir.filePath(f)));
                 if (!err.isEmpty()) { QTextStream(stdout) << f << ": " << err << "\n"; continue; }
                 QTest::qWait(500);
-                rack->setProperty("userMoved", false); QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant())); QMetaObject::invokeMethod(rack, "clearSelection");
+                rack->setProperty("userMoved", false); QMetaObject::invokeMethod(rack, "fit"); QMetaObject::invokeMethod(rack, "clearSelection");
                 QTest::mouseMove(w, { 5, 5 });
                 for (const bool light : { false, true })
                 {
@@ -1438,7 +1602,7 @@ int main(int argc, char* argv[])
                 QTest::qWait(150);
                 for (const bool large : { false, true })
                 {
-                    if (large) rack->setProperty("zoom", rack->property("zoom").toDouble() * 2.2); else QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+                    if (large) rack->setProperty("zoom", rack->property("zoom").toDouble() * 2.2); else QMetaObject::invokeMethod(rack, "fit");
                     QTest::qWait(200);
                     QQuickItem* mod = nullptr;
                     for (auto* m : all(w->contentItem(), "module")) if (m->property("info").toMap()["type"].toString() == type) mod = m;
@@ -1458,7 +1622,7 @@ int main(int argc, char* argv[])
                 }
             }
             {   // it says the new value while the wheel turns the knob, and goes away when the hand takes it
-                QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant())); QTest::qWait(200);
+                QMetaObject::invokeMethod(rack, "fit"); QTest::qWait(200);
                 auto* knob = all(rack, "knob").value(0);
                 hover(knob);
                 QObject* layer = tip->parentItem();
@@ -1485,7 +1649,26 @@ int main(int argc, char* argv[])
                     const QSizeF painted(pic->property("paintedWidth").toDouble() * r, pic->property("paintedHeight").toDouble() * r), source = pic->property("sourceSize").toSizeF();
                     check(look->isVisible() && window.contains(rect(look)) && std::abs(painted.width() - source.width()) < 1.5 && std::abs(painted.height() - source.height()) < 1.5 && QPointF(rect(pic).topLeft().toPoint()) == rect(pic).topLeft(),
                           QString("the large picture has a pixel for each on screen: %1x%2").arg(source.width()).arg(source.height()));
+                    auto* about = findItem(look, "module-look-about");
+                    auto* hint = findItem(look, "module-look-try");
+                    auto* words = findItem(look, "module-look-words");
+                    check(about && hint && words && about->property("text").toString().size() > 20 && hint->property("text").toString().size() > 10 && rect(look).contains(rect(words)) && !rect(words).intersects(rect(pic)),
+                          "beside it what the module does and something to try, all of it on the card");
                     shot("-look.png");
+                    if (auto* list = findItem(w->contentItem(), "sidebar"))
+                    {   // every module: the words fit on its card and the card in the window
+                        QString wrong;
+                        const int count = QQmlExpression(qmlContext(list), list, "categories.reduce((n, c) => n + c.list.length, 0)").evaluate().toInt();
+                        for (int i = 0; i < count; ++i)
+                        {
+                            const QString type = QQmlExpression(qmlContext(list), list, QString("look = categories.reduce((a, c) => a.concat(c.list), [])[%1]; look.type").arg(i)).evaluate().toString();
+                            QTest::qWait(5);
+                            if (!window.contains(rect(look)) || !rect(look).contains(rect(words)) || rect(pic).width() < 40) wrong += type + " ";
+                            if (QStringList { "vca", "harmony", "chorus", "multiseq", "quantizer" }.contains(type)) { QTest::qWait(300); shot(("-look-" + type + ".png").toUtf8().constData()); }
+                        }
+                        QQmlExpression(qmlContext(list), list, "look = null").evaluate();
+                        check(count > 90 && wrong.isEmpty(), QString("the card of each of %1 modules fits %2").arg(count).arg(wrong));
+                    }
                 }
                 else check(false, "no large picture");
             }
@@ -1505,7 +1688,7 @@ int main(int argc, char* argv[])
                 ctrl->run("phase.actions.newPatch()");
                 ctrl->run("phase.actions.addModule('" + type + "', 48, 48)");
                 QTest::qWait(120);
-                if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+                if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit");
                 QTest::qWait(120);
                 mod = nullptr;
                 std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (r->objectName() == "module" && r->property("info").toMap()["type"].toString() == type) mod = r; for (QQuickItem* c : r->childItems()) if (!mod) walk(c); };
@@ -1577,7 +1760,7 @@ int main(int argc, char* argv[])
                 check(before > 0 && after == before + 1 && pic->property("drawn").toInt() == after, QString("%1: %2 redraws the picture once%3").arg(it.key(), it->first, it->second == "" ? "" : ", " + it->second + " does not"));
             }
             for (const char* type : { "kick", "deepkick", "hardkick", "snare", "asnare", "clap", "aclap", "hat", "metal", "perc", "fmdrum", "tremolo", "delay", "reverb", "drone", "noise", "resonator",
-                                      "voiceprint", "warmwash", "chorus", "flanger", "stumble", "xmod", "lpg", "vca", "lfo", "risefall" })
+                                      "voiceprint", "warmwash", "chorus", "flanger", "stumble", "xmod", "lpg", "vca", "lfo", "risefall", "gaterule", "funnel", "quantizer" })
             {
                 show(type);
                 auto* live = findItem(mod, "scope-view");
@@ -1632,7 +1815,7 @@ int main(int argc, char* argv[])
             ctrl->run("phase.actions.newPatch()");
             ctrl->run("phase.actions.addModule('acid', 48, 48)");
             QTest::qWait(150);
-            if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+            if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit");
             QTest::qWait(150);
             QQuickItem* mod = nullptr;
             std::function<void(QQuickItem*)> walk = [&](QQuickItem* r) { if (r->objectName() == "module" && r->property("info").toMap()["type"] == "acid") mod = r; for (QQuickItem* c : r->childItems()) if (!mod) walk(c); };
@@ -1660,7 +1843,7 @@ int main(int argc, char* argv[])
             ctrl->run("phase.actions.newPatch()");
             ctrl->run("phase.actions.setParam(phase.actions.addModule('acidseq', 48, 48), 'length', 64)");
             QTest::qWait(150);
-            if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+            if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit");
             QTest::qWait(150);
             mod = nullptr;
             std::function<void(QQuickItem*)> find = [&](QQuickItem* r) { if (r->objectName() == "module" && r->property("info").toMap()["type"] == "acidseq") mod = r; for (QQuickItem* c : r->childItems()) if (!mod) find(c); };
@@ -1693,7 +1876,7 @@ int main(int argc, char* argv[])
             ctrl->run("phase.actions.moveModule(phase.store.get().patch.modules.filter(m => m.type === 'output')[0].id, 0, 0)");
             QTest::qWait(100);
             QMetaObject::invokeMethod(rack, "clearSelection");
-            QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+            QMetaObject::invokeMethod(rack, "fit");
             QTest::qWait(100);
             std::vector<QQuickItem*> mods;
             std::function<void(QQuickItem*)> collect = [&](QQuickItem* r) { if (r->objectName() == "module") mods.push_back(r); for (QQuickItem* c : r->childItems()) collect(c); };
@@ -1798,7 +1981,7 @@ int main(int argc, char* argv[])
             ctrl->run("phase.actions.addModule('noise', 0, 400)");   // a free-running generator is cabled to the output
             ctrl->run("phase.actions.moveModule(phase.store.get().patch.modules.filter(m => m.type === 'output')[0].id, 700, 400)");
             QTest::qWait(100);
-            QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+            QMetaObject::invokeMethod(rack, "fit");
             QTest::qWait(100);
             auto hot = [&] {
                 int n = 0;
@@ -1826,7 +2009,7 @@ int main(int argc, char* argv[])
             auto* menu = findItem(w->contentItem(), "contextmenu");
             for (const char* end : { "from", "to" })
             {
-                QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));
+                QMetaObject::invokeMethod(rack, "fit");
                 QTest::qWait(100);
                 QMetaObject::invokeMethod(rack, "cableMidView", Q_RETURN_ARG(QVariant, midv), Q_ARG(QVariant, c));
                 QTest::mouseClick(w, Qt::RightButton, {}, rack->mapToScene(midv.toPointF()).toPoint());
@@ -1903,7 +2086,7 @@ int main(int argc, char* argv[])
                         QTextStream(stdout) << "wheel over module at (" << off.x() << "," << off.y() << "): zoom " << zb << " -> " << rack->property("zoom").toDouble() << "\n";
                     }
                 QTextStream(stdout) << "wheel on empty rack: zoom " << z0 << " -> " << rack->property("zoom").toDouble() << " (must grow)\n";
-                QMetaObject::invokeMethod(rack, "fit", Q_ARG(QVariant, QVariant()));   // the wheel zoomed in: fit the rack again so the later clicks land on the modules
+                QMetaObject::invokeMethod(rack, "fit");   // the wheel zoomed in: fit the rack again so the later clicks land on the modules
                 QTest::qWait(60);
             }
             // drag on empty background pans the rack

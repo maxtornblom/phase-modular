@@ -21,6 +21,7 @@ class ScopeView : public QQuickPaintedItem
     Q_PROPERTY(bool running MEMBER running_ NOTIFY changed)
     Q_PROPERTY(bool control MEMBER control_ NOTIFY changed)     // a slow signal that moves something, not a sound
     Q_PROPERTY(bool unipolar MEMBER unipolar_ NOTIFY changed)   // (control) 0..1 with zero at the bottom
+    Q_PROPERTY(bool melody MEMBER melody_ NOTIFY changed)       // (control) notes as MIDI numbers, 0 = none: a line for each, as high as it is
     Q_PROPERTY(int stretch MEMBER stretch_ NOTIFY changed)      // (control) engine columns in one of the picture's
     Q_PROPERTY(QColor color MEMBER color_ NOTIFY changed)
     Q_PROPERTY(double zoom MEMBER zoom_ NOTIFY changed)
@@ -43,11 +44,13 @@ private:
     using Columns = std::vector<std::pair<float, float>>;
     void tick();
     void fit();
+    void reach();
+    void paintMelody(QPainter* p);
 
     QPointer<EngineController> engine_;
     QString module_;
     bool standing_ = false, running_ = true, asleep_ = true;
-    bool control_ = false, unipolar_ = false;
+    bool control_ = false, unipolar_ = false, melody_ = false;
     int stretch_ = 1;
     QColor color_ { 255, 90, 31 };
     double zoom_ = 1;
@@ -56,4 +59,5 @@ private:
     quint64 seen_ = 0;
     int still_ = 0, drawn_ = 0;   // ticks without anything new
     float peak_ = 0;
+    double low_ = 0, high_ = 0;   // (melody) the pitches the picture reaches from and to
 };
