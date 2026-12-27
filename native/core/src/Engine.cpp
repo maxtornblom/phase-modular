@@ -2931,7 +2931,7 @@ struct Engine::Impl final : ModuleHost
             CompiledGraph& G = *current;
             modRenderSources(G, n, grid, frame);
             for (CompiledModule& m : G.modules)
-                if (m.scope && m.adsr) m.scope->feed(m.buf, nullptr, n);
+                if (m.scope && (m.adsr || m.lfo || m.kind == NodeKind::plugmod)) m.scope->feed(m.buf, nullptr, n);
             float cut[kChunk], pitch[kChunk], side[kChunk];
             const bool resting = !transport.playing || freeGain < 1;
             if (resting)

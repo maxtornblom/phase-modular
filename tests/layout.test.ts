@@ -62,7 +62,8 @@ describe('rack layout', () => {
       const boxes: [string, number, number, number, number][] = [];
       for (const [id, c] of Object.entries(f.controls)) {
         const r = c.r ?? (c.k === 'hero' ? 40 : c.k === 'big' ? 31 : 22);
-        if (c.k === 'slider') boxes.push([id, c.x - 20, c.y - 76, c.x + 20, c.y + 66]);
+        if (c.k === 'lamp') boxes.push([id, c.x - 29, c.y - 9, c.x + 29, c.y + 9]);
+        else if (c.k === 'slider') boxes.push([id, c.x - 20, c.y - 76, c.x + 20, c.y + 66]);
         else if (id === 'cutoff' && f.dark) boxes.push([id, c.x - r - 14, c.y - r - 30, c.x + r + 14, c.y + r + 14]);
         else boxes.push([id, c.x - r, c.y - r, c.x + r, c.y + r + 14]);
       }

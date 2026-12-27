@@ -4,7 +4,7 @@
 //
 // A face is written as rows of ids:
 //   rows   'decay tune _ level'   one control per column, _ leaves a column empty, `id@1.5` picks a column,
-//                                 `:300` starts the row at that height, `*id` is the module's main knob (large, lit), `+id` a big one, `|id` a slider
+//                                 `:300` starts the row at that height, `*id` is the module's main knob (large, lit), `+id` a big one, `|id` a slider, `-id` a switch drawn as a small lit button
 //   at     'decay@58,202 *tune@124,219'  instead of rows: every control by the place of its centre
 //   jacks  'trig vel | out@3'     inputs, then the outputs after the bar; `~knob:port` puts the port under that knob
 import type { ModuleType } from './types';
@@ -16,7 +16,7 @@ const EDGE = 40; // from the side of the panel to the first column, at least
 const JACK_ROW = 59;
 const LAST_JACKS = 440;
 
-export type ControlKind = 'knob' | 'hero' | 'big' | 'slider' | 'dial' | 'wave';
+export type ControlKind = 'knob' | 'hero' | 'big' | 'slider' | 'dial' | 'wave' | 'lamp';
 export interface PlacedControl { x: number; y: number; k: ControlKind; r?: number }
 export interface Bank { ids: string[]; kind: 'slider' | 'button'; label: string; y: number; h: number }
 export interface PanelFace {
@@ -102,21 +102,21 @@ const D: Partial<Record<ModuleType, Def>> = {
   perc4: { title: 'perc quad', n: 5, rows: ['noise tune decay fm fdbk', 'pspread bend vari level'], jacks: ['trig1 trig2 trig3 trig4', 'velcv voct deccv fmcv', '| o1 o2 o3 o4 out'] },
   twindrum: { title: 'duo drum', n: 5, d: '{modea}  /  {modeb}', rows: ['modea a1 a2 a3 a4', 'modeb b1 b2 b3 b4'], jacks: ['triga cva | moda@3 out@4', 'trigb cvb | modb@3 outb@4'] },
   // envelopes, modulation, level
-  lfo: { n: 2, p: 80, rows: ['*rate@0.5', 'shape depth'], jacks: ['rst ratein', '| out@0 sin@0.5 tri@1', '| saw@0.5 sqr@1'] },
+  lfo: { n: 2, p: 80, d: '{rate}', widget: ['shape', 66], at: '*rate@48,199 shape@124,170 depth@124,234', jacks: ['rst ratein', '| out@0 sin@0.5 tri@1', '| saw@0.5 sqr@1'] },
   adsr: { n: 4, p: 48, widget: ['shape', 46], at: '|attack@48,197 |decay@96,197 |sustain@144,197 |release@192,197 long@144,295 depth@192,295', jacks: ['~attack:acv ~decay:dcv gate@3', '| out@3'] },
-  risefall: { title: 'rise fall', n: 2, p: 80, rows: ['rise fall', 'slope cycle', 'depth'], jacks: ['trig slew', '| eoc@0 out@1'] },
+  risefall: { title: 'rise fall', n: 2, p: 80, widget: ['shape', 60], at: 'rise@36,162 depth@36,226 *fall@112,191 slope@36,298 cycle@112,298', jacks: ['trig slew', '| eoc@0 out@1'] },
   roamer: { n: 2, p: 80, rows: ['roam slow', 'depth steps'], jacks: ['roamcv', '| chaos wowout', '| out@0 b@0.5 c@1'] },
   funnel: { n: 3, d: 'PICK {pick}', rows: ['pick gap glide'], jacks: ['note note2 note3', '| out nout hit'] },
   gaterule: { title: 'gate rule', n: 3, d: '{rule}', rows: ['rule hold depth'], jacks: ['ga gb', '| out yes no'] },
   fourhills: { title: 'four hills', n: 4, d: '{run}  ·  {family}', rows: ['run family hrate depth', 'lean bend soft apart'], jacks: ['~lean:leancv ~bend:bendcv ~soft:softcv ~apart:apartcv', 'trig voct', '| out b c d'] },
   stagepath: { title: 'stage path', n: 5, d: '{count} STAGES  ·  LOOP {loopat}', rows: ['kind1 kind2 kind3 kind4 count', 'curve1 curve2 curve3 curve4 loopat', 'amt1 amt2 amt3 amt4 depth'], jacks: ['~amt1:amt1cv ~amt2:amt2cv ~amt3:amt3cv ~amt4:amt4cv trig@4', '| out@1 place@2 stageout@3 eoc@4'] },
-  vca: { n: 1, rows: ['level', 'exp'], jacks: ['in', 'amp', 'amp2', '| out'] },
+  vca: { n: 1, widget: ['shape', 40], at: '+level@40,150 -exp@40,205', jacks: ['in', 'amp', 'amp2', '| out'] },
   mixer: { n: 7, p: 50, rows: ['|level1 |level2 |level3 |level4 |level5 |level6 |master', '_ _ _ _ _ _ part'], jacks: ['in1 in2 in3 in4 in5 in6 | out@6'] },
   // filters, shapers
   lowpass: { title: 'low-pass', n: 3, p: 70, widget: ['curve', 50], rows: ['*cutoff@1', 'res@0 cvamt@2'], jacks: ['~cvamt:cut', 'in cv2 cv3', '| out bp hp'] },
   highpass: { title: 'high-pass', n: 3, p: 70, widget: ['curve', 50], rows: ['*cutoff@1', 'res@0 cvamt@2'], jacks: ['~cvamt:cut', 'in cv2 cv3', '| out@2'] },
   rawvcf: { title: 'dirty filter', n: 3, p: 70, rows: ['mode *freq@1 analog', 'res drive cvamt'], jacks: ['in ~cvamt:cut', '| out@2'] },
-  lpg: { n: 2, p: 80, rows: ['resp mode', 'analog offset'], jacks: ['in trig@0.5 lpgcv@1', '| out@1'] },
+  lpg: { n: 2, p: 80, widget: ['shape', 84], at: '*resp@80,204 offset@30,294 mode@80,294 analog@130,294', jacks: ['in trig@0.5 lpgcv@1', '| out@1'] },
   fold: { title: 'wave fold', n: 2, p: 80, rows: ['*drive@0.5', 'symm mix', 'analog'], jacks: ['in foldcv@1', '| out@1'] },
   multifold: { title: 'twin fold', n: 2, p: 80, rows: ['folda foldb', 'symm cvamt', 'analog'], jacks: ['in in2@0.5 ~cvamt:mfcv', '| out outb@0.5 outc@1'] },
   carve: { title: 'strike filter', n: 5, widget: ['carve', 44], rows: ['thresh attack hold envAmt vca', 'gate filter res leveldb', '_ decay cutoff drive'], jacks: ['trig ~decay:deccv ~cutoff:cutin ~drive:drivecv', 'in | env@1 out@2 l@3 r@4'] },
@@ -124,15 +124,15 @@ const D: Partial<Record<ModuleType, Def>> = {
   morphfilter: { title: 'peak filter', n: 3, p: 80, d: '{frame}  ·  MORPH {morph} %', rows: ['frame emph drive', 'mix morph mfreq'], jacks: ['in ~morph:morphcv ~mfreq:freqcv', '| out@2'] },
   morphxy: { title: 'xy filter', n: 5, d: '{set}  ·  X {x}  Y {y}', rows: ['set emph x y drive', 'spread mix xamt yamt xyfreq'], jacks: ['in inr ~xamt:xcv ~yamt:ycv ~xyfreq:freqcv', '| out@2 l@3 r@4'] },
   sieve: { title: 'notch bank', n: 5, d: '{mode} x{count}  ·  {freq}', rows: ['mode count swidth depth fdbk', 'rate ssweep spread mix', '_ _ freq spacing smorph'], jacks: ['in inr ~freq:freqcv ~spacing:spacecv ~smorph:morphcv', '| out@2 l@3 r@4'] },
-  xmod: { title: 'cross mod', n: 5, d: 'ALGO {algo}', rows: ['algo timbre lvl1 lvl2 osc', 'freq@4'], jacks: ['in mod algocv timbcv voct', 'lvl1cv lvl2cv | out@3 aux@4'] },
+  xmod: { title: 'cross mod', n: 5, d: 'ALGO {algo}', widget: ['shape', 100], at: '*algo@58,238 +timbre@150,247 lvl1@222,206 lvl2@280,206 osc@222,280 freq@280,280', jacks: ['in mod algocv timbcv voct', 'lvl1cv lvl2cv | out@3 aux@4'] },
   // effects, dynamics
   ringmod: { title: 'ring', n: 1, rows: ['freq', 'mix'], jacks: ['in', 'y', '| out', '| rect'] },
   bitcrusher: { title: 'bitcrusher', n: 2, p: 80, d: '{bits} BIT', rows: ['bits ratehz', 'cdrive mix', 'rate cvamt'], jacks: ['in ~cvamt:ratecv', 'bitscv | out@1'] },
   distortion: { n: 5, d: '{mode}', rows: ['mode drive dshape bias split', 'upper lower tone rez agc', 'bits srate drop mix level'], jacks: ['in drivecv | out@4'] },
   reverb: { n: 2, p: 80, widget: ['shape', 74], at: '*size@80,195 predelay@30,290 damp@80,290 mix@130,290', jacks: ['in', '| out l@0.5 r@1'] },
   delay: { n: 4, d: '{time}  ·  {_bpm} BPM', widget: ['shape', 100], at: '*feedback@62,239 time@130,206 tone@178,206 mix@226,206 tapedrive@130,280 wow@178,280 pingpong@226,280', jacks: ['in timecv', '| out@1 l@2 r@3'] },
-  chorus: { n: 2, p: 80, rows: ['*depth@0.5', 'rate mix'], jacks: ['in', '| out l@0.5 r@1'] },
-  flanger: { n: 2, p: 80, rows: ['*depth@0.5', 'rate mix', 'feedback'], jacks: ['in', '| out l@0.5 r@1'] },
+  chorus: { n: 2, p: 80, widget: ['shape', 110], at: '*depth@48,248 rate@124,216 mix@124,282', jacks: ['in', '| out l@0.5 r@1'] },
+  flanger: { n: 2, p: 80, widget: ['shape', 84], at: '*depth@80,204 rate@30,294 feedback@80,294 mix@130,294', jacks: ['in', '| out l@0.5 r@1'] },
   tremolo: { n: 2, p: 80, widget: ['shape', 100], at: '*depth@48,236 +rate@122,245', jacks: ['in', '| out l@0.5 r@1'] },
   width: { n: 3, d: '{width} %  ·  <{bassHz} MONO', rows: ['*width@1', 'haas@0 bassHz@2'], jacks: ['in', '| out l r'] },
   eq: { n: 4, widget: ['eq', 72], rows: ['low@0.5 mid@1.5 high@2.5', 'lowfreq@0.5 freq@1.5 highfreq@2.5', 'lowcut@0.5 q@1.5 highcut@2.5'], jacks: ['in | out@1 l@2 r@3'] },
@@ -143,19 +143,19 @@ const D: Partial<Record<ModuleType, Def>> = {
   ceiling: { n: 2, p: 80, rows: ['*drivedb@0.5', 'knee ceil', 'mix analog'], jacks: ['in', '| out l@0.5 r@1'] },
   fourheads: { title: 'four heads', n: 5, d: 'SPEED {speed}  ·  FDBK {feedback}', rows: ['echo speed feedback tone wow', 'head1 head2 head3 head4 rec', 'sync long swell'], jacks: ['in throw speedcv fbcv', '| wet@1 out@2 l@3 r@4'] },
   graincloud: { title: 'grain cloud', n: 4, d: '{size}  ·  PITCH {gpitch}', rows: ['size grate texture spread', 'gpitch freeze mix position'], jacks: ['in trig voct ~position:poscv', 'frz | out@1 l@2 r@3'] },
-  voiceprint: { title: 'voice print', n: 3, rows: ['formant narrow fallms', 'hiss dry level'], jacks: ['in voice | out@2'] },
+  voiceprint: { title: 'voice print', n: 3, widget: ['shape', 100], at: '*formant@62,238 narrow@150,204 fallms@150,272 hiss@40,346 dry@100,346 level@160,346', jacks: ['in voice | out@2'] },
   stairwell: { n: 4, d: 'STEPS {stepa} / {stepb}', rows: ['sync cross window tone', 'stepb fine spread', 'time stepa fbk mix'], jacks: ['~time:timecv ~stepa:stepcv ~fbk:fbcv', 'in | out@1 l@2 r@3'] },
   frost: { n: 3, d: '{way}', rows: ['way amount mix'], jacks: ['~amount:amtcv', 'in frz | out@2'] },
   bigair: { title: 'big air', n: 4, d: '{space}  ·  {decay}', rows: ['space decay size pre', 'tone sway glow mix'], jacks: ['in frz', '| out@1 l@2 r@3'] },
   howl: { n: 4, rows: ['tune detune fmamt ring', 'ratio thru drive dive', 'cutoff res fenv decay'], jacks: ['~cutoff:cutcv note@1 gate@2 acc@3', '| out@3'] },
   chimebox: { title: 'chime box', n: 5, d: '{model}', rows: ['model poly coarse fx', 'struct bright damp pos fmamt'], jacks: ['~struct:structcv ~bright:brightcv ~damp:dampcv ~pos:poscv ~fmamt:fmcv', 'in strum note | out@3 aux@4'] },
   pitchdust: { title: 'pitch dust', n: 3, d: 'PITCH {gpitch}', rows: ['gpitch fbk mix', 'size chaos'], jacks: ['~size:sizecv ~chaos:chaoscv', 'in voct | out@2'] },
-  warmwash: { title: 'warm wash', n: 4, d: '{mode}', rows: ['mode rate depth fbk', 'tube neg mix'], jacks: ['in | out@1 l@2 r@3'] },
+  warmwash: { title: 'warm wash', n: 4, d: '{mode}', widget: ['shape', 140], at: '*depth@62,290 mode@130,252 rate@178,252 mix@226,252 fbk@130,328 tube@178,328 neg@226,328', jacks: ['in | out@1 l@2 r@3'] },
   roundtape: { title: 'round tape', n: 4, d: '{size}  ·  SPEED {speed}', rows: ['keep drift spread mix', 'size speed rec'], jacks: ['~size:sizecv ~speed:speedcv poscv@2 recg@3', 'in | out@1 l@2 r@3'] },
   threemoons: { title: 'three moons', n: 4, rows: ['depth seat', 'speed chaos'], jacks: ['~speed:speedcv rst@1', '| out y1 x2 y2', '| near hit cross'] },
   binder: { n: 2, p: 80, rows: ['*amount@0.5', 'limit@0.5'], jacks: ['in', '| out l@0.5 r@1'] },
   cloudlab: { title: 'cloud lab', n: 7, d: '{mode}', rows: ['mode gpitch fbk spread verb lofi freeze', 'position size density texture mix'], jacks: ['~position:poscv ~size:sizecv ~density:denscv ~texture:texcv ~mix:mixcv', 'in trig frz voct | out@4 l@5 r@6'] },
-  stumble: { n: 3, d: 'SLICE {slice}', rows: ['repeat slice reverse', 'speed mix'], jacks: ['in clk | out@2'] },
+  stumble: { n: 3, d: 'SLICE {slice}', widget: ['shape', 110], at: '*repeat@62,246 slice@150,212 reverse@150,280 speed@62,348 mix@150,348', jacks: ['in clk | out@2'] },
   sendsteps: { title: 'send steps', n: 8, p: 48, rows: ['s1 s2 s3 s4 s5 s6 s7 s8', 's9 s10 s11 s12 s13 s14 s15 s16', 'length@0.5 hold@2.5 smooth@4.5 dry@6.5'], jacks: ['in clk rst | out@3 fx1@4 fx2@5 fx3@6 fx4@7'] },
   // ends of a rack
   output: { title: 'out', n: 1, widget: ['levels', 130], jacks: ['in'] },
@@ -218,7 +218,7 @@ function solve(type: ModuleType, def: Def): PanelFace {
   const controls: PanelFace['controls'] = {};
   const fixed = (def.rows ?? []).map((row) => /^:(\d+) /.exec(row)?.[1]);
   const rows = (def.rows ?? []).map((row) => read(row.replace(/^:\d+ /, '')));
-  const lead = { '*': 'hero', '+': 'big', '|': 'slider' } as const;
+  const lead = { '*': 'hero', '+': 'big', '|': 'slider', '-': 'lamp' } as const;
   const kindOf = (name: string): ControlKind => lead[name[0] as '*'] ?? 'knob';
   const tall = (r: { name: string }[]) => Math.max(...r.map((c) => (kindOf(c.name) === 'hero' ? 104 : kindOf(c.name) === 'slider' ? 168 : kindOf(c.name) === 'big' ? 84 : 72)));
   const start = def.from ?? (def.widget && (def.widget[2] ?? width) >= width - 60 ? 74 + def.widget[1] + 10 : def.d ? 112 : 82);

@@ -391,9 +391,19 @@ Rectangle {
         Item {
             PanelPlate { anchors.fill: parent }
             ScopeView {
+                id: live
                 objectName: "scope-view"
+                // an LFO or envelope: two of its cycles in sight, as far as the engine's columns (15 ms each) reach back
+                readonly property int columns: Math.max(2, Math.floor(width))
+                readonly property real cycle: root.info.type === "lfo" ? Number(root.vals.rate ?? 4) * 60 / Number((root.engine && root.engine.globals.bpm) || 128)
+                    : Number(root.vals.rise ?? 0.05) + Number(root.vals.fall ?? 0.4)
+                control: root.info.type === "lfo" || root.info.type === "risefall"
+                unipolar: root.info.type === "risefall"
+                stretch: control ? Math.max(1, Math.min(Math.floor(992 / columns), Math.ceil(2 * cycle / (columns * 0.015)))) : 1
                 x: 6; y: 6; width: parent.width - 12; height: parent.height - 12 - (words.visible ? 13 : 0)
-                engine: root.engine; module: root.info.id; running: Prefs.showMeters; color: Skin.led; zoom: words.k
+                engine: root.engine; module: root.info.id; color: Skin.led; zoom: words.k
+                // (an LFO runs on in the engine after Stop: its display empties and sleeps all the same)
+                running: Prefs.showMeters && (!live.control || !!(root.engine && root.engine.playing))
                 standing: ["drone", "noise"].indexOf(root.info.type) >= 0
             }
             RackText {
@@ -463,10 +473,10 @@ Rectangle {
             width: dial ? Math.max(66, 2 * at.r + 40) : at && at.k === "hero" ? 86 : at && at.k === "big" ? 70 : 58
             height: 66
             x: at ? at.x - width / 2 : 0
-            y: !at ? 0 : dial ? at.y - at.r - 14 : at.y - (at.k === "hero" ? 44 : at.k === "big" ? 36 : at.k === "slider" ? 78 : 28)
+            y: !at ? 0 : dial ? at.y - at.r - 14 : at.y - (at.k === "hero" ? 44 : at.k === "big" ? 36 : at.k === "slider" ? 78 : at.k === "lamp" ? 9 : 28)
 
             Loader {
-                sourceComponent: !cell.at ? null : cell.at.k === "slider" ? sliderC : cell.at.k === "wave" ? waveC : cell.modelData.kind === "knob" ? knobC : cell.modelData.kind === "select" || cell.dial ? switchC : toggleC
+                sourceComponent: !cell.at ? null : cell.at.k === "slider" ? sliderC : cell.at.k === "wave" ? waveC : cell.at.k === "lamp" ? lampC : cell.modelData.kind === "knob" ? knobC : cell.modelData.kind === "select" || cell.dial ? switchC : toggleC
             }
             Component {
                 id: knobC
@@ -565,6 +575,25 @@ Rectangle {
                     RackText { y: 51; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: Lettering.sentence(root.cellLabel(cell.modelData)); color: root.lettering; font.pixelSize: 11; font.weight: Font.DemiBold }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true
+                        Tip { delay: 700; shown: parent.containsMouse; text: Help.param(cell.modelData.id, root.info.type) }
+                        onClicked: { root.rack.selectedId = root.info.id; root.engine.setParam(root.info.id, root.pid(cell.modelData.id), !parent.on) }
+                    }
+                }
+            }
+            Component { // on/off where there is no room for a switch: one button, lit when on
+                id: lampC
+                Item {
+                    width: 58; height: 18
+                    readonly property bool on: root.vals[root.pid(cell.modelData.id)] !== undefined ? root.vals[root.pid(cell.modelData.id)] === true : cell.modelData.def === true
+                    Rectangle {
+                        anchors.fill: parent; radius: 2.5
+                        color: parent.on ? Skin.led : lampMouse.containsMouse ? Skin.cellLine : Skin.cell
+                        border.width: 1; border.color: Skin.ink
+                    }
+                    RackText { anchors.fill: parent; anchors.leftMargin: 3; anchors.rightMargin: 3; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: Lettering.sentence(root.cellLabel(cell.modelData)); color: parent.on ? Skin.ink : Skin.lit; font.pixelSize: 11; font.weight: Font.Bold }
+                    MouseArea {
+                        id: lampMouse
+                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         Tip { delay: 700; shown: parent.containsMouse; text: Help.param(cell.modelData.id, root.info.type) }
                         onClicked: { root.rack.selectedId = root.info.id; root.engine.setParam(root.info.id, root.pid(cell.modelData.id), !parent.on) }
                     }

@@ -1531,6 +1531,10 @@ int main(int argc, char* argv[])
             const QString mode = js("m.params.mode");
             click(ctl("mode"));
             check(js("m.params.mode") != mode, "a click steps a selector: " + js("m.params.mode"));
+            show("vca");
+            const QString curve = js("m.params.exp");
+            click(ctl("exp"));
+            check(js("m.params.exp") != curve, "a lamp button switches: " + js("m.params.exp"));
             show("distortion");
             click(ctl("mode"));
             auto* menu = findItem(w->contentItem(), "contextmenu");
@@ -1572,7 +1576,8 @@ int main(int argc, char* argv[])
                 if (it->second != "") { ctrl->setParam(id, it->second, 0.21); QTest::qWait(40); }
                 check(before > 0 && after == before + 1 && pic->property("drawn").toInt() == after, QString("%1: %2 redraws the picture once%3").arg(it.key(), it->first, it->second == "" ? "" : ", " + it->second + " does not"));
             }
-            for (const char* type : { "kick", "deepkick", "hardkick", "snare", "asnare", "clap", "aclap", "hat", "metal", "perc", "fmdrum", "tremolo", "delay", "reverb", "drone", "noise", "resonator" })
+            for (const char* type : { "kick", "deepkick", "hardkick", "snare", "asnare", "clap", "aclap", "hat", "metal", "perc", "fmdrum", "tremolo", "delay", "reverb", "drone", "noise", "resonator",
+                                      "voiceprint", "warmwash", "chorus", "flanger", "stumble", "xmod", "lpg", "vca", "lfo", "risefall" })
             {
                 show(type);
                 auto* live = findItem(mod, "scope-view");
@@ -1591,17 +1596,18 @@ int main(int argc, char* argv[])
                 auto loud = [&] { int n = 0; for (auto* v : views) n += v->property("loudest").toDouble() > 0.01; return n; };
                 check(views.size() >= 5 && dots.size() >= 1 && loud() == 0, QString("%1 displays, silent before it plays").arg(views.size()));
                 ctrl->play();
-                int most = 0, seen = 0;
+                int seen = 0;
+                std::set<QQuickItem*> heard;   // loud at some time: not every part is loud at the same moment
                 std::set<int> places;
                 for (int i = 0; i < 150; ++i)
                 {
                     QTest::qWait(20);
-                    most = std::max(most, loud());
+                    for (auto* v : views) if (v->property("loudest").toDouble() > 0.01) heard.insert(v);
                     for (auto* d : dots) if (d->isVisible()) ++seen, places.insert((int) d->x());
                 }
                 const int busy = drawn();
                 QTest::qWait(300);
-                check(most == (int) views.size() && drawn() > busy, QString("%1 of them show their sound while it plays").arg(most));
+                check(heard.size() == views.size() && drawn() > busy, QString("%1 of them show their sound while it plays").arg(heard.size()));
                 check(seen > 10 && places.size() > 5, QString("the dot runs along the envelope (%1 places)").arg(places.size()));
                 ctrl->stop();
                 int rest = -1;

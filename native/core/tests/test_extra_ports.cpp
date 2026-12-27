@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 using namespace phase;
 using namespace phase::test;
@@ -850,5 +851,62 @@ TEST_CASE("module scope: ADSR and duck give their envelope, 0 to 1")
         CHECK(most < 1.02f * top);
         CHECK(least >= -0.001f);
         CHECK(least < 0.6f * top);
+    }
+}
+
+TEST_CASE("module scope: LFO and rise/fall give the modulation they send out")
+{
+    PatchSnapshot s;
+    s.bpm = 120;
+    s.modules = { mod("l", ModuleType::lfo, { { "shape", std::string("sine") }, { "rate", std::string("1") }, { "depth", 0.4 } }),
+                  mod("r", ModuleType::risefall, { { "rise", 0.1 }, { "fall", 0.2 }, { "cycle", 1.0 }, { "depth", 0.8 } }), outputModule() };
+    Engine e;
+    e.prepare(48000, 256);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(256), r(256);
+    float* out[2] = { l.data(), r.data() };
+    NoteOut notes[64];
+    for (int f = 0; f < 4 * 48000; f += 256) { NoteBlock nb { notes, 64, 0 }; e.process(out, 2, 256, nb); }
+    for (const auto& [id, low, high] : { std::tuple<const char*, float, float> { "l", -0.4f, 0.4f }, { "r", 0.0f, 0.8f } })
+    {
+        std::vector<std::pair<float, float>> c;
+        const uint64_t head = e.moduleScope(id, 200, c); // the last three seconds
+        CAPTURE(id);
+        CHECK(head == doctest::Approx(4.0 / 0.015).epsilon(0.02));
+        REQUIRE(c.size() == 200);
+        float most = -9, least = 9;
+        for (const auto& [lo, hi] : c) most = std::max(most, hi), least = std::min(least, lo);
+        CHECK(most == doctest::Approx(high).epsilon(0.05));
+        CHECK(most <= high + 0.001f);
+        CHECK(least >= low - 0.001f);
+        CHECK(least <= low + 0.05f);
+    }
+}
+
+TEST_CASE("module scope: VCA, chorus and LPG record the sound they are fed")
+{
+    PatchSnapshot s;
+    s.bpm = 120;
+    s.modules = { mod("d", ModuleType::drone, { { "level", 0.5 } }), mod("a", ModuleType::vca, { { "level", 1.0 } }), mod("c", ModuleType::chorus),
+                  mod("g", ModuleType::lpg, { { "offset", 1.0 } }), outputModule() };
+    s.cables = { cable("a1", "d", "out", "a", "in"), cable("a2", "d", "out", "c", "in"), cable("a3", "d", "out", "g", "in"),
+                 cable("a4", "a", "out", "out", "in"), cable("a5", "c", "out", "out", "in"), cable("a6", "g", "out", "out", "in") };
+    Engine e;
+    e.prepare(48000, 256);
+    e.setSnapshot(s);
+    e.play();
+    std::vector<float> l(256), r(256);
+    float* out[2] = { l.data(), r.data() };
+    NoteOut notes[64];
+    for (int f = 0; f < 2 * 48000; f += 256) { NoteBlock nb { notes, 64, 0 }; e.process(out, 2, 256, nb); }
+    for (const std::string id : { "a", "c", "g" })
+    {
+        std::vector<std::pair<float, float>> c;
+        REQUIRE(e.moduleScope(id, 100, c) > 100);
+        float most = 0;
+        for (const auto& [lo, hi] : c) most = std::max(most, hi - lo);
+        CAPTURE(id);
+        CHECK(most > 0.01f);
     }
 }

@@ -30,7 +30,7 @@ PHASE is a free random rack generator for modular music. Pick a style, press Ran
 - **Rack tabs, notes, saved parts and racks, style manager** — several racks on one clock, each with a name and a level, notes pinned on the canvas, your own styles
 - **Save / load patches** — JSON patch files preserve the full rack state
 - **Stereo mixes** — generated racks pan hats, percussion and leads and run most delays, choruses and reverbs in stereo; kick, bass and the drum kit stay centred. A pan survives a mono effect after it
-- **Panels like hardware** — every module is a metal front panel with fluted knobs, switches and chrome jacks, the outputs on a field of their own. Filter curves, step grids and tempo show on small orange displays. The drum voices, Delay, Reverb, Tremolo, Drone, Noise and Resonator show their real sound live; ADSR, Compressor and Duck draw their curve from the knobs
+- **Panels like hardware** — every module is a metal front panel with fluted knobs, switches and chrome jacks, the outputs on a field of their own. Filter curves, step grids and tempo show on small orange displays. The drum voices, Delay, Reverb, Tremolo, Chorus, Flanger, Warm Wash, Voice Print, Stumble, Cross Mod, LPG, VCA, Drone, Noise and Resonator show their real sound live, LFO and Rise Fall their real movement; ADSR, Compressor and Duck draw their curve from the knobs
 
 ## The window
 

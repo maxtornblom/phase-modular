@@ -34,11 +34,36 @@ void ScopeView::tick()
 {
     if (!engine_ || !isVisible() || shown_.empty()) return;
     const size_t n = shown_.size();
-    const quint64 head = running_ ? engine_->moduleScope(module_, standing_ ? 3 * n : n, fresh_) : 0;
+    const size_t each = control_ ? (size_t) std::max(1, stretch_) : 1;
+    // control: the columns of n groups and of the one not yet full, as far as the engine's ring safely holds them
+    const size_t want = control_ ? std::min<size_t>(992, (n + 1) * each) : standing_ ? 3 * n : n;
+    const quint64 head = running_ ? engine_->moduleScope(module_, want, fresh_) : 0;
     const quint64 come = head > seen_ && seen_ > 0 ? head - seen_ : 0;
+    const quint64 before = seen_;
     seen_ = head;
     still_ = come ? 0 : still_ + 1;
-    if (standing_)
+    if (control_)
+    {
+        // Columns are grouped by their number since the start, so that a group stays the same group while it scrolls (no shimmer)
+        const quint64 first = head - std::min<quint64>(head, fresh_.size()), full = head / each, whole = (first + each - 1) / each;
+        const size_t rest = still_ > 8 ? 2 : 0;
+        const size_t k = std::min(n, !come ? rest : full > whole ? (size_t) std::min<quint64>(full - before / each, full - whole) : 0);
+        if (k == 0) return;   // no group is complete yet
+        std::move(shown_.begin() + (std::ptrdiff_t) k, shown_.end(), shown_.begin());
+        for (size_t i = 0; i < k; ++i)
+        {
+            std::pair<float, float> column { 0.0f, 0.0f };
+            if (come)
+            {
+                const size_t from = (size_t) ((full - k + i) * each - first);
+                column = fresh_[from];
+                for (size_t j = from + 1; j < from + each; ++j)
+                    column.first = std::min(column.first, fresh_[j].first), column.second = std::max(column.second, fresh_[j].second);
+            }
+            shown_[n - k + i] = column;
+        }
+    }
+    else if (standing_)
     {
         if (come && fresh_.size() >= 2 * n)
         {
@@ -80,14 +105,20 @@ void ScopeView::paint(QPainter* p)
 {
     const size_t n = shown_.size();
     if (n < 2) return;
-    const double pixel = 1 / std::clamp(zoom_, 0.1, 4.0), middle = height() / 2, thin = std::max(0.75, 0.6 * pixel), half = middle - thin;
-    const double gain = 0.94 / std::max(peak_, 0.12f);   // (a quiet module fills its display too, a very quiet one does not)
-    const auto at = [&](double v) { return middle - std::clamp(v * gain, -1.0, 1.0) * half; };
+    // a control signal is a line of about 2 px
+    const double pixel = 1 / std::clamp(zoom_, 0.1, 4.0), middle = height() / 2;
+    const double thin = control_ ? std::max(1.0, pixel) : std::max(0.75, 0.6 * pixel), half = middle - thin;
+    // (a quiet module fills its display too, a very quiet one does not; a control signal less so: its depth shows as height)
+    const double gain = 0.94 / std::max(peak_, control_ ? 0.5f : 0.12f);
+    const bool fromZero = control_ && unipolar_;   // zero at the bottom, 1 at the top
+    const auto at = [&](double v) {
+        return fromZero ? height() - thin - std::clamp(v, 0.0, 1.0) * (height() - 2 * thin) : middle - std::clamp(v * gain, -1.0, 1.0) * half;
+    };
     QPolygonF body((qsizetype) (2 * n));
     for (size_t i = 0; i < n; ++i)
     {
         float lo = shown_[i].first, hi = shown_[i].second;
-        if (standing_ && i > 0) lo = std::min(lo, shown_[i - 1].second), hi = std::max(hi, shown_[i - 1].first);   // (a steep wave stays one line)
+        if ((standing_ || control_) && i > 0) lo = std::min(lo, shown_[i - 1].second), hi = std::max(hi, shown_[i - 1].first);   // (a steep wave or a jump stays one line)
         const double x = (double) i * width() / (double) (n - 1);
         body[(qsizetype) i] = { x, at(hi) - thin };
         body[(qsizetype) (2 * n - 1 - i)] = { x, at(lo) + thin };

@@ -29,7 +29,10 @@ struct ModuleScope
             case ModuleType::adsr: case ModuleType::duck: return 0.004;
             case ModuleType::kick: case ModuleType::deepkick: case ModuleType::hardkick: case ModuleType::snare: case ModuleType::asnare: case ModuleType::clap:
             case ModuleType::aclap: case ModuleType::hat: case ModuleType::metal: case ModuleType::perc: case ModuleType::fmdrum: case ModuleType::resonator:
-            case ModuleType::compressor: case ModuleType::tremolo: case ModuleType::delay: case ModuleType::reverb: return 0.007;
+            case ModuleType::compressor: case ModuleType::tremolo: case ModuleType::delay: case ModuleType::reverb:
+            case ModuleType::voiceprint: case ModuleType::warmwash: case ModuleType::chorus: case ModuleType::flanger: case ModuleType::xmod: case ModuleType::lpg: return 0.007;
+            case ModuleType::stumble: case ModuleType::vca: return 0.014;
+            case ModuleType::lfo: case ModuleType::risefall: return 0.015;
             default: return 0;
         }
     }
