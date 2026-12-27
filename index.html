@@ -157,7 +157,7 @@ h2.rv{transform:translateY(70px)}
   <h2>Hear what it makes</h2>
   <p class="lead">A style decides which modules turn up, how they are patched and how fast it goes. Press one and hear a rack PHASE made in it, cut to half a minute with a fade at the end.</p>
   <ul class="styles" id="stylelist"></ul>
-  <p class="others"><b>Nineteen more in the app:</b> <span id="others"></span></p>
+  <p class="others"><b>Twenty-nine more in the app:</b> <span id="others"></span></p>
 </section>
 
 <section class="black" id="track">
@@ -196,8 +196,8 @@ h2.rv{transform:translateY(70px)}
     <div class="plate dark" id="windows">
       <h3>Windows</h3>
       <p>For Windows 10 and 11, 64-bit. Open the installer and PHASE is in your Start menu. No administrator password needed.</p>
-      <a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/download/v0.4.3/PHASE-Setup.exe">Download free for Windows</a>
-      <p class="fine">Rather not install anything? <a href="https://github.com/maxtornblom/phase-modular/releases/download/v0.4.3/phase-windows.zip">Get the zip</a>, unpack it and start phase.exe.</p>
+      <a class="dl" href="https://github.com/maxtornblom/phase-modular/releases/download/v0.4.4/PHASE-Setup.exe">Download free for Windows</a>
+      <p class="fine">Rather not install anything? <a href="https://github.com/maxtornblom/phase-modular/releases/download/v0.4.4/phase-windows.zip">Get the zip</a>, unpack it and start phase.exe.</p>
       <p class="fine">PHASE is not signed, so Windows may warn you the first time. Click “More info”, then “Run anyway”.</p>
     </div>
     <div class="plate light" id="linux">
@@ -235,7 +235,7 @@ npm run start</pre>
     <div><h3>Can I release what I make?</h3><p>Yes. The tracks you make and export are yours, and PHASE takes no cut.</p></div>
     <div><h3>Do I need to know modular synths?</h3><p>No. Pressing Random and swapping parts is enough to make a track. But the racks are real patches, so if you follow the cables you learn how it was done.</p></div>
     <div><h3>Can I change PHASE itself?</h3><p>Yes. It is open source under the AGPL, version 3. The <a href="https://github.com/maxtornblom/phase-modular" target="_blank" rel="noopener">code</a> is there to read, change and build.</p></div>
-    <div><h3>Does it run on Windows or Mac?</h3><p>Windows, yes: <a href="#windows">download it here</a>, free like the Linux version. A Mac version does not exist yet. New versions turn up on the <a href="https://github.com/maxtornblom/phase-modular/releases" target="_blank" rel="noopener">releases page</a>.</p></div>
+    <div><h3>Does it run on Windows or Mac?</h3><p>Windows, yes: <a href="#windows">download it here</a>, free like the Linux version. A Mac version does not exist yet. PHASE tells you when there is a new version, and the Linux download and the Windows installer version can <a href="docs.html#updates">update themselves</a>.</p></div>
     <div><h3>Does it work with my DAW?</h3><p>PHASE is its own app and not a plugin. Export a file per part, or MIDI, and drop those in.</p></div>
   </div>
 </section>
@@ -248,7 +248,9 @@ npm run start</pre>
 <script>
 const DATA={"racks":[{"id":"minimal","name":"Minimal Techno","color":"#8fc7c9","bpm":128,"key":"G# minor pent.","mods":29,"cables":41,"w":1528,"h":907},{"id":"detroit","name":"Detroit Techno","color":"#4a76c9","bpm":133,"key":"F dorian","mods":19,"cables":31,"w":1800,"h":610},{"id":"melodic","name":"Melodic Techno","color":"#8f78f0","bpm":125,"key":"A phrygian","mods":30,"cables":40,"w":1654,"h":907},{"id":"industrial","name":"Industrial Techno","color":"#b03a30","bpm":140,"key":"G minor","mods":28,"cables":43,"w":1800,"h":904},{"id":"acid","name":"Acid Techno","color":"#f0c808","bpm":137,"key":"A# minor","mods":25,"cables":38,"w":1636,"h":907},{"id":"deephouse","name":"Deep House","color":"#ff9a3d","bpm":119,"key":"F minor","mods":22,"cables":29,"w":1256,"h":907},{"id":"proghouse","name":"Progressive House","color":"#ffb84d","bpm":126,"key":"C major","mods":34,"cables":50,"w":1672,"h":907},{"id":"trance","name":"Trance","color":"#4cc4f5","bpm":139,"key":"G# minor","mods":28,"cables":40,"w":1740,"h":885},{"id":"ambient","name":"Ambient","color":"#8fb0c4","bpm":83,"key":"F# minor","mods":27,"cables":37,"w":1570,"h":907},{"id":"synthpop","name":"Synth Pop","color":"#ff6fb5","bpm":114,"key":"A mixolydian","mods":23,"cables":37,"w":1472,"h":907},{"id":"electro","name":"Electro","color":"#ff5cc8","bpm":124,"key":"G# dorian","mods":34,"cables":53,"w":1800,"h":904},{"id":"motorik","name":"Motorik","color":"#62b36b","bpm":124,"key":"D# mixolydian","mods":26,"cables":36,"w":1496,"h":882},{"id":"italo","name":"Italo Disco","color":"#ff5f8a","bpm":124,"key":"E dorian","mods":29,"cables":46,"w":1648,"h":907},{"id":"minimalwave","name":"Minimal Wave","color":"#9aa4b0","bpm":117,"key":"D minor","mods":22,"cables":30,"w":1310,"h":907},{"id":"dnb","name":"Drum & Bass","color":"#7ddb1f","bpm":169,"key":"B minor","mods":26,"cables":39,"w":1728,"h":880},{"id":"ukg","name":"UK Garage","color":"#c07af5","bpm":134,"key":"G mixolydian","mods":34,"cables":53,"w":1794,"h":907},{"id":"ebm","name":"EBM","color":"#e0342b","bpm":141,"key":"C# minor","mods":28,"cables":45,"w":1800,"h":904},{"id":"bigbeat","name":"Big Beat","color":"#d6b24a","bpm":116,"key":"B minor","mods":25,"cables":34,"w":1470,"h":883},{"id":"krautrock","name":"Krautrock","color":"#46a4c0","bpm":109,"key":"E minor","mods":33,"cables":51,"w":1798,"h":907},{"id":"dub","name":"Dub","color":"#2d95f5","bpm":72,"key":"G# dorian","mods":25,"cables":40,"w":1538,"h":907},{"id":"berlin","name":"Berlin Techno","color":"#f0452c","bpm":138,"key":"G# minor","mods":29,"cables":42,"w":1466,"h":907},{"id":"chaos","name":"Chaos","color":"#e24fd0","bpm":108,"key":"F minor pent.","mods":32,"cables":50,"w":1800,"h":882},{"id":"any","name":"Any (no rules)","color":"#8a8a90","bpm":172,"key":"C# harm. minor","mods":15,"cables":23,"w":1800,"h":766},{"id":"modular","name":"Modular","color":"#7fcfa8","bpm":133,"key":"C phrygian","mods":12,"cables":18,"w":1594,"h":894}],"kinds":[{"label":"Sequencers","list":[["drumseq","Drum Sequencer",680],["multiseq","Quad Seq",680],["acidseq","Acid Seq",640],["sequencer","Sequencer",320],["stepseq","Step Seq",560],["seq16","Seq 16",500],["sliderseq","Fader Seq",300],["metroseq","Stage Seq",320],["euclid","Euclid",200],["chanceseq","Maybe Seq",260],["chordarp","Chord Arp",620],["harmony","Harmony",560],["randmem","Memory Dice",440],["random","Random",200],["coin","Either Or",80],["quantizer","Quantizer",160]]},{"label":"Drums","list":[["drums","Drum Machine",800],["kick","Kick",260],["deepkick","Deep Kick",160],["hardkick","Hard Kick",260],["snare","Snare",160],["asnare","Analog Snare",160],["clap","Clap",80],["aclap","Analog Clap",160],["hat","Hi-Hat",160],["metal","Metal",220],["perc","Perc",160],["perc4","Perc Quad",320],["fmdrum","FM Drum",160],["twindrum","Duo Drum",320]]},{"label":"Sound sources","list":[["osc","Oscillator",160],["vco","VCO",320],["acid","Acid Synth",560],["bass","Bass",320],["lead","Lead Synth",380],["pad","Pad",320],["drone","Drone",200],["noise","Noise",200],["resonator","Resonator",260],["fracture","Shards",260],["swarm","Swarm",320],["waveshelf","Wave Shelf",260],["choir","Slow Choir",260],["weather","Weather",260],["gargle","Gargle",260],["foldpair","Fold Pair",260],["howl","Howl",260],["chimebox","Chime Box",320]]},{"label":"Filters","list":[["lowpass","Low-pass",220],["highpass","High-pass",220],["rawvcf","Dirty Filter",220],["dualfilter","Dual Filter",380],["morphfilter","Peak Filter",240],["morphxy","XY Filter",320],["lpg","LPG",160],["sieve","Notch Bank",320],["carve","Strike Filter",320],["eq","EQ",260]]},{"label":"Modulation","list":[["clock","Clock",260],["lfo","LFO",160],["adsr","ADSR",240],["risefall","Rise Fall",160],["roamer","Roamer",160],["funnel","Funnel",200],["gaterule","Gate Rule",200],["fourhills","Four Hills",260],["stagepath","Stage Path",320],["threemoons","Three Moons",260]]},{"label":"Effects","list":[["reverb","Reverb",160],["delay","Delay",260],["chorus","Chorus",160],["flanger","Flanger",160],["tremolo","Tremolo",160],["ringmod","Ring Mod",80],["xmod","Cross Mod",320],["distortion","Distortion",320],["fold","Wavefolder",160],["multifold","Twin Fold",160],["bitcrusher","Bitcrusher",160],["width","Width",200],["fourheads","Four Heads",320],["graincloud","Grain Cloud",260],["hertz","Hertz Shift",320],["voiceprint","Voice Print",200],["stairwell","Stairwell",260],["frost","Frost",200],["bigair","Big Air",260],["pitchdust","Pitch Dust",200],["warmwash","Warm Wash",260],["roundtape","Round Tape",260],["cloudlab","Cloud Lab",440],["stumble","Stumble",200],["sendsteps","Send Steps",420]]},{"label":"Mix and dynamics","list":[["mixer","Mixer",380],["vca","VCA",80],["compressor","Compressor",320],["duck","Duck",260],["transient","Transient",160],["ceiling","Ceiling",160],["binder","Binder",160]]}]};
 /* the styles you can hear here; the others are named under them */
-const HEARD=["melodic","industrial","trance","ambient","any"];
+const HEARD=["ambient","any","industrial","melodic","trance"];
+/* every style in the app, A to Z */
+const ALL=["Acid Techno","Ambient","Any (no rules)","Berlin Techno","Big Beat","Chaos","Deep House","Detroit Techno","Drum & Bass","Dub","Dub Techno","Dubstep","EBM","Electro","Hard Groove","Hard Techno","Hardstyle","House","Industrial Techno","Italo Disco","Krautrock","Melodic Techno","Minimal Techno","Minimal Wave","Modular","Motorik","Nu Disco","Progressive House","Psytrance","Synth Pop","Tech House","Trance","Trip Hop","UK Garage"];
 const $=id=>document.getElementById(id),R=HEARD.map(id=>DATA.racks.find(r=>r.id===id)),root=document.documentElement;
 const audio=new Audio();audio.loop=true;audio.preload="none";
 let cur=null;
@@ -267,7 +269,7 @@ let bag=[];
 function another(){if(!bag.length)bag=R.filter(r=>r!==cur).sort(()=>Math.random()-.5);show(bag.pop(),true);}
 $("again").onclick=another;
 $("stylelist").innerHTML=R.map(r=>'<li><button data-id="'+r.id+'" aria-pressed="false" style="--c:'+r.color+'">'+r.name.replace("&","&amp;")+"</button></li>").join("");
-$("others").textContent=DATA.racks.filter(r=>!HEARD.includes(r.id)).map(r=>r.name).join(", ")+".";
+$("others").textContent=ALL.filter(n=>!R.some(r=>r.name===n)).join(", ")+".";
 $("stylelist").onclick=e=>{const b=e.target.closest("button");if(!b)return;const r=R.find(x=>x.id===b.dataset.id);if(r===cur&&!audio.paused)audio.pause();else if(r===cur&&audio.src)audio.play();else show(r,true)};
 const PLAY="M6.500 4L20 12 6.500 20z",PAUSE="M6 4.500h4.500v15H6zM13.500 4.500H18v15h-4.500z";
 function state(){const on=!audio.paused;root.classList.toggle("playing",on);$("pp").querySelector("path").setAttribute("d",on?PAUSE:PLAY);$("pp").setAttribute("aria-label",on?"Pause":"Play");if(on)requestAnimationFrame(waves)}
@@ -359,7 +361,7 @@ function drawSea(now){
 function drift(){if(seen&&!still.matches&&!busy){busy=true;requestAnimationFrame(drawSea)}}
 new IntersectionObserver(e=>{seen=e[0].isIntersecting;drift()}).observe($("top"));
 new ResizeObserver(()=>{if(!busy)drawSea(performance.now())}).observe($("top"));
-show(R[0],false);
+show(R.find(r=>r.id==="melodic"),false);
 </script>
 </body>
 </html>
