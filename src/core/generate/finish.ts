@@ -86,7 +86,7 @@ const typeOf = (p: Patch, id: string) => p.modules.find((m) => m.id === id)?.typ
 /** The cables that carry a source onward, without its sends (a VCA or a mixer beside the main way). */
 function mainOuts(p: Patch, id: string): Cable[] {
   const outs = p.cables.filter((c) => c.from.module === id && c.from.port === 'out');
-  return outs.length < 2 ? outs : outs.filter((c) => !['vca', 'mixer'].includes(typeOf(p, c.to.module)!));
+  return outs.length < 2 ? outs : outs.filter((c) => !['vca', 'mixer', 'mix8', 'mix16', 'stereomix'].includes(typeOf(p, c.to.module)!));
 }
 
 /** Sends of a distorted source leave after the distortion: its LEVEL is then the fader for all of it. */

@@ -63,7 +63,7 @@ function throughDrive(p: Patch, src: ModuleState): ModuleState {
     const outs = p.cables.filter((c) => c.from.module === at.id && isAudio(at.type, c.from.port, 'out'));
     if (outs.length !== 1) break;
     const next = p.modules.find((m) => m.id === outs[0].to.module);
-    if (!next || next.type === 'output' || next.type === 'mixer') break;
+    if (!next || next.type === 'output' || ['mixer', 'mix8', 'mix16', 'stereomix'].includes(next.type)) break;
     if (p.cables.filter((c) => c.to.module === next.id && isAudio(next.type, c.to.port, 'in')).length !== 1) break;
     if (next.type === 'distortion' && next.locked === src.locked) found = next;
     at = next;

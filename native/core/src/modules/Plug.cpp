@@ -598,6 +598,29 @@ public:
     }
 };
 
+/** One knob that moves four things at once, each by its own amount and in its own direction. */
+class OneKnob final : public PlugState
+{
+    double at = 0;
+    bool init = false;
+
+public:
+    using PlugState::PlugState;
+    void process(const PlugParams& p, PlugIo& io) noexcept override
+    {
+        const auto& v = p.v;
+        float* out[4] = { io.l, taps[0].data(), taps[1].data(), taps[2].data() };
+        const double c = std::exp(-io.grid->invSr / (0.01 + 2.0 * v[5] * v[5])); // LAG: 10 ms to 2 s
+        for (int i = 0; i < io.n; ++i)
+        {
+            const double to = clamp01(v[0] + cvAt(io, 0, i));
+            if (!init) init = true, at = to;
+            at = to + (at - to) * c;
+            for (int k = 0; k < 4; ++k) out[k][i] = (float) (at * v[(size_t) (1 + k)]);
+        }
+    }
+};
+
 // ---------------- the table: knobs in the order the code above reads them ----------------
 constexpr PlugParamDef kSwarm[] = { { "coarse", 0 }, { "fine", 0 }, { "blendw", 0 }, { "detune", 0.4 }, { "crowd", 0.8 }, { "spread", 0.7 }, { "sub", 0 }, { "age", 0 }, { "level", 0.6 } };
 constexpr PlugParamDef kShelf[] = { { "shelf", 0 }, { "wavepos", 0.3 }, { "coarse", 0 }, { "fine", 0 }, { "crush", 0 }, { "sub", 0 }, { "waveamt", 1 }, { "shelfamt", 1 }, { "fm", 0 }, { "age", 0 }, { "level", 0.6 } };
@@ -608,6 +631,7 @@ constexpr PlugParamDef kCeiling[] = { { "drivedb", 6 }, { "knee", 0.4 }, { "ceil
 constexpr PlugParamDef kHeads[] = { { "echo", 0.6 }, { "rec", 0.6 }, { "speed", 0.75 }, { "long", 0 }, { "sync", 1 }, { "head1", 1 }, { "head2", 0 }, { "head3", 1 }, { "head4", 0 }, { "feedback", 0.4 }, { "swell", 0 }, { "tone", 0.5 }, { "wow", 0.3 } };
 constexpr PlugParamDef kCloud[] = { { "position", 0.1 }, { "size", 0.12 }, { "grate", 18 }, { "gpitch", 0 }, { "spread", 0.6 }, { "texture", 0.2 }, { "mix", 0.6 }, { "freeze", 0 } };
 constexpr PlugParamDef kRise[] = { { "rise", 0.05 }, { "fall", 0.4 }, { "slope", 1, "log|lin|exp" }, { "cycle", 0 }, { "depth", 1 } };
+constexpr PlugParamDef kOneKnob[] = { { "turn", 0 }, { "amta", 1 }, { "amtb", 0.5 }, { "amtc", -0.5 }, { "amtd", -1 }, { "lag", 0.1 } };
 constexpr PlugParamDef kRoam[] = { { "roam", 0.45 }, { "depth", 0.5 }, { "steps", 0 }, { "slow", 0 } };
 constexpr PlugParamDef kFunnel[] = { { "pick", 0, "last|first|low|high|add" }, { "gap", 2 }, { "glide", 0 } };
 constexpr PlugParamDef kGateRule[] = { { "rule", 0, "both|any|one|notboth|none|same" }, { "hold", 0 }, { "depth", 1 } };
@@ -650,7 +674,7 @@ constexpr PlugDef kDefs[] = {
     row(ModuleType::swarm, false, true, kSwarm),       row(ModuleType::waveshelf, false, false, kShelf), row(ModuleType::choir, false, true, kChoir),
     row(ModuleType::weather, false, true, kWeather),   row(ModuleType::hertz, false, false, kHertz),     row(ModuleType::ceiling, false, true, kCeiling),
     row(ModuleType::fourheads, false, true, kHeads),   row(ModuleType::graincloud, false, true, kCloud), row(ModuleType::risefall, true, false, kRise),
-    row(ModuleType::roamer, true, false, kRoam),
+    row(ModuleType::roamer, true, false, kRoam), row(ModuleType::oneknob, true, false, kOneKnob),
     row(ModuleType::funnel, true, false, kFunnel),        row(ModuleType::gaterule, true, false, kGateRule),  row(ModuleType::fourhills, true, false, kHills),
     row(ModuleType::stagepath, true, false, kStagePath),  row(ModuleType::gargle, false, false, kGargle),     row(ModuleType::foldpair, false, false, kFoldPair),
     row(ModuleType::voiceprint, false, false, kVoicePrint), row(ModuleType::stairwell, false, true, kStairwell), row(ModuleType::frost, false, false, kFrost),
@@ -720,6 +744,7 @@ std::shared_ptr<PlugState> makePlug(ModuleType t, uint32_t h)
         case ModuleType::graincloud: return std::make_shared<GrainCloud>(h);
         case ModuleType::risefall: return std::make_shared<RiseFall>(h);
         case ModuleType::roamer: return std::make_shared<Roamer>(h);
+        case ModuleType::oneknob: return std::make_shared<OneKnob>(h);
         case ModuleType::funnel: return makeFunnel(h);
         case ModuleType::gaterule: return makeGateRule(h);
         case ModuleType::fourhills: return makeFourHills(h);

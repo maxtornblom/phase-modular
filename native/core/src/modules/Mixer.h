@@ -15,13 +15,15 @@
 
 namespace phase
 {
-constexpr int kMixerInputs = 6;
+constexpr int kMixerInputs = 16; // the most any of them has (Mixer 6, Mix 8, Mix 16, Stereo Mix 4 pairs)
 
 struct MixerParams
 {
-    double level[kMixerInputs] = { 0.8, 0.8, 0.8, 0.8, 0.8, 0.8 };
+    int used = 6;                  // inputs this module has
+    bool pairs = false;            // Stereo Mix: inputs 2k and 2k+1 are the left and right of channel k (level and pan stand in both)
+    double level[kMixerInputs] = {};
     double master = 0.8;
-    double pan[kMixerInputs] = {}; // -1..1 (pan1..pan6)
+    double pan[kMixerInputs] = {}; // -1..1 (pan1..pan16)
 };
 
 class MixerState
@@ -31,40 +33,45 @@ public:
     const uint32_t handle;
 
     // --- audio thread ---
-    /** Scratch input bus for input port k (0..5); the engine sums the cables into it before process(). */
+    /** Scratch input bus for input port k; the engine sums the cables into it before process(). */
     float* bus(int k) noexcept { return busBuf[k]; }
     /** Right-channel scratch bus for a stereo input port k (only read by processStereo for ports in `stereoMask`). */
     float* busR(int k) noexcept { return busBufR[k]; }
-    void clear(int count) noexcept
+    void clear(int count, int used) noexcept
     {
-        for (auto& b : busBuf) std::memset(b, 0, sizeof(float) * (size_t) count);
+        for (int k = 0; k < used; ++k) std::memset(busBuf[k], 0, sizeof(float) * (size_t) count);
     }
-    void clearStereo(int count) noexcept
+    void clearStereo(int count, int used) noexcept
     {
-        clear(count);
-        for (auto& b : busBufR) std::memset(b, 0, sizeof(float) * (size_t) count);
+        clear(count, used);
+        for (int k = 0; k < used; ++k) std::memset(busBufR[k], 0, sizeof(float) * (size_t) count);
     }
     /** Stereo sum: port k is stereo when bit k of `stereoMask` is set (bus / busR hold L / R), else mono (bus). */
     void processStereo(const MixerParams& p, float* outL, float* outR, int count, const TimeGrid& grid,
-                       uint32_t stereoMask) noexcept
+                       uint32_t stereoMask, uint32_t patched = 0) noexcept
     {
         double target[kMixerInputs], tL[kMixerInputs], tR[kMixerInputs];
-        for (int k = 0; k < kMixerInputs; ++k)
+        for (int k = 0; k < p.used; ++k)
         {
             const double t = p.level[k] * p.master;
             target[k] = std::isfinite(t) ? t : 0.0;
-            if (stereoMask & (1u << k)) panBalance(p.pan[k], tL[k], tR[k]);
+            if (p.pairs && (patched & (1u << (k ^ 1)))) // both sides have a cable: each keeps to its own (one alone is placed like any input)
+            {
+                panBalance(p.pan[k], tL[k], tR[k]);
+                (k & 1 ? tL[k] : tR[k]) = 0;
+            }
+            else if (stereoMask & (1u << k)) panBalance(p.pan[k], tL[k], tR[k]);
             else panGains(p.pan[k], tL[k], tR[k]);
         }
         if (!init)
         {
             init = true;
-            for (int k = 0; k < kMixerInputs; ++k) gain[k] = target[k];
+            for (int k = 0; k < p.used; ++k) gain[k] = target[k];
         }
         if (!panInit)
         {
             panInit = true;
-            for (int k = 0; k < kMixerInputs; ++k)
+            for (int k = 0; k < p.used; ++k)
             {
                 panL[k] = tL[k];
                 panR[k] = tR[k];
@@ -74,7 +81,7 @@ public:
         for (int i = 0; i < count; ++i)
         {
             double sl = 0, sr = 0;
-            for (int k = 0; k < kMixerInputs; ++k)
+            for (int k = 0; k < p.used; ++k)
             {
                 gain[k] = target[k] + (gain[k] - target[k]) * c;
                 panL[k] = tL[k] + (panL[k] - tL[k]) * c;
@@ -91,7 +98,7 @@ public:
     void process(const MixerParams& p, float* out, int count, const TimeGrid& grid) noexcept
     {
         double target[kMixerInputs];
-        for (int k = 0; k < kMixerInputs; ++k)
+        for (int k = 0; k < p.used; ++k)
         {
             const double t = p.level[k] * p.master;
             target[k] = std::isfinite(t) ? t : 0.0;
@@ -99,13 +106,13 @@ public:
         if (!init)
         {
             init = true;
-            for (int k = 0; k < kMixerInputs; ++k) gain[k] = target[k];
+            for (int k = 0; k < p.used; ++k) gain[k] = target[k];
         }
         const double c = std::exp(-grid.invSr / 0.015);
         for (int i = 0; i < count; ++i)
         {
             double s = 0;
-            for (int k = 0; k < kMixerInputs; ++k)
+            for (int k = 0; k < p.used; ++k)
             {
                 gain[k] = target[k] + (gain[k] - target[k]) * c;
                 s += busBuf[k][i] * gain[k];

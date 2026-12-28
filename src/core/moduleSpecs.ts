@@ -147,6 +147,20 @@ export const BASS_STYLES = optsL(
   ['running', 'Run'],
 );
 
+/** A mixer of n channels: faders, places and a master. */
+const manyMixer = (type: ModuleType, label: string, short: string, n: number, description: string): ModuleSpec => {
+  const all = Array.from({ length: n }, (_, i) => i + 1);
+  return {
+    type, label, short, category: 'utility', color: '#9aa0a6', width: 40 + 44 * n,
+    ports: all.map((i): PortDef => ({ id: `in${i}`, label: `IN ${i}`, type: 'audio', dir: 'in' })).concat([{ ...audioOut, label: 'MIX' }]),
+    params: [
+      ...all.map((i) => knob(`level${i}`, `LVL ${i}`, 0, 1, 0.8)), knob('master', 'MASTER', 0, 1, 0.8),
+      ...all.map((i): ParamDef => ({ ...knob(`pan${i}`, `PAN ${i}`, -1, 1, 0), omitDefault: true })),
+    ],
+    description,
+  };
+};
+
 export const SPECS: Record<ModuleType, ModuleSpec> = {
   output: {
     type: 'output',
@@ -1694,6 +1708,23 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ],
     description: 'Two oscillators that bend each other: bright, metallic and restless tones.',
   },
+  mix8: manyMixer('mix8', 'Mix 8', 'MX8', 8, 'Brings up to eight sounds together, each with its own fader and place between left and right.'),
+  mix16: manyMixer('mix16', 'Mix 16', 'M16', 16, 'Brings up to sixteen sounds together, each with its own fader and place between left and right.'),
+  stereomix: {
+    type: 'stereomix', label: 'Stereo Mix', short: 'STM', category: 'utility', color: '#9aa0a6', width: 270,
+    ports: [1, 2, 3, 4].flatMap((i): PortDef[] => [{ id: `in${i}l`, label: `L ${i}`, type: 'audio', dir: 'in' }, { id: `in${i}r`, label: `R ${i}`, type: 'audio', dir: 'in' }]).concat([{ ...audioOut, label: 'MIX' }]),
+    params: [
+      ...[1, 2, 3, 4].map((i) => knob(`level${i}`, `LVL ${i}`, 0, 1, 0.8)), knob('master', 'MASTER', 0, 1, 0.8),
+      ...[1, 2, 3, 4].map((i): ParamDef => ({ ...knob(`pan${i}`, `BAL ${i}`, -1, 1, 0), omitDefault: true })),
+    ],
+    description: 'Brings four stereo sounds together and keeps left and right apart. With a cable in one of the two jacks only, that sound goes to both sides.',
+  },
+  oneknob: {
+    type: 'oneknob', label: 'One Knob', short: 'ONE', category: 'utility', color: '#b388ff', width: 150,
+    ports: [modIn('turncv', 'TURN'), modOut('out', 'A'), modOut('b', 'B'), modOut('c', 'C'), modOut('d', 'D')],
+    params: [knob('turn', 'TURN', 0, 1, 0), knob('amta', 'A', -1, 1, 1), knob('amtb', 'B', -1, 1, 0.5), knob('amtc', 'C', -1, 1, -0.5), knob('amtd', 'D', -1, 1, -1), knob('lag', 'LAG', 0, 1, 0.1)],
+    description: 'One big knob that moves up to four others at once. Each output has its own amount, and a negative one goes the other way.',
+  },
   voiceprint: {
     type: 'voiceprint', label: 'Voice Print', short: 'VPR', category: 'effect', color: '#7fb2ff', width: 200,
     ports: [audioIn, { ...audioIn, id: 'voice', label: 'VOICE' }, audioOut],
@@ -1821,8 +1852,8 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'risefall', 'roamer', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair', 'howl', 'chimebox', 'threemoons'];
-export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'voiceprint', 'stairwell', 'frost', 'bigair', 'pitchdust', 'warmwash', 'roundtape', 'binder', 'cloudlab', 'stumble', 'sendsteps'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'risefall', 'roamer', 'oneknob', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair', 'howl', 'chimebox', 'threemoons'];
+export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'mix8', 'mix16', 'stereomix', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'voiceprint', 'stairwell', 'frost', 'bigair', 'pitchdust', 'warmwash', 'roundtape', 'binder', 'cloudlab', 'stumble', 'sendsteps'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};
@@ -1841,7 +1872,8 @@ export { PANEL_H } from './faces';
 export function panelParams(type: ModuleType): ParamDef[] {
   // MULTISEQ shows one track's knobs (the A ones; the panel swaps in the edited track's) and draws `edit` above its grid
   const hidden = (id: string) => type === 'multiseq' && (id === 'edit' || /^[bcd]_/.test(id));
-  return SPECS[type].params.filter((d) => !/^pan\d?$/.test(d.id) && d.id !== 'stereo' && !hidden(d.id));
+  const pans = type === 'mix8' || type === 'mix16' || type === 'stereomix'; // (a mixing desk has its places on the front)
+  return SPECS[type].params.filter((d) => (pans || !/^pan\d?$/.test(d.id)) && d.id !== 'stereo' && !hidden(d.id));
 }
 
 for (const type of Object.keys(SPECS) as ModuleType[]) SPECS[type].width = faceOf(type).width;

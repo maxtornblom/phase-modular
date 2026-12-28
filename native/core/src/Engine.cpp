@@ -156,7 +156,7 @@ NodeKind kindOf(ModuleType t)
         case ModuleType::clap:
         case ModuleType::hat:
         case ModuleType::perc: return NodeKind::drumvoice;
-        case ModuleType::mixer: return NodeKind::mixer;
+        case ModuleType::mixer: case ModuleType::mix8: case ModuleType::mix16: case ModuleType::stereomix: return NodeKind::mixer;
         case ModuleType::acid: return NodeKind::bass; // BassState / BassParams, played from `gate` / `cv`
         case ModuleType::width: return NodeKind::width;
         case ModuleType::strip: return NodeKind::strip;
@@ -352,7 +352,7 @@ bool isPanSource(NodeKind k) noexcept
            || k == NodeKind::pad || k == NodeKind::tone || k == NodeKind::synthdrum || k == NodeKind::vco || k == NodeKind::perc4;
 }
 
-constexpr const char* kMixerPan[kMixerInputs] = { "pan1", "pan2", "pan3", "pan4", "pan5", "pan6" };
+constexpr const char* kMixerPan[kMixerInputs] = { "pan1", "pan2", "pan3", "pan4", "pan5", "pan6", "pan7", "pan8", "pan9", "pan10", "pan11", "pan12", "pan13", "pan14", "pan15", "pan16" };
 
 /** Sources that sound without a note or a gate. They rest while the transport is stopped (tails still ring out). */
 bool isFreeRunning(ModuleType t) noexcept
@@ -1599,15 +1599,17 @@ struct Engine::Impl final : ModuleHost
         else if (cm.kind == NodeKind::mixer)
         {
             auto p = std::make_unique<MixerParams>();
-            static constexpr const char* kLevel[kMixerInputs] = { "level1", "level2", "level3", "level4", "level5", "level6" };
-            for (int k = 0; k < kMixerInputs; ++k) p->level[k] = num(ms, kLevel[k], 0.8);
+            static constexpr const char* kLevel[kMixerInputs] = { "level1", "level2", "level3", "level4", "level5", "level6", "level7", "level8", "level9", "level10", "level11", "level12", "level13", "level14", "level15", "level16" };
+            p->pairs = cm.type == ModuleType::stereomix;
+            p->used = cm.type == ModuleType::mix16 ? 16 : cm.type == ModuleType::mix8 || p->pairs ? 8 : 6;
+            for (int k = 0; k < p->used; ++k) p->level[k] = num(ms, kLevel[p->pairs ? k / 2 : k], 0.8);
             p->master = num(ms, "master", 0.8);
-            for (int k = 0; k < kMixerInputs; ++k)
+            for (int k = 0; k < p->used; ++k)
             {
-                p->pan[k] = panClamp(num(ms, kMixerPan[k], 0));
+                p->pan[k] = panClamp(num(ms, kMixerPan[p->pairs ? k / 2 : k], 0));
                 if (p->pan[k] != 0) lv.panned = true;
             }
-            if (panHint.count(ms.id)) lv.panned = true;
+            if (panHint.count(ms.id) || p->pairs) lv.panned = true; // (Stereo Mix has two sides whatever is in it)
             cm.mixerParams = std::move(p);
             cm.mixer = lv.mixer;
         }
@@ -3090,9 +3092,10 @@ struct Engine::Impl final : ModuleHost
                         vcaProcess(*m.vcaParams, m.buf, n, modSum(G, m, ModPort::cv, cut, n), modSum(G, m, ModPort::cv2, pitch, n));
                         break;
                     case NodeKind::mixer:
+                    {
                         if (!m.stereoOut)
                         {
-                            m.mixer->clear(n);
+                            m.mixer->clear(n, m.mixerParams->used);
                             for (const auto& [src, k] : m.mixInputs)
                             {
                                 const float* in = G.modules[(size_t) src].buf;
@@ -3102,7 +3105,9 @@ struct Engine::Impl final : ModuleHost
                             m.mixer->process(*m.mixerParams, m.buf, n, grid);
                             break;
                         }
-                        m.mixer->clearStereo(n);
+                        uint32_t patched = 0;
+                        for (const auto& [src, k] : m.mixInputs) patched |= 1u << k;
+                        m.mixer->clearStereo(n, m.mixerParams->used);
                         for (const auto& [src, k] : m.mixInputs)
                         {
                             const CompiledModule& sm = G.modules[(size_t) src];
@@ -3115,8 +3120,9 @@ struct Engine::Impl final : ModuleHost
                                 for (int i = 0; i < n; ++i) busR[i] += r[i];
                             }
                         }
-                        m.mixer->processStereo(*m.mixerParams, m.buf, m.bufR, n, grid, m.mixStereoMask);
+                        m.mixer->processStereo(*m.mixerParams, m.buf, m.bufR, n, grid, m.mixStereoMask, patched);
                         break;
+                    }
                     case NodeKind::bass: m.bass->render(*m.bassParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n)); break;
                     case NodeKind::lead: m.lead->render(*m.leadParams, m.buf, n, grid, frame, modSum(G, m, ModPort::cut, cut, n),
                                                        modSum(G, m, ModPort::pitch, pitch, n));

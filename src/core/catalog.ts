@@ -14,9 +14,9 @@ export const CATEGORIES: Category[] = [
   { id: 'drums', label: 'Drums', icon: 'drum', types: ['drums', 'kick', 'deepkick', 'hardkick', 'snare', 'asnare', 'clap', 'aclap', 'hat', 'metal', 'perc', 'perc4', 'fmdrum', 'twindrum'] },
   { id: 'sources', label: 'Sound sources', icon: 'wave', types: ['osc', 'vco', 'acid', 'bass', 'lead', 'pad', 'drone', 'noise', 'resonator', 'fracture', 'swarm', 'waveshelf', 'choir', 'weather', 'gargle', 'foldpair', 'howl', 'chimebox'] },
   { id: 'filters', label: 'Filters', icon: 'filter', types: ['lowpass', 'highpass', 'rawvcf', 'dualfilter', 'morphfilter', 'morphxy', 'lpg', 'sieve', 'carve', 'eq'] },
-  { id: 'mod', label: 'Modulation', icon: 'envelope', types: ['clock', 'lfo', 'adsr', 'risefall', 'roamer', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'threemoons'] },
+  { id: 'mod', label: 'Modulation', icon: 'envelope', types: ['clock', 'lfo', 'adsr', 'risefall', 'roamer', 'oneknob', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'threemoons'] },
   { id: 'fx', label: 'Effects', icon: 'sparkle', types: ['reverb', 'delay', 'chorus', 'flanger', 'tremolo', 'ringmod', 'xmod', 'distortion', 'fold', 'multifold', 'bitcrusher', 'width', 'fourheads', 'graincloud', 'hertz', 'voiceprint', 'stairwell', 'frost', 'bigair', 'pitchdust', 'warmwash', 'roundtape', 'cloudlab', 'stumble', 'sendsteps'] },
-  { id: 'mix', label: 'Mix and dynamics', icon: 'meter', types: ['mixer', 'vca', 'compressor', 'duck', 'transient', 'ceiling', 'binder'] },
+  { id: 'mix', label: 'Mix and dynamics', icon: 'meter', types: ['mixer', 'mix8', 'mix16', 'stereomix', 'vca', 'compressor', 'duck', 'transient', 'ceiling', 'binder'] },
 ];
 
 const COLORS: Record<string, string> = {

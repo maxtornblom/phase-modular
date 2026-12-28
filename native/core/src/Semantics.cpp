@@ -29,6 +29,10 @@ constexpr PortDef pVoice[] = { { "trig", S::gate, D::in }, audioOut };
 // the KICK / HATS / synth drum modules: + V/OCT, ACC, CHOKE, VEL (and FMDRUM's FM CV)
 constexpr PortDef pDrumVoice[] = { { "trig", S::gate, D::in }, audioOut, { "voct", S::note, D::in }, { "acc", S::gate, D::in }, { "choke", S::gate, D::in },
                                    { "velin", S::mod, D::in }, { "fmcv", S::mod, D::in } };
+constexpr PortDef pMix8[] = { { "in1", S::audio, D::in }, { "in2", S::audio, D::in }, { "in3", S::audio, D::in }, { "in4", S::audio, D::in }, { "in5", S::audio, D::in }, { "in6", S::audio, D::in }, { "in7", S::audio, D::in }, { "in8", S::audio, D::in }, { "out", S::audio, D::out } };
+constexpr PortDef pMix16[] = { { "in1", S::audio, D::in }, { "in2", S::audio, D::in }, { "in3", S::audio, D::in }, { "in4", S::audio, D::in }, { "in5", S::audio, D::in }, { "in6", S::audio, D::in }, { "in7", S::audio, D::in }, { "in8", S::audio, D::in }, { "in9", S::audio, D::in }, { "in10", S::audio, D::in }, { "in11", S::audio, D::in }, { "in12", S::audio, D::in }, { "in13", S::audio, D::in }, { "in14", S::audio, D::in }, { "in15", S::audio, D::in }, { "in16", S::audio, D::in }, { "out", S::audio, D::out } };
+constexpr PortDef pStereoMix[] = { { "in1l", S::audio, D::in }, { "in1r", S::audio, D::in }, { "in2l", S::audio, D::in }, { "in2r", S::audio, D::in }, { "in3l", S::audio, D::in }, { "in3r", S::audio, D::in }, { "in4l", S::audio, D::in }, { "in4r", S::audio, D::in }, { "out", S::audio, D::out } };
+constexpr PortDef pOneKnob[] = { { "turncv", S::mod, D::in }, { "out", S::mod, D::out }, { "b", S::mod, D::out }, { "c", S::mod, D::out }, { "d", S::mod, D::out } };
 constexpr PortDef pMixer[] = { { "in1", S::audio, D::in }, { "in2", S::audio, D::in }, { "in3", S::audio, D::in },
                                { "in4", S::audio, D::in }, { "in5", S::audio, D::in }, { "in6", S::audio, D::in }, audioOut };
 constexpr PortDef pAcid[] = { { "gate", S::gate, D::in }, { "cv", S::note, D::in }, cutMod, audioOut };
@@ -149,6 +153,7 @@ constexpr const char* kNames[] = { "output", "clock", "drums", "bass", "lead", "
                                    "swarm", "waveshelf", "choir", "weather", "hertz", "ceiling", "fourheads", "graincloud", "risefall", "roamer",
                                    "funnel", "gaterule", "fourhills", "stagepath", "gargle", "foldpair", "voiceprint", "stairwell", "frost", "bigair",
                                    "howl", "chimebox", "pitchdust", "warmwash", "roundtape", "threemoons", "binder", "cloudlab", "stumble", "sendsteps",
+                                   "mix8", "mix16", "stereomix", "oneknob",
                                    "strip" };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == (size_t) ModuleType::unknown, "kNames must list every ModuleType");
 } // namespace
@@ -183,6 +188,10 @@ PortList modulePorts(ModuleType t) noexcept
         case ModuleType::metal:
         case ModuleType::fmdrum: return L(pDrumVoice);
         case ModuleType::mixer: return L(pMixer);
+        case ModuleType::mix8: return L(pMix8);
+        case ModuleType::mix16: return L(pMix16);
+        case ModuleType::stereomix: return L(pStereoMix);
+        case ModuleType::oneknob: return L(pOneKnob);
         case ModuleType::acid: return L(pAcid);
         case ModuleType::delay: return L(pDelay);
         case ModuleType::compressor: return L(pComp);
