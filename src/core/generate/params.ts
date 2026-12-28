@@ -295,7 +295,11 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     if (m.type === 'drums') Object.assign(p, { snareTone: R(0.1, 0.45), hatTone: R(0.2, 0.45), kickDecay: R(0.25, 0.42) }); // (the hats lower, between the snare and the air)
     if (m.type === 'lead') p.cutoff = R(3500, 9000);
     // the chords stay out of the way of the bass: an octave up, and open
-    if (m.type === 'pad') Object.assign(p, { cutoff: R(3500, 8000), octave: 4, wave: rng.pick(['saw', 'square']) });
+    if (m.type === 'pad') {
+      Object.assign(p, { cutoff: R(3500, 8000), octave: 4, wave: rng.pick(['saw', 'square']) });
+      // (one that is held would lie over everything as a buzz: 3000 to 4800)
+      if (p.movement === 'sustain' || p.movement === 'swell') p.cutoff = Math.round(3000 + (Number(p.cutoff) - 3500) * 0.4);
+    }
   }
   if (isHardTechno(g)) {
     // the kick stops short of the next one and everything above it is brief; little bass

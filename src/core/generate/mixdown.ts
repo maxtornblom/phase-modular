@@ -267,7 +267,9 @@ export function turnKnobs(p: Patch, by: (k: MixKnob, m: ModuleState) => number):
 
 /** Applies the gains of the auto-mix. Only knobs of unlocked modules move. */
 export function applyMix(p: Patch, gains: MixGains): Patch {
-  const q = turnKnobs(p, (k, m) => (k.locked || m.locked ? 0 : (gains[k.role] ?? 0) + (gains.all ?? 0)));
+  // (noise has no tune to be heard: brought up to where an atmosphere sits it is hiss, so it may only be turned down)
+  const own = (k: MixKnob, m: ModuleState) => (m.type === 'noise' ? Math.min(0, gains[k.role] ?? 0) : gains[k.role] ?? 0);
+  const q = turnKnobs(p, (k, m) => (k.locked || m.locked ? 0 : own(k, m) + (gains.all ?? 0)));
   // a source that rests at zero (the riser) follows the whole rack through its automation
   const all = Math.pow(10, (gains.all ?? 0) / 20);
   const riser = new Set(p.modules.filter((m) => m.rack !== 'master' && !m.locked && ROLE_OF[m.type] && m.type !== 'drums' && num(m, 'level') <= 0).map((m) => m.id));

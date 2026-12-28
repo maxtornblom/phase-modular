@@ -4,6 +4,7 @@
 //  - arrangeSong: a looping song of sections (groove, full, break, drop, strip ...) that drop parts out and bring them
 //    back, sized per genre. It starts with the groove playing, so Randomize + Play is never an empty intro.
 // Both draw from their own forked Rng (buildSetup), so the rack itself is the one the generator built.
+import { airOf } from './voices';
 import { isEasyDnb } from './characters';
 import { createModule, estimateHeight, newId } from '../patch';
 import { Rng } from '../rng';
@@ -390,7 +391,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
   // (tech house is dry: it has chords only when the rack brought its own)
   if (!has('pad') && !bare && !rolls && !psy && !echo && !house && fam !== 'techhouse') {
     const movement = STABS.includes(fam) ? 'stab' : PULSES.includes(fam) ? 'pulse' : 'swell';
-    const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: broken ? 4 : rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(dub ? rng.range(1800, 3800) : broken ? rng.range(3500, 7500) : rng.range(900, 2600)), level: dub ? R(0.34, 0.44) : R(0.22, 0.32) });
+    const pad = add('pad', 250, { movement, wave: rng.pick(['saw', 'saw', 'square', 'triangle']), octave: broken ? 4 : rng.pick([3, 3, 4]), detune: R(9, 18), cutoff: Math.round(dub ? rng.range(1800, 3800) : broken ? rng.range(3000, 4800) : rng.range(900, 2600)), level: dub ? R(0.34, 0.44) : R(0.22, 0.32) });
     const rv = add('reverb', 960, { size: R(2, 4.5), mix: R(0.3, 0.45), stereo: 'stereo' });
     wire(clock, 'out', pad, 'clk');
     if (movement === 'stab') {
@@ -445,6 +446,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
     } else {
       const nz = add('noise', 250, { colour: rng.pick(['pink', 'white']), level: R(0.1, 0.18), pan: -side * R(0.2, 0.4) });
       const sv = add('sieve', 620, { freq: R(500, 2500), spacing: R(0.35, 0.65), count: rng.int(4, 8), mode: rng.pick(['peak', 'notch']), rate: R(0.03, 0.12), ssweep: R(0.3, 0.7), spread: R(0.5, 0.9), mix: 1 });
+      Object.assign(nz.params, airOf(nz, sv));
       wire(nz, 'out', sv, 'in');
       wire(sv, 'out', out, 'in');
       row(['noise', 'sieve']);

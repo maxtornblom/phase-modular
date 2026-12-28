@@ -2,7 +2,7 @@
 import { generateProgression } from '../core/generate/melodic';
 import { finish, settle } from '../core/generate/finish';
 import { randomParams, randomizeModule as freshModule, regeneratePattern } from '../core/generate/params';
-import { addVoice, rhythmsOf, soloVoice, voiceOf, type VoicePart } from '../core/generate/voices';
+import { addVoice, airOf, rhythmsOf, soloVoice, voiceOf, type VoicePart } from '../core/generate/voices';
 import { applyMix, balance, mixStems, trim, type MixGains, type StemLevel } from '../core/generate/mixdown';
 import { characterBeside, characterOf, charactersFor, charactersOf, hasCharacters, type Turn } from '../core/generate/characters';
 import { addPartSetup, buildSetup, factoryPreset, rerollPart, tonalOf } from '../core/generate/setup';
@@ -230,19 +230,27 @@ const isStructural = (m: ModuleState, key: string) => STRUCTURAL[m.type]?.includ
 /** The style a module is rolled in: that of the patch, in the character its rack has (krautrock). */
 const styleOf = (p: Patch, m: ModuleState) => characterOf(p, getGenre(p.genre), rackOf(m));
 
+/** New settings for a noise that plays through a sieve stay air (generate/voices.ts); all others as they are. */
+function airy(p: Patch, m: ModuleState, params: ModuleState['params']): ModuleState['params'] {
+  if (m.type !== 'noise') return params;
+  const sieve = p.modules.find((x) => x.type === 'sieve' && p.cables.some((c) => c.from.module === m.id && c.to.module === x.id));
+  // (`settle` keeps its level, and that goes with its colour)
+  return sieve ? { ...params, tone: airOf(m, sieve).tone, colour: m.params.colour } : params;
+}
+
 /** A new sound and pattern for a module; its place in the mix stays. */
 function randomizeOne(m: ModuleState, p: Patch, rng: Rng): ModuleState {
   if (m.locked) return m;
   const g = styleOf(p, m);
   const next = freshModule(m, g, rng);
-  const params = keepBody(p, m, settle(m, next.params, g, rng));
+  const params = airy(p, m, keepBody(p, m, settle(m, next.params, g, rng)));
   return { ...next, params, ...(canLead(m) && next.pattern ? { pattern: regeneratePattern(next, rng, tonalOf(p)) } : {}) };
 }
 
 /** Re-roll a random share of the (non-structural, numeric) knobs; cables, pattern and discrete choices stay. */
 function nudgeKnobs(m: ModuleState, p: Patch, share: number, rng: Rng): ModuleState {
   const g = styleOf(p, m);
-  const fresh = keepBody(p, m, settle(m, randomParams(m, g, rng), g, rng));
+  const fresh = airy(p, m, keepBody(p, m, settle(m, randomParams(m, g, rng), g, rng)));
   const params = { ...m.params };
   for (const [k, v] of Object.entries(fresh)) {
     if (typeof v === 'number' && typeof params[k] === 'number' && !isStructural(m, k) && rng.next() < share) params[k] = v;

@@ -51,6 +51,13 @@ export function soloVoice(p: Patch, voice: VoicePart): Patch {
   return { ...p, modules: p.modules.filter((m) => keep.has(m.id)), cables: p.cables.filter((c) => keep.has(c.from.module) && keep.has(c.to.module)) };
 }
 
+/** Noise behind a SIEVE as air, not as hiss: without its top, and as loud whatever the sieve lets through (peaks let most of it pass, a
+ *  row of notches takes nearly all of the highs away; white is all highs). */
+export const airOf = (noise: ModuleState, sieve: ModuleState) => ({
+  tone: Math.round(2200 + 2000 * (1 - (Number(sieve.params.freq) - 500) / 2000)),
+  level: Math.round(Math.min(0.2, Number(noise.params.level)) * (sieve.params.mode === 'peak' ? 0.35 : 0.8) * (noise.params.colour === 'white' ? 0.6 : 1) * 1000) / 1000,
+});
+
 /** Another voice on its own row under the rack: a Euclid rhythm on the clock (none for atmos), the voice, the output. */
 export function addVoice(p: Patch, voice: VoicePart, rng: Rng): Patch {
   const main = p.modules.filter((m) => m.rack !== 'master');
@@ -71,6 +78,7 @@ export function addVoice(p: Patch, voice: VoicePart, rng: Rng): Patch {
   if (voice === 'atmos') {
     const nz = add('noise', 250, { colour: rng.pick(['pink', 'white']), level: R(0.1, 0.2), pan: R(-0.4, 0.4) });
     const sv = add('sieve', 620, { freq: R(500, 2500), spacing: R(0.35, 0.65), count: rng.int(4, 8), mode: rng.pick(['peak', 'notch']), rate: R(0.03, 0.12), ssweep: R(0.3, 0.7), spread: R(0.5, 0.9), mix: 1 });
+    Object.assign(nz.params, airOf(nz, sv));
     wire(nz, 'out', sv, 'in');
     wire(sv, 'out', out, 'in');
     return { ...p, modules, cables };
