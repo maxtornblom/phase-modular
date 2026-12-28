@@ -139,7 +139,7 @@ const LOW_END = ['detroit', 'berlin'];
 /** A part's mixer: level of the sub, and its MASTER. */
 const SUB_LEVEL = 0.42;
 
-function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: Rng): Made {
+function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: Rng, clean = false): Made {
   const R = (a: number, b: number) => r2(rng.range(a, b));
   const mod = (type: ModuleType, params: Params): ModuleState => {
     const m = createModule(type, 0, 0);
@@ -147,7 +147,7 @@ function make(name: Exclude<VoiceName, 'solo'>, low: boolean, fam: string, rng: 
   };
   const hard = ['industrial', 'berlin', 'ebm', 'chaos', 'bigbeat', 'dnb', 'hardstyle', 'hardtechno', 'hardgroove', 'psytrance'].includes(fam);
   const mid = MID_BASS.includes(fam);
-  const growls = low && ['dnb', 'ukg'].includes(fam);
+  const growls = low && ['dnb', 'ukg'].includes(fam) && !clean;
   const level = low ? r2(Math.min(1, OVER_SUB[name] * (mid ? 1.45 : LOW_END.includes(fam) ? 0.6 : 1))) : OVER_BODY[name];
   /** Behind a low pass gate that each note plucks. */
   const plucked = (src: ModuleState, resp: number): Made => {
@@ -293,7 +293,7 @@ export function dress(p: Patch, track: ModuleState, g: Genre, rng: Rng, name?: V
   if (pick === 'solo') return p;
   const outs = p.cables.filter((c) => c.from.module === track.id && c.from.port === 'out');
   if (!outs.length) return p;
-  const made = make(pick, low, fam, rng);
+  const made = make(pick, low, fam, rng, g.character === 'calm');
   // a bass an octave down: its character stays where it was, in the middle
   if (low && track.params.octave === 0) for (const m of made.modules) for (const k of ['coarse', 'tune']) if (typeof m.params[k] === 'number') m.params = { ...m.params, [k]: Math.min(24, (m.params[k] as number) + (m.type === 'acid' ? 0 : 12)) };
   const base = createModule('mixer', 0, 0);

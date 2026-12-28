@@ -68,7 +68,7 @@ PHASE is a free random rack generator for modular music. Pick a style, press Ran
 | Chaos | 90–180 | Glitchy and unstable: broken breaks, random note dropping, fast wild LFOs, bitcrusher, locrian and blues |
 | Deep House | 118–124 | Heavily swung house drums, chord stabs, chorus and reverb |
 | Detroit Techno | 126–134 | Four-on-the-floor or broken drums, melodic leads and chord stabs, minor and dorian |
-| Drum & Bass | 165–175 | Jungle and broken breakbeats, reese bass |
+| Drum & Bass | 165–175 | Four kinds: calm, rolling, half-time and jungle |
 | Dub | 68–82 | One-drop and steppers drums, round bass lines with holes in them, bright stabs in long regenerating delay and reverb |
 | Dub Techno | 116–124 | Soft deep kick, one minor chord stab into a long echo and a big dark room, deep sub, very sparse hats |
 | Dubstep | 138–142 | Half-time drums with the snare on the third beat, a deep sub, a wobble in time that changes its speed from bar to bar |

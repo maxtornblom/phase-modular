@@ -4,7 +4,7 @@ import { finish, settle } from '../core/generate/finish';
 import { randomParams, randomizeModule as freshModule, regeneratePattern } from '../core/generate/params';
 import { addVoice, rhythmsOf, soloVoice, voiceOf, type VoicePart } from '../core/generate/voices';
 import { applyMix, balance, mixStems, trim, type MixGains, type StemLevel } from '../core/generate/mixdown';
-import { characterBeside, characterOf, charactersFor, isKraut } from '../core/generate/characters';
+import { characterBeside, characterOf, charactersFor, charactersOf, hasCharacters, type Turn } from '../core/generate/characters';
 import { addPartSetup, buildSetup, factoryPreset, rerollPart, tonalOf } from '../core/generate/setup';
 import { keepBody } from '../core/generate/sounds';
 import { GENRES, getGenre } from '../core/genres';
@@ -607,23 +607,25 @@ interface NextRoll {
 }
 const nextRolls = new Map<string, NextRoll>();
 const turns = new Map<string, number>(); // presses per style: a take is used once
-// Krautrock: all takes made for one press are the same character. (Heard against each other, the slow and the wooden one never win.)
+// Krautrock, drum & bass: all takes made for one press are the same character. (Heard against each other, the slow and the wooden one never win.)
 const whose = new Map<string, number>();
 const latest = new Map<string, string>(); // the character of the last press
-/** The character of the next press: what goes on playing says it, else it is drawn, and never the one of the press before. `is`: as
+/** The character of the next press: what goes on playing says it, else the user's choice in the settings, else it is drawn, and never the one of the press before. `is`: as
  *  buildSetup takes it. */
-function whoseTurn(p: Patch, genre: string): { id: string; is: number | string } | undefined {
+function whoseTurn(p: Patch, genre: string): { id: string; is: Turn } | undefined {
   const g = getGenre(genre);
-  if (!isKraut(g)) return undefined;
+  if (!hasCharacters(g)) return undefined;
   const beside = characterBeside(p, g, currentRack());
   if (beside) return { id: beside, is: beside };
+  const chosen = getSettings().kinds[genre];
+  if (charactersOf(g).some((c) => c.id === chosen)) return { id: chosen, is: { pick: chosen } };
   if (!whose.has(genre)) whose.set(genre, Math.random());
   const pool = charactersFor(g, respectsHarmonyLock(p) ? p.scale : undefined);
   let at = Math.floor(whose.get(genre)! * pool.length);
   if (pool[at].id === latest.get(genre)) at = (at + 1) % pool.length;
   return { id: pool[at].id, is: (at + 0.5) / pool.length };
 }
-/** The next press gets another character: at least one place further in the row of six, and not all the way round. */
+/** The next press gets another character: at least one place further in krautrock's row of six (whoseTurn sees to the shorter ones), and not all the way round. */
 const nextTurn = (genre: string) => whose.has(genre) && whose.set(genre, (whose.get(genre)! + 1 / 6 + (Math.random() * 4) / 6) % 1);
 
 /** What the next Random of this style depends on ('' = nothing to audition: the free-form styles have no rules to judge by). */
@@ -635,7 +637,7 @@ export function auditionKey(genre?: string): string {
   const kept = p.modules.filter((m) => rackOf(m) === rack && m.locked);
   const ids = new Set(kept.map((m) => m.id));
   const cables = p.cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module));
-  return JSON.stringify([g, g === p.genre ? p.bpm : 0, rack, kept, cables, respectsHarmonyLock(p) ? [p.key, p.scale, p.harmony] : 0, p.master, ...(isKraut(getGenre(g)) ? [whoseTurn(p, g)!.is] : [])]);
+  return JSON.stringify([g, g === p.genre ? p.bpm : 0, rack, kept, cables, respectsHarmonyLock(p) ? [p.key, p.scale, p.harmony] : 0, p.master, ...(hasCharacters(getGenre(g)) ? [whoseTurn(p, g)!.is] : [])]);
 }
 
 /** The style to audition next: the one about to be pressed, the current one, then the others. null = all are ready. */

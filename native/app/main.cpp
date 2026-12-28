@@ -1546,6 +1546,21 @@ int main(int argc, char* argv[])
             auto rack = [&] { return ctrl->eval(ids).toString(); };
             auto* trance = findItem(w->contentItem(), "style-trance");
             auto tabX = [&] { return trance ? trance->mapToScene(QPointF(trance->width() / 2, 0)).x() : 0.0; };
+            {   // the kinds of a style: only where there are any, and Random keeps to the one that is picked
+                ctrl->run("phase.actions.randomizeAll('house')"); QTest::qWait(300);
+                auto* kind = findItem(w->contentItem(), "kind");
+                check(kind && !kind->isVisible(), "House comes in one kind: nothing to choose");
+                ctrl->run("phase.actions.randomizeAll('dnb')"); QTest::qWait(300);
+                check(kind && kind->isVisible(), "Drum & Bass has kinds");
+                const QString before = rack();
+                press("kind", 200); press("menu-Calm", 200);
+                check(rack() == before, "choosing one leaves the track alone");
+                bool calm = ctrl->settings()["kinds"].toMap()["dnb"].toString() == "calm";
+                for (int i = 0; i < 4; ++i) { QTest::mouseClick(w, Qt::LeftButton, {}, at("random") - QPoint(60, 0)); QTest::qWait(300); calm = calm && ctrl->eval("phase.store.get().patch.modules.some(m => m.params.style === 'liquid')").toBool(); }
+                check(calm && rack() != before, "Random keeps to Calm (" + QString::fromUtf8(QJsonDocument::fromVariant(ctrl->settings()["kinds"]).toJson(QJsonDocument::Compact)) + ")");
+                press("kind", 200); press("menu-Any kind", 200);
+                check(ctrl->settings()["kinds"].toMap().isEmpty(), "and any kind again");
+            }
             check(tabX() > w->width(), "Trance is out of sight to the right (the styles are listed by name)");
             for (int i = 0; i < 40 && tabX() > w->width() - 160; ++i)   // the wheel over the row brings it in
             {

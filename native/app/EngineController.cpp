@@ -499,7 +499,8 @@ void EngineController::setSetting(const QString& key, const QVariant& value)
 {
     if (!logic_) return;
     QJSValue patch = js_.newObject();
-    patch.setProperty(key, js_.toScriptValue(value));
+    // (an object made in the window belongs to the window's JavaScript engine: as plain data it can go to this one)
+    patch.setProperty(key, js_.toScriptValue(value.userType() == qMetaTypeId<QJSValue>() ? value.value<QJSValue>().toVariant() : value));
     js_.evaluate("phase.settings.set").call({ patch });
     refreshSettings();
 }

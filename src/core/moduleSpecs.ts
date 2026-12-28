@@ -112,6 +112,8 @@ export const DRUM_STYLES = optsL(
   ['psytrance', 'Psy'],
   ['dubtechno', 'DubT'],
   ['halftime', 'Half'],
+  ['liquid', 'Liquid'],
+  ['twostep', '2Step'],
   ['nudisco', 'NuDis'],
   ['triphop', 'TripH'],
   ['robot', 'Robot'],

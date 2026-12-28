@@ -15,7 +15,7 @@ import { hardKick, hardTechnoKick, isHardstyle, isHardTechno, kickChain, kickTun
 import { bestOf, musicality } from './phrases';
 import { generateAcidLine, randomizeModule, regeneratePattern } from './params';
 import { addBreak, breaks } from './breaks';
-import { asCharacter, characterOf, drawCharacter, isKept, isKraut } from './characters';
+import { asCharacter, characterOf, drawCharacter, hasCharacters, isKept, isKraut, type Turn } from './characters';
 import { addRumble, kickPitch, wantsRumble } from './rumble';
 import { dress, dressRack } from './sounds';
 
@@ -246,7 +246,7 @@ function buildFreeSetup(patch: Patch, g: Genre, rng: Rng, keepHarmony: boolean):
 }
 
 /** Randomize the whole machine in the given genre. Locked modules and harmony survive untouched. (`turn`: see drawCharacter; or the name of the character.) */
-export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked, turn?: number | string): Patch {
+export function buildSetup(patch: Patch, genreId: string, rng: Rng = new Rng(), forceParts: ModuleType[] = [], keepHarmony: boolean = patch.harmony.locked, turn?: Turn): Patch {
   const made = composeSetup(patch, genreId, rng, forceParts, keepHarmony, turn);
   // everything new goes into the rows of the rack; what was kept stays put
   const kept = new Set(patch.modules.filter((m) => m.locked && m.type !== 'output').map((m) => m.id));
@@ -259,16 +259,16 @@ const saltOf = (id: string): number => [...id].reduce((h, c) => Math.imul(h ^ c.
 
 /** The style a rack is made in. Krautrock is one of its characters: another one for a new rack, the same one where something of the old
  *  rack stays. A part that is added never changes the tempo. */
-function styleFor(patch: Patch, genreId: string, rng: Rng, adding: boolean, keepHarmony: boolean, turn?: number | string): Genre {
+function styleFor(patch: Patch, genreId: string, rng: Rng, adding: boolean, keepHarmony: boolean, turn?: Turn): Genre {
   const g = getGenre(genreId);
-  if (!isKraut(g)) return g;
+  if (!hasCharacters(g)) return g;
   if (typeof turn === 'string') return asCharacter(patch, g, turn);
   const stays = patch.genre === g.id && patch.modules.some(isKept);
   const who = stays ? characterOf(patch, g) : drawCharacter(g, rng.fork(0xc4a2ac7e), keepHarmony ? patch.scale : undefined, turn);
   return adding ? { ...who, bpm: [patch.bpm, patch.bpm] } : who;
 }
 
-function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean, turn?: number | string): Patch {
+function composeSetup(patch: Patch, genreId: string, rng: Rng, forceParts: ModuleType[], keepHarmony: boolean, turn?: Turn): Patch {
   const salt = saltOf(genreId);
   const mixRng = rng.fork(0x5eed57e0); // (forked before the build draws anything: the rack itself comes out as before)
   const kitRng = rng.fork(0x6b17d5e9);

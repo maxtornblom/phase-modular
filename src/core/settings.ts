@@ -26,6 +26,8 @@ export interface AppSettings {
   autosave: boolean;
   /** ask GitHub for a new version at start */
   checkUpdates: boolean;
+  /** styles that come in kinds (generate/characters.ts): the one Random keeps to, by style; none = any of them */
+  kinds: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -45,6 +47,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiScale: 1,
   autosave: true,
   checkUpdates: true,
+  kinds: {},
 };
 
 function num(v: unknown, lo: number, hi: number, def: number): number {
@@ -79,5 +82,6 @@ export function normalizeSettings(raw: unknown): AppSettings {
     uiScale: oneOf<AppSettings['uiScale']>(r.uiScale, [0.8, 0.9, 1, 1.1, 1.25, 1.5], d.uiScale),
     autosave: bool(r.autosave, d.autosave),
     checkUpdates: bool(r.checkUpdates, d.checkUpdates),
+    kinds: r.kinds && typeof r.kinds === 'object' && !Array.isArray(r.kinds) ? Object.fromEntries(Object.entries(r.kinds).filter(([, v]) => typeof v === 'string' && v !== '')) : {},
   };
 }

@@ -184,6 +184,16 @@ export function generateDrums(rng: Rng, style: string): DrumPattern {
       for (const s of rng.pick([[14], [10], [6, 14], [2], [7]])) set('ohh', s, 0.75, 0.7);
       for (const s of rng.pick([[3, 11], [5, 13], [6, 11, 14], [2, 9], [7, 10, 15]])) set('perc', s, rng.range(0.55, 0.85), rng.range(0.45, 0.75));
       break;
+    case 'liquid':
+    case 'twostep':
+      // drum & bass with room in it: kick, snare, kick, snare and even hats; the rolling one has a ghost stroke and an open hat
+      set('kick', 0, 1, 1);
+      set('kick', 10, 1, 0.92);
+      backbeat('snare', 1);
+      if (style === 'twostep') set('snare', rng.pick([7, 9, 15]), 0.8, 0.35);
+      for (const s of [0, 2, 4, 6, 8, 10, 12, 14]) set('chh', s, 1, s % 4 === 2 ? 0.75 : 0.45);
+      if (style === 'twostep') set('ohh', 14, 0.75, 0.6);
+      break;
     case 'ukg':
       // 2-step: nothing where the third kick should be, the hats skip into the claps, a rim or wood block in the gaps
       set('kick', 0, 1, 1);

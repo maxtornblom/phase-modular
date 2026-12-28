@@ -1,4 +1,5 @@
 // Genre-aware randomization of a single module's sound and pattern.
+import { isEasyDnb } from './characters';
 import type { Genre } from '../genres';
 import { Rng } from '../rng';
 import { DRUM_LANES, type DrumPattern, type ModuleState, type NotePattern, type ParamValue } from '../types';
@@ -288,6 +289,7 @@ export function randomParams(m: ModuleState, g: Genre, rng: Rng): P {
     if (m.type === 'drums') Object.assign(p, { kickTune: R(36, 45), kickDecay: Math.max(Number(p.kickDecay), R(0.55, 0.8)) });
     if (m.type === 'kick') Object.assign(p, { tune: R(36, 45), decay: Math.max(Number(p.decay), R(0.55, 0.8)) });
   }
+  if (isEasyDnb(g) && (m.type === 'drums' || m.type === 'drumseq')) Object.assign(p, { prob: R(0, 0.06), variation: R(0.05, 0.2), density: R(0.75, 0.85) }); // (the beat is the point: it stays)
   if (['dnb', 'ukg'].includes(g.family ?? g.id)) {
     // broken beats live in the middle: a cracking snare, open chords and leads
     if (m.type === 'drums') Object.assign(p, { snareTone: R(0.1, 0.45), hatTone: R(0.2, 0.45), kickDecay: R(0.25, 0.42) }); // (the hats lower, between the snare and the air)

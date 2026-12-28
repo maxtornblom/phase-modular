@@ -1,3 +1,4 @@
+import { characterOf, isEasyDnb } from '../src/core/generate/characters';
 import { acidFlatness, writeAcidPhrase } from '../src/core/generate/phrases';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { crowding, sounding, toScale, writeBass, writeLead } from '../src/core/generate/lines';
@@ -291,7 +292,7 @@ describe('broken beats', () => {
       const played = p.cables.filter((c) => c.from.module === seq!.id).map((c) => c.to.module);
       for (const m of played) expect(mixKnobs(p).find((k) => k.module === m)?.role).toBe('snare');
       const { snare } = (seq!.pattern as { lanes: Record<string, { v: number[]; w: number[] }> }).lanes;
-      expect(snare.w.some((w, s) => w > 0 && s % 4 !== 0 && snare.v[s] < 0.8), id).toBe(true);
+      if (!isEasyDnb(characterOf(p, getGenre(id)))) expect(snare.w.some((w, s) => w > 0 && s % 4 !== 0 && snare.v[s] < 0.8), id).toBe(true); // (the calmer ones may leave them out)
     }
   });
 

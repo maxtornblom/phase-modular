@@ -11,6 +11,16 @@ Item {
     readonly property var g: engine.globals
     readonly property var styles: engine.hasLogic && Prefs.stylesRev >= 0 ? engine.eval("phase.genres()") : []
     readonly property string genreLabel: { for (const s of styles) if (s.id === g.genre) return s.label; return g.genre || "" }
+    // the kinds a style comes in (drum & bass: calm, rolling ...), and the one Random keeps to: "" = any of them
+    readonly property var kinds: engine.hasLogic && Prefs.stylesRev >= 0 && g.genre ? engine.eval("phase.kinds(" + JSON.stringify(g.genre) + ")") : []
+    readonly property string kind: { const c = (engine.settings.kinds || {})[g.genre]; for (const k of kinds) if (k.id === c) return c; return "" }
+    readonly property string kindLabel: { for (const k of kinds) if (k.id === kind) return k.label; return "Any kind" }
+    function setKind(id) {
+        const all = Object.assign({}, engine.settings.kinds || {})
+        if (id === "") delete all[g.genre]; else all[g.genre] = id
+        engine.setSetting("kinds", all)
+        engine.expectStyle(g.genre)   // (a good take of that kind, ready for the next press)
+    }
     height: 44 + card.height
     readonly property bool tight: width < 990   // a small window: the last buttons keep only their icon
 
@@ -70,7 +80,7 @@ Item {
         Rectangle { // roll a new one: the die, and the style it rolls
             id: roll
             objectName: "random"
-            x: 8; y: 8; height: 44; width: Math.max(188, rollName.x + rollName.width + 20); radius: 22
+            x: 8; y: 8; height: 44; width: Math.max(188, rollName.x + rollName.width + 20 + (kindBox.visible ? kindBox.width - (root.tight ? 10 : 6) : 0)); radius: 22
             color: rm.containsMouse ? Theme.hover : Theme.screen
             Behavior on color { ColorAnimation { duration: 90 } }
             Rectangle {
@@ -79,10 +89,31 @@ Item {
                 Icon { id: die; anchors.centerIn: parent; name: "dice"; size: 20; color: "white" }
                 RotationAnimation { id: spin; target: die; from: 0; to: 180; duration: 260; easing.type: Easing.OutBack }
             }
-            Text { x: 50; y: 6; text: "Random"; color: Theme.dim; font.pixelSize: 11 }
+            Text { x: 50; y: 6; text: root.tight && root.kind !== "" ? root.kindLabel : "Random"; color: Theme.dim; font.pixelSize: 11 }
             Text { id: rollName; x: 50; y: 19; text: root.genreLabel; color: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
             Tip { text: "A new track in this style (R)"; shown: rm.containsMouse }
             MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { spin.restart(); root.engine.run("phase.actions.randomizeAll()") } }
+            Rectangle { // which kind of this style Random makes
+                id: kindBox
+                objectName: "kind"
+                visible: root.kinds.length > 1
+                anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                height: 32; width: kindRow.width + (root.tight ? 10 : 22); radius: Math.min(width, height) / 2
+                color: km.containsMouse ? Theme.hover : Theme.surface
+                Row {
+                    id: kindRow; anchors.centerIn: parent; spacing: 5
+                    Text { visible: !root.tight; anchors.verticalCenter: parent.verticalCenter; text: root.kindLabel; color: root.kind !== "" ? Theme.text : Theme.dim; font.pixelSize: 12; font.weight: Font.Medium }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "chevron"; size: 12; color: Theme.dim }
+                }
+                Tip { text: "Which kind of " + root.genreLabel + " Random makes"; shown: km.containsMouse }
+                MouseArea {
+                    id: km; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        const p = kindBox.mapToItem(null, 0, kindBox.height + 4)
+                        root.menu.open(p.x, p.y, [{ heading: "Random makes" }].concat([{ id: "", label: "Any kind" }].concat(root.kinds).map(k => ({ label: k.label, checked: k.id === root.kind, run: () => root.setKind(k.id) }))))
+                    }
+                }
+            }
         }
         Row { // change the one there is
             anchors.left: roll.right; anchors.leftMargin: 10; y: 8; height: 44

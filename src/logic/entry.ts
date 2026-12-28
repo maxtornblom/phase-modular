@@ -1,7 +1,8 @@
 // Entry point of the logic bundle that runs inside the Qt app's JavaScript engine (no DOM, no React): the patch
 // store with undo/redo, every action, and the conversion to the engine's JSON. Bundled by scripts/bundle-logic.mjs.
+import { charactersOf } from '../core/generate/characters';
 import { CATEGORIES, styleColor } from '../core/catalog';
-import { byLabel, GENRES } from '../core/genres';
+import { byLabel, GENRES, getGenre } from '../core/genres';
 import { PARAM_HELP, PORT_HELP } from '../core/help';
 import { TRY_THIS } from '../core/tryThis';
 import { estimateHeight } from '../core/patch';
@@ -216,6 +217,8 @@ const moduleList = (types: string[]) => types.map((t) => ({ type: t, label: SPEC
   loadJson,
   noteNames: NOTE_NAMES,
   scales: Object.entries(SCALES).map(([id, s]) => ({ id, label: s.label })),
+  /** The kinds a style comes in ([] = just one): what the setting `kinds` can say for it. */
+  kinds: (genre: string) => charactersOf(getGenre(genre)).map((c) => ({ id: c.id, label: c.id === 'half' ? 'Half-time' : c.id[0].toUpperCase() + c.id.slice(1) })),
   genres: () => byLabel(GENRES).map((g) => ({ id: g.id, label: g.label, color: styleColor(g.id) })),
   generators: moduleList(SOURCE_TYPES),
   effects: moduleList(EFFECT_TYPES),

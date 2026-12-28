@@ -4,6 +4,7 @@
 //  - arrangeSong: a looping song of sections (groove, full, break, drop, strip ...) that drop parts out and bring them
 //    back, sized per genre. It starts with the groove playing, so Randomize + Play is never an empty intro.
 // Both draw from their own forked Rng (buildSetup), so the rack itself is the one the generator built.
+import { isEasyDnb } from './characters';
 import { createModule, estimateHeight, newId } from '../patch';
 import { Rng } from '../rng';
 import { alongside, deskOf } from '../parts';
@@ -274,6 +275,7 @@ const PULSES = ['trance', 'melodic', 'proghouse', 'synthpop', 'italo', 'hardstyl
 export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
   const fam = g.family ?? g.id;
   const beat = fam !== 'ambient';
+  const easy = isEasyDnb(g);
   // krautrock is clean: nothing is added to fill it up, but the slow one gets a second block of wood that answers the first
   const kraut = fam === 'krautrock';
   if (kraut && g.character !== 'wood') return p;
@@ -329,7 +331,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
       row(['euclid', 'metal']);
     }
     const full = lean && mod.length > 28;
-    if (!has('drums', 'drumseq') || (!bare && !psy && !echo && !house && !roomy && !disco && rng.chance(0.3) && !full)) {
+    if (!has('drums', 'drumseq') || (!bare && !psy && !echo && !house && !roomy && !disco && !easy && rng.chance(0.3) && !full)) {
       const off = add('euclid', 250, { steps: 4, pulses: 1, rotate: 2, prob: 1 });
       const oh = add('metal', 620, { metalMode: 'open', tune: R(0.45, 0.7), decay: R(0.2, 0.4), tone: R(0.55, 0.8), grit: R(0.1, 0.3), level: R(0.28, 0.38), pan: -side * R(0.35, 0.6) });
       wire(clock, 's16', off, 'clk');
@@ -337,7 +339,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
       wire(oh, 'out', out, 'in');
       row(['euclid', 'metal']);
     }
-    if (!has('perc4') && !full && !bare && !rolls && !psy && !echo && !roomy && !disco && fam !== 'hardstyle') {
+    if (!easy && !has('perc4') && !full && !bare && !rolls && !psy && !echo && !roomy && !disco && fam !== 'hardstyle') {
       const steps = rng.pick([5, 7, 9, 11, 13]);
       const eu = add('euclid', 250, { steps, pulses: Math.max(2, Math.round(steps * R(0.35, 0.55))), rotate: rng.int(0, steps - 1), prob: R(0.75, 1) });
       const pc = add('perc4', 620, { tune: R(140, 520), pspread: R(0.3, 0.8), fm: R(0.2, 0.6), decay: R(0.15, 0.4), noise: R(0.1, 0.4), vari: rng.int(0, 7), level: R(0.26, 0.36), pan: -side * R(0.45, 0.75) });
@@ -400,7 +402,7 @@ export function addLayers(p: Patch, g: Genre, rng: Rng, lean = false): Patch {
     row(['pad', 'reverb']);
   }
 
-  if (!has('lead', 'chordarp', 'multiseq', 'acid') && !rolls && !echo && !house && !roomy && !disco) {
+  if (!easy && !has('lead', 'chordarp', 'multiseq', 'acid') && !rolls && !echo && !house && !roomy && !disco) {
     const random = rng.chance(0.4);
     const src = random
       ? add('randmem', 250, { memory: 0.5, length: rng.pick([6, 8, 12, 16]), tmode: rng.pick(['drums', 'cluster', 'coin']), xspread: R(0.3, 0.6), xbias: R(0.45, 0.65) })
