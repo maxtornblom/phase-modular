@@ -691,17 +691,19 @@ function buildRack(patch: Patch, g: Genre, rng: Rng, forceParts: ModuleType[], k
 /**
  * Add a single source part to an existing patch, properly wired.
  * All existing modules are locked for this call so they're preserved as-is. `character`: krautrock, when the rack does not say it itself.
+ * `joins`: there is music already (in this rack or another one): its key, scale, chords, tempo and feel stay.
  */
-export function addPartSetup(patch: Patch, type: ModuleType, rng: Rng = new Rng(), character?: string): Patch {
+export function addPartSetup(patch: Patch, type: ModuleType, rng: Rng = new Rng(), character?: string, joins = false): Patch {
   const lockedPatch: Patch = {
     ...patch,
     modules: patch.modules.map((m) => ({ ...m, locked: true })),
   };
-  const result = buildSetup(lockedPatch, patch.genre, rng, [type], undefined, character);
+  const result = buildSetup(lockedPatch, patch.genre, rng, [type], joins || undefined, character);
   // Restore original locked state for pre-existing modules
   const origLocked = new Map(patch.modules.map((m) => [m.id, m.locked]));
   return {
     ...result,
+    ...(joins ? { bpm: patch.bpm, swing: patch.swing, groove: patch.groove } : {}),
     modules: result.modules.map((m) => (origLocked.has(m.id) ? { ...m, locked: origLocked.get(m.id)! } : m)),
   };
 }

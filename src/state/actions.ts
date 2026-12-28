@@ -300,6 +300,8 @@ const PART_OF: Partial<Record<ModuleType, ModuleType>> = {
   hardkick: 'drums', deepkick: 'drums', asnare: 'drums', aclap: 'drums', metal: 'drums', fmdrum: 'drums', perc4: 'drums',
   acid: 'bass', acidseq: 'bass',
 };
+/** Whether there is anything a new part has to fit: more than clocks, outputs and the master chain, in any rack. */
+const hasMusic = (p: Patch) => p.modules.some((m) => m.type !== 'clock' && m.type !== 'output' && !inMasterRack(m));
 /** The part a module belongs to (drums, bass, lead, pad, sequencer), or null for effects, clocks and the rest. */
 export const partOf = (t: ModuleType): ModuleType | null => (SOURCE_SET.has(t) ? t : PART_OF[t] ?? null);
 
@@ -332,11 +334,11 @@ export function rollPart(type: ModuleType, mode: PartMode, rack: RackView = curr
     const rng = new Rng();
     let base = mode === 'solo' ? soloPatch(p, type) : p;
     const existing = base.modules.filter((m) => partOf(m.type) === type);
-    if (existing.length === 0) return addPartSetup(base, type, rng, beside);
+    if (existing.length === 0) return addPartSetup(base, type, rng, beside, hasMusic(whole));
     if (mode === 'add') {
       // a second copy of the part's main module; a part played the modular way (no module of that type) gets a new standard one
       const own = existing.filter((m) => m.type === type);
-      if (own.length === 0) return addPartSetup(base, type, rng, beside);
+      if (own.length === 0) return addPartSetup(base, type, rng, beside, hasMusic(whole));
       const src = own[own.length - 1];
       const copy = randomizeOne({ ...src, id: newId(type), ...freeSpot(base.modules, src.type, src.x, src.y, src.rack), locked: false }, base, rng);
       const desk = canLead(src) ? deskOf(base, src) : undefined;
@@ -699,7 +701,7 @@ export function randomizeAll(genre?: string) {
 /** Add a single source part to the current patch, properly generated and wired. */
 export function addPart(type: ModuleType) {
   const beside = besideOf(currentRack());
-  store.updatePatch((whole) => inRack(whole, currentRack(), (p) => addPartSetup(p, type, new Rng(), beside)));
+  store.updatePatch((whole) => inRack(whole, currentRack(), (p) => addPartSetup(p, type, new Rng(), beside, hasMusic(whole))));
   requestFit();
 }
 
