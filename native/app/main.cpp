@@ -1142,6 +1142,24 @@ int main(int argc, char* argv[])
             QTest::keyClick(w, Qt::Key_N); QTest::keyClick(w, Qt::Key_K); QTest::qWait(150);
             ctrl->run("phase.actions.addModule('lfo', 100, 100)"); QTest::qWait(100);
             check(rack->property("zoom").toDouble() == zoom && rack->property("panX").toDouble() == pan, "Variation, Random knobs and a module more leave the view alone");
+            // the part buttons: the view stays where the user has it, and a whole view stays whole
+            auto keeps = [&](const QString& js) {
+                QTest::keyClick(w, Qt::Key_R); QTest::qWait(150); zoomIn();
+                const double z = rack->property("zoom").toDouble(), x = rack->property("panX").toDouble(), y = rack->property("panY").toDouble();
+                const QString was = ctrl->eval("phase.serialize()").toString();
+                ctrl->run(js); QTest::qWait(150);
+                if (ctrl->eval("phase.serialize()").toString() == was) out << "  (nothing changed: " << js << ")\n";
+                return rack->property("zoom").toDouble() == z && rack->property("panX").toDouble() == x && rack->property("panY").toDouble() == y;
+            };
+            QString moved;
+            for (const char* js : { "phase.actions.rollPart('drums','replace')", "phase.actions.rollPart('bass','add')", "phase.actions.rollPart('lead','replace')", "phase.actions.rollVoice('atmos','add')", "phase.actions.rollVoice('kick','replace')", "phase.actions.addPart('pad')" })
+                if (!keeps(js)) moved += QString(js) + "; ";
+            check(moved.isEmpty(), "zoomed in, the part buttons leave the view alone " + moved);
+            QTest::keyClick(w, Qt::Key_R); QTest::qWait(150);
+            for (int i = 0; i < 3; ++i) { ctrl->run("phase.actions.rollPart('bass','add'); phase.actions.rollPart('lead','add')"); QTest::qWait(150); }
+            check(outside() == 0, "with the whole rack on show, added parts come into sight");
+            zoomIn(); ctrl->run("phase.actions.rollPart('bass','solo')"); QTest::qWait(150);
+            check(outside() == 0, "Solo shows what is left");
             // a low view: Arrange takes most of the window
             QTest::keyClick(w, Qt::Key_3, Qt::ControlModifier | Qt::ShiftModifier); QTest::qWait(200);
             w->resize(w->width(), 700); QTest::qWait(200);

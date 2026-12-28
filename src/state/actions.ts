@@ -364,7 +364,7 @@ export function rollPart(type: ModuleType, mode: PartMode, rack: RackView = curr
     for (const m of existing) if (canLead(m)) next = rerollPart(next, m.id, g, rng, (x) => randomizeOne(x, { ...next, cables: [] }, rng));
     return next;
   }));
-  requestFit();
+  if (mode === 'solo') requestFit(); // (else the view stays where the user has it; one that shows the whole rack goes on doing so)
 }
 
 /** Buttons for a single voice (kick, hat, atmos...): REPLACE re-rolls it, ADD puts another one in, SOLO keeps only it and what it hangs on. */
@@ -377,7 +377,7 @@ export function rollVoice(voice: VoicePart, mode: PartMode, rack: RackView = cur
     const again = new Set([...own, ...rhythmsOf(base, own)].map((m) => m.id));
     return { ...base, modules: base.modules.map((m) => (again.has(m.id) ? randomizeOne(m, base, rng) : m)) };
   }));
-  requestFit();
+  if (mode === 'solo') requestFit();
 }
 
 const toggleIn = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -712,7 +712,6 @@ export function randomizeAll(genre?: string) {
 export function addPart(type: ModuleType) {
   const beside = besideOf(currentRack());
   store.updatePatch((whole) => inRack(whole, currentRack(), (p) => addPartSetup(p, type, new Rng(), beside, hasMusic(whole))));
-  requestFit();
 }
 
 const FACTORY_SEEDS: Record<string, number> = { minimal: 11, detroit: 23, melodic: 37, industrial: 41, acid: 53, deephouse: 67, proghouse: 71, trance: 83, ambient: 97, synthpop: 101, electro: 113, motorik: 127, italo: 131, minimalwave: 139, dnb: 151, ukg: 157, ebm: 163, bigbeat: 167, krautrock: 173, dub: 179, berlin: 181, chaos: 191, any: 193, modular: 197 };
