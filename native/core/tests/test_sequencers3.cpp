@@ -935,7 +935,7 @@ TEST_CASE("MULTISEQ: ARP follows the progression, AHEAD early, or another track'
     // track A arpeggiates over track B's current note (B is read first although it comes second)
     p.track[0].ahead = 0;
     p.track[0].src = 2;
-    p.steps[16] = msStep(7); // G
+    p.steps[MultiSeqParams::kSteps] = msStep(7); // G
     p.steps[0] = msStep(1);
     CHECK(at(p, 0) == std::vector<int> { 58 }); // the third of G in C minor: Bb
 }
@@ -947,7 +947,7 @@ TEST_CASE("MULTISEQ: FOLLOW plays its own notes on each hit of its SRC")
     p.steps[2] = msStep(0);
     p.steps[2].rat = 2;
     p.track[0].len = 4;
-    for (int i = 0; i < 16; ++i) p.steps[16 + i] = msStep(i % 13);
+    for (int i = 0; i < 16; ++i) p.steps[MultiSeqParams::kSteps + i] = msStep(i % 13);
     p.track[1].mode = MultiSeqTrack::follow;
     p.track[1].src = 1;
     p.track[1].div = 8; // (FOLLOW ignores DIV)
@@ -1033,6 +1033,35 @@ TEST_CASE("MULTISEQ: ACC gates on accented steps and the VEL outs hold the veloc
     st.renderVel(0, v.data(), (int) v.size(), grid48(), 0);
     CHECK(v[10] == doctest::Approx(1.0f));
     CHECK(v.back() == doctest::Approx(0.7f));
+}
+
+TEST_CASE("MULTISEQ: a line of two bars; without second bars of its own the first comes again")
+{
+    std::vector<Step> saved(128);
+    for (int i = 0; i < 128; ++i) saved[(size_t) i] = msStep(i / 64 * 6 + i / 16 % 4 + i % 2); // bar, line and step all show
+    auto notes = [&](int count, int line, int len) {
+        MultiSeqParams p;
+        p.setSteps(saved.data(), count);
+        for (auto& t : p.track) t.len = len;
+        MultiSeqState st(1);
+        MsHost host;
+        msRun(st, p, msHarmony(), host, 0, 32);
+        return msMidi(host.on((uint8_t) (2 * line)));
+    };
+    for (int line = 0; line < 4; ++line)
+    {
+        CAPTURE(line);
+        const auto one = notes(64, line, 16), again = notes(64, line, 32), two = notes(128, line, 32), first = notes(128, line, 16);
+        REQUIRE(one.size() == 32);
+        CHECK(one == again);
+        CHECK(first == one);
+        CHECK(std::equal(two.begin(), two.begin() + 16, one.begin()));
+        for (int i = 16; i < 32; ++i) CHECK(two[(size_t) i] == one[(size_t) i] + 6);
+    }
+    // a length between the bars turns there
+    const auto odd = notes(128, 0, 20);
+    CHECK(odd[19] == odd[17]);
+    CHECK(odd[20] == odd[0]);
 }
 
 TEST_CASE("MULTISEQ in the engine: clocked, it drives an acid voice")

@@ -42,7 +42,7 @@ enum class ModuleType : uint8_t
 
 using ParamValue = std::variant<double, std::string, bool>;
 
-constexpr int kMaxSteps = 64;
+constexpr int kMaxSteps = 128; // (four lines of two bars in a MULTISEQ; the others go up to 64)
 
 struct Step
 {

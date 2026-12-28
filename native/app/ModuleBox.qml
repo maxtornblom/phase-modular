@@ -310,6 +310,28 @@ Rectangle {
     Component {
         id: multiW
         Item {
+            id: quad
+            readonly property int len: Number(root.vals[root.editTrack + "_len"] ?? 16)
+            property int bar: 0
+            readonly property int shown: len > 16 ? bar : 0
+            readonly property int first: root.editIndex * 16 + shown * 64                                 // where this bar is saved
+            readonly property bool written: (root.pattern.steps || []).length > 64                       // (else a second bar is the first one again)
+            readonly property int pos: root.value < 0 ? -1 : (root.value >> (5 * root.editIndex)) & 31
+            Row { // the two bars of a line longer than one
+                objectName: "quadBars"
+                visible: quad.len > 16; x: 236; spacing: 5
+                Repeater {
+                    model: 2
+                    Rectangle {
+                        required property int index
+                        readonly property bool current: quad.shown === index
+                        width: 26; height: 20; radius: 2.5
+                        color: current ? Skin.led : Skin.cell; border.width: 1; border.color: quad.pos >= 0 && quad.pos >> 4 === index ? Skin.lit : Skin.ink
+                        RackText { anchors.centerIn: parent; text: parent.index + 1; color: parent.current ? Skin.ink : Skin.lit; font.pixelSize: 11; font.weight: Font.Bold }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.rack.selectedId = root.info.id; quad.bar = parent.index } }
+                    }
+                }
+            }
             Row { // the track the grid and the knobs edit
                 x: 32; spacing: 5
                 Repeater {
@@ -326,14 +348,15 @@ Rectangle {
                 }
             }
             AcidGrid {
+                objectName: "quadGrid"
                 y: 26; width: parent.width; height: parent.height - 26
                 rows: [{ l: "UP", k: "up" }, { l: "DN", k: "dn" }, { l: "ACC", k: "vacc" }, { l: "SLD", k: "slide" }, { l: "TIE", k: "tie" }, { l: "RAT", k: "rat" }, { l: "GATE", k: "w" }]
                 velocity: true
-                offset: root.editIndex * 16
+                offset: quad.written ? quad.first : root.editIndex * 16
                 pattern: root.pattern
-                playing: root.value < 0 ? -1 : (root.value >> (4 * root.editIndex)) & 15
-                length: Number(root.vals[root.editTrack + "_len"] ?? 16)
-                onEdited: (step, part) => root.engine.act("setNoteStep", [root.info.id, step, part])
+                playing: quad.pos >= 0 && quad.pos >> 4 === quad.shown ? quad.pos & 15 : -1
+                length: Math.min(16, quad.len - 16 * quad.shown)
+                onEdited: (step, part) => root.engine.act("setNoteStep", [root.info.id, quad.first + step - offset, part])
             }
         }
     }

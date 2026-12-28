@@ -177,13 +177,25 @@ struct MultiSeqTrack
 
 struct MultiSeqParams
 {
-    static constexpr int kTracks = 4, kSteps = 16;
+    static constexpr int kTracks = 4, kSteps = 32, kBar = 16; // a line has up to two bars
     MultiSeqTrack track[kTracks];
     int mroot = 0;
     int scale = -1; // -1 = the patch scale, else an index into kScales
     bool transPatched = false, chordPatched = false; // (set when the cables compile)
-    Step steps[kMaxSteps] {};
+    Step steps[kTracks * kSteps] {}; // line t from kSteps * t
     int count = 0;
+    /** A pattern as it is saved: the first bars of the four lines, then (when it is longer) the second bars. Without them a second bar
+     *  is the first one again. */
+    void setSteps(const Step* saved, int n) noexcept
+    {
+        count = n;
+        for (int t = 0; t < kTracks; ++t)
+            for (int s = 0; s < kSteps; ++s)
+            {
+                const int bar = n > kTracks * kBar ? s / kBar : 0, at = bar * kTracks * kBar + t * kBar + s % kBar;
+                steps[t * kSteps + s] = at < n ? saved[at] : Step { .w = 0 };
+            }
+    }
 };
 
 class MultiSeqState

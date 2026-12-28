@@ -1263,8 +1263,7 @@ struct Engine::Impl final : ModuleHost
             }
             if (const NotePattern* np = std::get_if<NotePattern>(&ms.pattern))
             {
-                p->count = (int) std::min<size_t>(np->steps.size(), kMaxSteps);
-                for (int i = 0; i < p->count; ++i) p->steps[i] = np->steps[(size_t) i];
+                p->setSteps(np->steps.data(), (int) std::min<size_t>(np->steps.size(), kMaxSteps));
             }
             cm.multiseqParams = std::move(p);
             cm.multiseq = lv.multiseq;

@@ -555,7 +555,7 @@ void MultiSeqState::activity(double time, ModuleHost& host) noexcept
 {
     if (!moved) return;
     moved = false;
-    host.activity(handle, time, (float) (tr[0].pos | tr[1].pos << 4 | tr[2].pos << 8 | tr[3].pos << 12)); // the four playheads
+    host.activity(handle, time, (float) (tr[0].pos | tr[1].pos << 5 | tr[2].pos << 10 | tr[3].pos << 15)); // the four playheads, 0..31
 }
 
 void MultiSeqState::onClock(const MultiSeqParams& p, const Harmony& h, const Tick& tick, ModuleHost& host) noexcept

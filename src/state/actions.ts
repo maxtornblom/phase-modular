@@ -473,9 +473,12 @@ export function toggleNoteStep(id: string, step: number) {
 /** Edit one step of a note pattern (the Acid Seq grid): note, octave, accent, slide or on / rest. */
 export function setNoteStep(id: string, step: number, part: { deg?: number; oct?: number; acc?: boolean; slide?: boolean; w?: number; tie?: boolean; rat?: number }) {
   mapModule(id, (m) => {
-    if (m.pattern?.kind !== 'notes' || step < 0 || step >= m.pattern.steps.length) return m;
-    const steps = m.pattern.steps.map((s, i) => (i === step ? { ...s, ...part } : s));
-    return { ...m, pattern: { ...m.pattern, steps } };
+    if (m.pattern?.kind !== 'notes' || step < 0) return m;
+    // (Quad Seq: the first change in a second bar writes the second bars out; till then they repeat the first)
+    const all = m.type === 'multiseq' && step >= 64 && step < 128 && m.pattern.steps.length === 64 ? [...m.pattern.steps, ...m.pattern.steps] : m.pattern.steps;
+    if (step >= all.length) return m;
+    const steps = all.map((s, i) => (i === step ? { ...s, ...part } : s));
+    return { ...m, pattern: { ...m.pattern, length: Math.max(m.pattern.length, all.length > 64 ? all.length : 0), steps } };
   });
 }
 

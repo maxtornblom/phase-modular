@@ -56,17 +56,24 @@ export function generateArpGrid(rng: Rng): DrumPattern {
   return { kind: 'drums', length: 16, lanes };
 }
 
-/** A MULTISEQ pattern: 64 steps, track t at 16t..16t+15. Writes a new line into the edited track; the others stay
+/** A MULTISEQ pattern: 64 steps, track t at 16t..16t+15, and 64 more for the second bars once there are any (till then a second bar is the
+ *  first one again). `two`: the edited track is longer than a bar. Writes a new line into the edited track; the others stay
  *  (a new module: track A plays, B-D rest). */
-export function generateMultiSeq(rng: Rng, edit: number, old?: NotePattern): NotePattern {
+export function generateMultiSeq(rng: Rng, edit: number, old?: NotePattern, two = false): NotePattern {
   const rest = () => ({ w: 0, deg: 0, oct: 0, len: 1, acc: false, slide: false, tie: false, rat: 1 });
   const steps = Array.from({ length: 64 }, (_, i) => ({ ...(old?.steps[i] ?? rest()) }));
+  if (two || (old?.steps.length ?? 0) > 64) steps.push(...Array.from({ length: 64 }, (_, i) => ({ ...(old?.steps[64 + i] ?? steps[i]) })));
   const notes = [0, 3, 5, 7, 10, 12];
   for (let i = 0; i < 16; i++) {
     const hit = i === 0 || rng.chance(i % 2 === 0 ? 0.75 : 0.35);
     steps[edit * 16 + i] = { ...rest(), w: hit ? (i % 4 === 0 && rng.chance(0.6) ? 1 : 0.7) : 0, deg: i === 0 ? 0 : rng.pick(notes), slide: hit && i > 0 && rng.chance(0.1) };
   }
-  return { kind: 'notes', length: 64, steps };
+  if (steps.length > 64) {
+    // the second bar says the same and ends another way
+    const turn = rng.pick([8, 8, 10, 12]);
+    for (let i = 0; i < 16; i++) steps[64 + edit * 16 + i] = { ...steps[edit * 16 + i], ...(i >= turn && steps[edit * 16 + i].w > 0 ? { deg: rng.pick(notes) } : {}) };
+  }
+  return { kind: 'notes', length: steps.length, steps };
 }
 
 /** Regenerate only the pattern of a module from its current params. */
@@ -89,7 +96,7 @@ export function regeneratePattern(m: ModuleState, rng: Rng, tonal?: Tonal): Modu
     case 'chordarp':
       return generateArpGrid(rng);
     case 'multiseq':
-      return generateMultiSeq(rng, Math.max(0, 'abcd'.indexOf(String(p.edit ?? 'a'))), m.pattern?.kind === 'notes' ? m.pattern : undefined);
+      return generateMultiSeq(rng, Math.max(0, 'abcd'.indexOf(String(p.edit ?? 'a'))), m.pattern?.kind === 'notes' ? m.pattern : undefined, Number(p[`${p.edit ?? 'a'}_len`] ?? 16) > 16);
     case 'sequencer':
       return generateSequence(rng, Number(p.length), Number(p.range), String(p.mode), p.rhythm === 'euclid' ? Number(p.pulses ?? 5) : 0);
     default:

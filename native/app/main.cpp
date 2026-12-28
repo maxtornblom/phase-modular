@@ -1890,6 +1890,28 @@ int main(int argc, char* argv[])
             QTest::qWait(60);
             check(deg(16) == 12 && deg(0) == first, QString("bar 2 of an Acid Seq is edited on its own: %1, bar 1 still %2").arg(deg(16)).arg(deg(0)));
             for (const QString& f : args) if (f.startsWith("--shot-acidseq=")) w->grabWindow().save(f.mid(15));
+            // the Quad Seq: a line longer than a bar gets a button for each; bar 2 is bar 1 again until it is edited
+            ctrl->run("phase.actions.newPatch()");
+            ctrl->run("phase.actions.addModule('multiseq', 48, 48)");
+            QTest::qWait(150);
+            if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit");
+            QTest::qWait(150);
+            const QString quad = "phase.store.get().patch.modules.filter(m => m.type === 'multiseq')[0]";
+            auto* bars = findItem(w->contentItem(), "quadBars");
+            auto* grid = findItem(w->contentItem(), "quadGrid");
+            check(bars && grid && !bars->isVisible(), "a Quad Seq line of one bar has no bar buttons");
+            ctrl->run("phase.actions.setParam(" + quad + ".id, 'a_len', 32)"); QTest::qWait(100);
+            if (bars && grid)
+            {
+                auto steps = [&](int i) { return ctrl->eval(quad + QString(".pattern.steps[%1].deg").arg(i)).toInt(); };
+                auto count = [&] { return ctrl->eval(quad + ".pattern.steps.length").toInt(); };
+                const int was = steps(0), cell = steps(5);
+                check(bars->isVisible() && count() == 64, "at 32 steps the buttons are there, and nothing is written yet");
+                QTest::mouseClick(w, Qt::LeftButton, {}, bars->mapToScene(QPointF(bars->width() - 13, 10)).toPoint()); QTest::qWait(80);
+                QTest::mouseClick(w, Qt::LeftButton, {}, grid->mapToScene(QPointF(32 + (grid->width() - 32) / 32, 32)).toPoint()); QTest::qWait(80);
+                check(count() == 128 && steps(64) != was && steps(0) == was && steps(69) == cell, QString("a click in bar 2 changes bar 2 alone: %1 steps, %2 and %3 (was %4)").arg(count()).arg(steps(64)).arg(steps(0)).arg(was));
+                for (const QString& f : args) if (f.startsWith("--shot-quad=")) w->grabWindow().save(f.mid(12));
+            }
             out << (ok ? "acid panel: all ok\n" : "acid panel: FAILED\n");
             out.flush();
             app.exit(ok ? 0 : 1);

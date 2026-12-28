@@ -58,7 +58,7 @@ function multiseqTrackParams(t: string): ParamDef[] {
     s('mode', 'MODE', optsL(['notes', 'Notes'], ['arp', 'Arp'], ['follow', 'Follow']), 'notes'),
     s('src', 'SRC', optsL(['chord', 'Chord'], ...MS_TRACKS.map((x): [string, string] => [x, x.toUpperCase()])), 'chord'),
     k('div', 'DIV', 1, 128, 1, { int: true }),
-    k('len', 'LENGTH', 1, 16, 16, { int: true }),
+    k('len', 'LENGTH', 1, 32, 16, { int: true }),
     k('oct', 'OCT', -2, 2, 0, { int: true }),
     k('gatelen', 'GATE', 0.05, 1, 0.5),
     k('chance', 'CHANCE', 0, 1, 1),
