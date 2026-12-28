@@ -86,6 +86,7 @@ void ReverbState::renderStereo(float* l, float* r, int count, const TimeGrid& gr
     mixG.wet.renderAt(wb, count, T, dt);
     dsp::ConvolverState* convL = active.get();
     dsp::ConvolverState* convR = activeR.get(); // null while a mono convolver is still active: both sides get it
+    const bool pair = convL && convR && convL->pairsWith(*convR);
     for (int i = 0; i < count; ++i)
     {
         if (fq[i] != lastF || sr != lastSr)
@@ -106,8 +107,15 @@ void ReverbState::renderStereo(float* l, float* r, int count, const TimeGrid& gr
         const float x = 0.5f * (xl + xr);
         const double d = std::clamp((double) dtb[i], 0.0, ReverbParams::kMaxPredelay) * sr;
         const float p = pre.process(x, d);
-        const float wetL = convL ? damp.process(convL->process(p)) : 0.0f;
-        const float wetR = convR ? dampR.process(convR->process(p)) : wetL;
+        float cl = 0, cr = 0;
+        if (pair) convL->processPair(*convR, p, cl, cr);
+        else
+        {
+            if (convL) cl = convL->process(p);
+            if (convR) cr = convR->process(p);
+        }
+        const float wetL = convL ? damp.process(cl) : 0.0f;
+        const float wetR = convR ? dampR.process(cr) : wetL;
         l[i] = db[i] * xl + wb[i] * wetL;
         r[i] = db[i] * xr + wb[i] * wetR;
     }

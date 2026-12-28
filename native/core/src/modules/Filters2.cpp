@@ -185,26 +185,44 @@ void SieveState::process(const SieveParams& p, float* l, float* r, const float* 
     const int n = std::clamp(p.count, 2, kMax), mode = std::clamp(p.mode, 0, 2);
     const double k = 0.05 + std::clamp(p.width, 0.0, 1.0) * 2, depth = std::clamp(p.depth, 0.0, 1.0), mix = std::clamp(p.mix, 0.0, 1.0);
     const double fbAmt = std::clamp(p.fdbk, -1.0, 1.0) * 0.85, spread = std::clamp(p.spread, 0.0, 1.0);
+    const double rate = std::clamp(p.rate, 0.02, 10.0), sweepAmt = std::clamp(p.sweep, 0.0, 1.0), freq = std::clamp(p.freq, 20.0, 12000.0);
+    if (sr != gSr)
+    {
+        gSr = sr;
+        for (auto& ch : gHz) std::fill(std::begin(ch), std::end(ch), 0.0); // (no filter sits at 0 Hz)
+    }
     for (int i = 0; i < count; ++i)
     {
         const double t = grid.at(f0 + i);
         const double xL = l[i], xR = inR ? inR[i] : xL;
         const double spacing = std::clamp(p.spacing + (spaceCv ? spaceCv[i] : 0.0), 0.0, 1.0);
         const double morph = std::clamp(p.morph + (morphCv ? morphCv[i] * 2 : 0.0), -1.0, 1.0);
+        if (spacing != ratioSpacing || morph != ratioMorph)
+        {
+            // SPACING: 0 all on FREQ (one deep cut), 0.5 harmonic (f, 2f, 3f ...), 1 stretched; MORPH moves every second one
+            ratioSpacing = spacing, ratioMorph = morph;
+            for (int s = 0; s < kMax; ++s)
+            {
+                ratio[s] = std::pow(s + 1.0, spacing * 2);
+                bend[s] = std::exp2((s % 2 ? 0.5 : -0.5) * morph * (s > 0 ? 1 : 0));
+            }
+        }
         for (int ch = 0; ch < 2; ++ch)
         {
-            const double sweep = std::sin(kTwoPi * (std::clamp(p.rate, 0.02, 10.0) * t + (ch ? spread * 0.25 : 0.0))) * std::clamp(p.sweep, 0.0, 1.0) * 3;
-            const double base = std::clamp(p.freq, 20.0, 12000.0) * std::exp2(sweep + (freqCv ? freqCv[i] : 0.0) + (ch ? spread * 0.3 : 0.0));
-            const double x = (ch ? xR : xL) + fbAmt * std::tanh(fb[ch]); // FDBK (never runs away: the tanh and the 0.85 cap)
+            const double sweep = sweepAmt > 0 ? std::sin(kTwoPi * (rate * t + (ch ? spread * 0.25 : 0.0))) * sweepAmt * 3 : 0.0;
+            const double oct = sweep + (freqCv ? freqCv[i] : 0.0) + (ch ? spread * 0.3 : 0.0);
+            if (oct != octave[ch]) octave[ch] = oct, octaveMul[ch] = std::exp2(oct);
+            const double base = freq * octaveMul[ch];
+            const double x = (ch ? xR : xL) + (fbAmt != 0 ? fbAmt * std::tanh(fb[ch]) : 0.0); // FDBK (never runs away: the tanh and the 0.85 cap)
             double y = x, peaks = 0;
             for (int s = 0; s < n; ++s)
             {
-                // SPACING: 0 all on FREQ (one deep cut), 0.5 harmonic (f, 2f, 3f ...), 1 stretched; MORPH moves every second one
-                double f = base * std::pow(s + 1.0, spacing * 2) * std::exp2((s % 2 ? 0.5 : -0.5) * morph * (s > 0 ? 1 : 0));
+                const double f = base * ratio[s] * bend[s];
                 if (f > sr * 0.45) break;
+                if (f != gHz[ch][s]) gHz[ch][s] = f, g[ch][s] = svf::gOf(f, sr);
                 double lo, bp, hi;
                 svf::State& st_ = st[ch][s];
-                svf::step(mode == 1 ? x : y, svf::gOf(f, sr), k, st_.ic1, st_.ic2, lo, bp, hi);
+                svf::step(mode == 1 ? x : y, g[ch][s], k, st_.ic1, st_.ic2, lo, bp, hi);
                 st_.guard();
                 if (mode == 0) y -= depth * k * bp;      // notch (cascade)
                 else if (mode == 1) peaks += k * bp;     // peak: the bands alone

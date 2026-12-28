@@ -152,45 +152,88 @@ public:
     {
         if (!seg || seg->parts == 0) return 0;
         const float y = out[(size_t) pos];
-        ola[(size_t) (seg->B + pos)] = x;
-        loud |= x != 0.0f;
-        ++pos;
-        if (spread && pending && pos % 128 == 0) work((seg->parts * (pos / 128) + seg->B / 128 - 1) / (seg->B / 128));
-        if (pos == seg->B)
-        {
-            pos = 0;
-            blockDone();
-        }
+        push(x, nullptr);
         return y;
     }
 
+    /** Same input for two responses of one shape: this segment keeps the input's spectra and the position, `right` only
+     *  its own accumulator and output. One forward and one inverse FFT serve both. Adds to l and r. */
+    void processPair(ConvSegment& right, float x, float& l, float& r) noexcept
+    {
+        if (!seg || seg->parts == 0) return;
+        l += out[(size_t) pos];
+        r += right.out[(size_t) pos];
+        push(x, &right);
+    }
+
+    bool sameShape(const ConvSegment& o) const noexcept { return seg && o.seg && seg->B == o.seg->B && seg->parts == o.seg->parts; }
+
 private:
-    void work(int upto) noexcept
+    void push(float x, ConvSegment* right) noexcept
+    {
+        ola[(size_t) (seg->B + pos)] = x;
+        loud |= x != 0.0f;
+        ++pos;
+        if (spread && pending && pos % 128 == 0) work((seg->parts * (pos / 128) + seg->B / 128 - 1) / (seg->B / 128), right);
+        if (pos == seg->B)
+        {
+            pos = 0;
+            blockDone(right);
+        }
+    }
+
+    /** One partition into this segment's accumulator: input spectrum (xr, xi) times response j. */
+    void addPart(const float* __restrict xr, const float* __restrict xi, int j) noexcept
+    {
+        const int st = seg->stride;
+        float* __restrict ar = accR.data();
+        float* __restrict ai = accI.data();
+        const float* __restrict hr = seg->re.data() + (size_t) j * (size_t) st;
+        const float* __restrict hi = seg->im.data() + (size_t) j * (size_t) st;
+        for (int k = 0; k < st; ++k)
+        {
+            ar[k] += xr[k] * hr[k] - xi[k] * hi[k];
+            ai[k] += xr[k] * hi[k] + xi[k] * hr[k];
+        }
+    }
+
+    void work(int upto, ConvSegment* right) noexcept
     {
         const int P = seg->parts, st = seg->stride;
         upto = std::min(upto, P);
-        float* __restrict ar = accR.data();
-        float* __restrict ai = accI.data();
         for (; nextPart < upto; ++nextPart)
         {
             const int j = nextPart;
             const int s = (slot - j + P) % P;
-            const float* __restrict xr = xre.data() + (size_t) s * (size_t) st;
-            const float* __restrict xi = xim.data() + (size_t) s * (size_t) st;
-            const float* __restrict hr = seg->re.data() + (size_t) j * (size_t) st;
-            const float* __restrict hi = seg->im.data() + (size_t) j * (size_t) st;
-            for (int k = 0; k < st; ++k)
-            {
-                ar[k] += xr[k] * hr[k] - xi[k] * hi[k];
-                ai[k] += xr[k] * hi[k] + xi[k] * hr[k];
-            }
+            const float* xr = xre.data() + (size_t) s * (size_t) st;
+            const float* xi = xim.data() + (size_t) s * (size_t) st;
+            addPart(xr, xi, j);
+            if (right) right->addPart(xr, xi, j);
         }
     }
 
-    void finish() noexcept
+    void finish(ConvSegment* right) noexcept
     {
-        work(seg->parts);
+        work(seg->parts, right);
         const int B = seg->B, N = 2 * B;
+        if (right) // both outputs are real: left + i * right comes out of one inverse transform
+        {
+            for (int k = 0; k <= B; ++k)
+            {
+                const float lr = accR[(size_t) k], li = accI[(size_t) k], rr = right->accR[(size_t) k], ri = right->accI[(size_t) k];
+                fbuf[(size_t) k] = { lr - ri, li + rr };
+                if (k > 0 && k < B) fbuf[(size_t) (N - k)] = { lr + ri, rr - li };
+            }
+            seg->fft->transform(fbuf.data(), true);
+            const float scale = 1.0f / (float) N;
+            for (int i = 0; i < B; ++i)
+            {
+                out[(size_t) i] = fbuf[(size_t) (B + i)].real() * scale;
+                right->out[(size_t) i] = fbuf[(size_t) (B + i)].imag() * scale;
+            }
+            pending = false;
+            return;
+        }
         for (int k = 0; k < seg->bins; ++k) fbuf[(size_t) k] = { accR[(size_t) k], accI[(size_t) k] };
         for (int k = seg->bins; k < N; ++k) fbuf[(size_t) k] = std::conj(fbuf[(size_t) (N - k)]);
         seg->fft->transform(fbuf.data(), true);
@@ -199,15 +242,16 @@ private:
         pending = false;
     }
 
-    void blockDone() noexcept
+    void blockDone(ConvSegment* right) noexcept
     {
         const int B = seg->B, P = seg->parts;
-        if (pending) finish(); // spread: the previous block's result is due now
+        if (pending) finish(right); // spread: the previous block's result is due now
         silent = loud ? 0 : std::min(silent + 1, 1 << 30);
         loud = false;
         if (silent > P + 2) // every FDL slot, the overlap half and the accumulator are exactly zero
         {
             std::fill(out.begin(), out.end(), 0.0f);
+            if (right) std::fill(right->out.begin(), right->out.end(), 0.0f);
             std::memmove(ola.data(), ola.data() + B, sizeof(float) * (size_t) B);
             return;
         }
@@ -224,9 +268,14 @@ private:
         }
         std::fill(accR.begin(), accR.end(), 0.0f);
         std::fill(accI.begin(), accI.end(), 0.0f);
+        if (right)
+        {
+            std::fill(right->accR.begin(), right->accR.end(), 0.0f);
+            std::fill(right->accI.begin(), right->accI.end(), 0.0f);
+        }
         nextPart = 0;
         pending = true;
-        if (!spread) finish();
+        if (!spread) finish(right);
     }
 
     const ConvSegmentIR* seg = nullptr;
@@ -256,19 +305,45 @@ public:
     float process(float x) noexcept
     {
         if (!ir) return 0;
-        // direct head: hist[pos+1 .. pos+kHead] holds the last kHead inputs, oldest first
-        hist[pos] = hist[pos + kHead] = x;
-        const float* win = hist + pos + 1;
-        const float* hr = ir->headRev.data();
-        float y = 0;
-        for (int m = 0; m < kHead; ++m) y += hr[m] * win[m];
-        pos = pos + 1 == kHead ? 0 : pos + 1;
+        const float y = head(ir->headRev.data(), push(x));
         return y + mid.process(x) + tail.process(x);
+    }
+
+    /** Whether processPair may be used for these two (responses of the same length). */
+    bool pairsWith(const ConvolverState& right) const noexcept { return ir && right.ir && mid.sameShape(right.mid) && tail.sameShape(right.tail); }
+
+    /** One input through this response and `right`'s, for much less than two process() calls. The input's history is
+     *  kept here only: a pair is always run as a pair (setIR on both starts it afresh). */
+    void processPair(ConvolverState& right, float x, float& l, float& r) noexcept
+    {
+        const float* win = push(x);
+        l = head(ir->headRev.data(), win);
+        r = head(right.ir->headRev.data(), win);
+        mid.processPair(right.mid, x, l, r);
+        tail.processPair(right.tail, x, l, r);
     }
 
     int partitions() const noexcept { return ir ? ir->mid.parts + ir->tail.parts : 0; }
 
 private:
+    /** Direct head: returns the last kHead inputs, oldest first. */
+    const float* push(float x) noexcept
+    {
+        hist[pos] = hist[pos + kHead] = x;
+        const float* win = hist + pos + 1;
+        pos = pos + 1 == kHead ? 0 : pos + 1;
+        return win;
+    }
+    /** Eight sums side by side: the compiler may not reorder one float sum, so a single one would run a tap at a time. */
+    static float head(const float* h, const float* win) noexcept
+    {
+        static_assert(kHead % 8 == 0);
+        float s[8] {};
+        for (int m = 0; m < kHead; m += 8)
+            for (int j = 0; j < 8; ++j) s[j] += h[m + j] * win[m + j];
+        return ((s[0] + s[4]) + (s[1] + s[5])) + ((s[2] + s[6]) + (s[3] + s[7]));
+    }
+
     std::shared_ptr<const ConvolverIR> ir;
     float hist[2 * kHead] {};
     int pos = 0;

@@ -274,6 +274,42 @@ TEST_CASE("Convolver: non-uniform partitioned FFT + direct head equals direct co
     }
 }
 
+TEST_CASE("Convolver: a pair gives what two convolvers give, also through silence and after a new response")
+{
+    for (const size_t taps : { (size_t) 100, (size_t) 1500, (size_t) 30000 }) // head only, with mid, with tail
+    {
+        CAPTURE(taps);
+        Rng r(12);
+        const auto noise = [&] {
+            std::vector<float> h(taps);
+            for (size_t i = 0; i < taps; ++i) h[i] = (float) ((r.next() * 2 - 1) * std::exp(-(double) i / 6000));
+            return dsp::ConvolverIR::make(h);
+        };
+        dsp::ConvolverState l, rr, pl, pr;
+        for (int round = 0; round < 2; ++round)
+        {
+            const auto a = noise(), b = noise();
+            l.setIR(a), pl.setIR(a), rr.setIR(b), pr.setIR(b);
+            REQUIRE(pl.pairsWith(pr));
+            double err = 0, ref = 0;
+            for (size_t n = 0; n < 120000; ++n)
+            {
+                const float x = n > 30000 && n < 85000 ? 0.0f : (float) (r.next() * 2 - 1);
+                float yl = 9, yr = 9;
+                pl.processPair(pr, x, yl, yr);
+                const float wl = l.process(x), wr = rr.process(x);
+                err = std::max({ err, (double) std::fabs(yl - wl), (double) std::fabs(yr - wr) });
+                ref = std::max({ ref, (double) std::fabs(wl), (double) std::fabs(wr) });
+            }
+            CHECK(err < 1e-5 * ref);
+        }
+    }
+    dsp::ConvolverState shorter, longer;
+    shorter.setIR(dsp::ConvolverIR::make(std::vector<float>(500, 0.1f)));
+    longer.setIR(dsp::ConvolverIR::make(std::vector<float>(5000, 0.1f)));
+    CHECK_FALSE(shorter.pairsWith(longer));
+}
+
 TEST_CASE("Pad: engine render - activity on chord boundaries, no NaN/denormals, block-size independent, seeds")
 {
     PatchSnapshot s = padPatch(padModule("pad", "sustain", "ninth", 0.7, 0.6));

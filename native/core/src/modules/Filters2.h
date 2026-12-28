@@ -21,6 +21,7 @@
 #include "Tick.h"
 
 #include <cstdint>
+#include <limits>
 
 namespace phase
 {
@@ -106,6 +107,11 @@ private:
     static constexpr int kMax = 10;
     svf::State st[2][kMax];
     double fb[2] {};
+    // worked out again only when what they come from has changed (NaN: never yet)
+    static constexpr double kNever = std::numeric_limits<double>::quiet_NaN();
+    double ratioSpacing = kNever, ratioMorph = kNever, ratio[kMax] {}, bend[kMax] {}; // SPACING and MORPH: each filter's place above FREQ
+    double octave[2] { kNever, kNever }, octaveMul[2] {};
+    double gSr = kNever, gHz[2][kMax] {}, g[2][kMax] {};
 };
 
 struct XModParams
