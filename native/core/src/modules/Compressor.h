@@ -39,10 +39,10 @@ public:
     // --- audio thread ---
     void adopt(const CompressorParams& p, double now) noexcept;
     /** Process `buf` (the summed input) in place for frames [f0, f0 + count). */
-    void process(float* buf, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    void process(float* buf, int count, const TimeGrid& grid, int64_t f0, const float* key = nullptr) noexcept; // key: the SC input
     /** Stereo mode: linked detection (DynamicsCompressor::processStereo, max(|L|, |R|)), one gain on both sides.
      *  L == R == process() bit for bit for a mono input. */
-    void processStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0) noexcept;
+    void processStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0, const float* key = nullptr) noexcept;
 
     // --- any thread ---
     float reduction() const noexcept { return reductionDb.load(std::memory_order_relaxed); }

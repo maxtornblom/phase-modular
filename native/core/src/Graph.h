@@ -227,6 +227,7 @@ struct CompiledModule
     std::vector<std::pair<int, int>> mixInputs;   // (source module, input port 0..5) per mixer cable (cable order, duplicates kept)
     std::unique_ptr<StripParams> stripParams;     // NodeKind::strip
     std::shared_ptr<StripState> strip;
+    bool marksCabled = false;                     // acid: a cable feeds `acc` or `slide` (its notes wait for them, BassState::hold)
     bool gateCabled = false;                      // acid: a cable feeds `gate` (`cv` events then do not play, NoteRouting.cpp)
     std::vector<int> audioInputs;  // module indices whose `out` is cabled to this module's `in` (deduped)
     float* buf = nullptr;          // mono output buffer (kChunk) in CompiledGraph::buffers; the L channel when stereoOut

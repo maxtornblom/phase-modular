@@ -92,6 +92,11 @@ public:
     void onClock(const BassParams& p, const Harmony& h, const Tick& tick, double groove, ModuleHost& host) noexcept;
     /** BassModule.onNote: a note arriving on the `note` input (octave shifted, played, re-emitted). */
     void onNote(const BassParams& p, const NoteEvent& ev, ModuleHost& host) noexcept;
+    /** Acid with ACC or SLIDE patched: a note waits until the chunk it starts in, so that it knows every accent and slide sent for its
+     *  time, whichever came first; `playHeld` (start of each chunk) plays those due before `until`. */
+    void hold(const NoteEvent& ev) noexcept;
+    void mark(const NoteEvent& gate, bool slide) noexcept;
+    void playHeld(const BassParams& p, double until, ModuleHost& host) noexcept;
     /** BassModule.play (times in engine seconds). */
     void play(const BassParams& p, double time, double midi, double vel, double dur, bool slide, bool accent,
               double now) noexcept;
@@ -105,6 +110,12 @@ public:
 
 private:
     BassVoice* live(BassVoice* v, uint64_t serial) const noexcept { return v && v->active && v->serial == serial ? v : nullptr; }
+    static constexpr int kHeld = 32;
+    struct Mark { double on = 0, off = 0; bool slide = false; };
+    NoteEvent held[kHeld] {};
+    Mark marks[kHeld] {};
+    int nHeld = 0, nMarks = 0;
+    void sound(const BassParams& p, const NoteEvent& ev, double now, ModuleHost& host) noexcept;
     void release(BassVoice& v, double t) noexcept;
     void stopAt(BassVoice& v, double t) noexcept;
     void cut(BassVoice& v, double t) noexcept; // the next note takes over

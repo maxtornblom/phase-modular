@@ -134,6 +134,7 @@ if(PHASE_CORE_TESTS)
     tests/test_shapers.cpp
     tests/test_filters2.cpp
     tests/test_mixers.cpp
+    tests/test_more_jacks.cpp
     tests/test_sequencers2.cpp
     tests/test_sequencers3.cpp
     tests/test_mixer_acid.cpp

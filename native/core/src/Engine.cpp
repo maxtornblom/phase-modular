@@ -227,7 +227,7 @@ uint8_t noteSrcPort(ModuleType t, std::string_view port)
 {
     if (t == ModuleType::sequencer) return port == "cv" ? 1 : port == "gate" ? 2 : 0;
     if (t == ModuleType::drumseq) return port == "acc" ? (uint8_t) kDrumLanes : (uint8_t) std::clamp(portIndex(t, port) - 2, 0, kDrumLanes - 1);
-    if (t == ModuleType::euclid) return port == "inv" ? 1 : 0;
+    if (t == ModuleType::euclid) return port == "inv" ? 1 : port == "acc" ? 2 : 0;
     if (t == ModuleType::random) return port == "gate" ? 1 : 0;
     if (t == ModuleType::acidseq || t == ModuleType::chordarp || t == ModuleType::chanceseq || t == ModuleType::stepseq || t == ModuleType::seq16
         || t == ModuleType::sliderseq || t == ModuleType::metroseq)
@@ -342,6 +342,7 @@ int extraAudioOut(ModuleType t, const std::string& port) noexcept
         if (port == "tri") return 1;
         if (port == "saw") return 2;
         if (port == "sqr") return 3;
+        if (port == "subout") return 4;
     }
     return -1;
 }
@@ -2089,7 +2090,9 @@ struct Engine::Impl final : ModuleHost
                 if (b.type == ModuleType::perc4 && c.to.port.size() == 5 && c.to.port.rfind("trig", 0) == 0) dst = (uint8_t) (kNoteDstTrig1 + (c.to.port[4] - '1'));
                 if (c.to.port == "key") dst = kNoteDstKey;                                   // acid seq / chord arp KEY
                 if (c.to.port == "voct" && b.kind != NodeKind::vco) dst = kNoteDstVoct;     // drum voices / perc4 V/OCT
-                if (c.to.port == "acc" && b.type != ModuleType::acid) dst = kNoteDstAcc;      // drum voices / fracture ACC
+                if (c.to.port == "acc") dst = kNoteDstAcc;                                   // drum voices / fracture / acid ACC
+                if (acid && c.to.port == "slide") dst = kNoteDstTrig1;
+                if (acid && (c.to.port == "acc" || c.to.port == "slide")) b.marksCabled = true;
                 if (c.to.port == "choke") dst = kNoteDstChoke;
                 if (b.type == ModuleType::quantizer && c.to.port == "trig") dst = kNoteDstTrig, b.quantParams->trigCabled = true;
                 if (b.type == ModuleType::harmony && c.to.port.size() == 4 && c.to.port.rfind("hin", 0) == 0) dst = (uint8_t) (kNoteDstTrig1 + (c.to.port[3] - '1')); // IN 1..4
@@ -2114,7 +2117,7 @@ struct Engine::Impl final : ModuleHost
             {
                 const auto tk = taps.find(c.from.module + "\n" + c.from.port);
                 const int src = tk == taps.end() ? ia->second : tk->second; // an extra output plays from its tap
-                if ((b.type == ModuleType::ringmod && c.to.port == "y") || (b.type == ModuleType::duck && c.to.port == "sc") || (b.type == ModuleType::noise && c.to.port == "in")
+                if ((b.type == ModuleType::ringmod && c.to.port == "y") || ((b.type == ModuleType::duck || b.type == ModuleType::compressor) && c.to.port == "sc") || (b.type == ModuleType::noise && c.to.port == "in")
                     || (b.type == ModuleType::multifold && c.to.port == "in2") || ((b.type == ModuleType::morphxy || b.type == ModuleType::sieve) && c.to.port == "inr")
                     || (b.type == ModuleType::xmod && c.to.port == "mod") || (b.plug && c.to.port != "in"))
                 { // a second audio input (ringmod Y, duck SC): summed on its own
@@ -2924,6 +2927,9 @@ struct Engine::Impl final : ModuleHost
                 [this](int64_t g, double time, double dur) { step(g, time, dur); });
             deliverGates(timeOf(frame + n) - 0.5 * dt); // the rest of this chunk, before anything renders
         }
+        if (current)
+            for (CompiledModule& m : current->modules)
+                if (m.marksCabled && m.bass) m.bass->playHeld(*m.bassParams, timeOf(frame + n) - 0.5 * dt, *this);
         flushNotes(frame + n, callStart, notes);
 
         std::memset(mixL, 0, sizeof(float) * (size_t) n);
@@ -3171,15 +3177,28 @@ struct Engine::Impl final : ModuleHost
                         m.bitcrusher->process(m.buf, n, grid, frame, modSum(G, m, ModPort::cvA, cut, n), modSum(G, m, ModPort::cvB, pitch, n));
                         break;
                     case NodeKind::compressor:
+                    {
+                        const float* key = nullptr;
+                        if (!m.sideInputs.empty()) // SC: this decides how far it turns down
+                        {
+                            std::memset(side, 0, sizeof(float) * (size_t) n);
+                            for (int s : m.sideInputs)
+                            {
+                                const float* in = G.modules[(size_t) s].buf;
+                                for (int i = 0; i < n; ++i) side[i] += in[i];
+                            }
+                            key = side;
+                        }
                         if (m.stereoOut && !m.carried)
                         {
                             sumInputsStereo(G, m, n);
-                            m.compressor->processStereo(m.buf, m.bufR, n, grid, frame);
+                            m.compressor->processStereo(m.buf, m.bufR, n, grid, frame, key);
                             break;
                         }
                         sumInputs(G, m, n);
-                        m.compressor->process(m.buf, n, grid, frame);
+                        m.compressor->process(m.buf, n, grid, frame, key);
                         break;
+                    }
                     case NodeKind::tone:
                         if (!m.sideInputs.empty()) // noise IN: the S&H source
                         {

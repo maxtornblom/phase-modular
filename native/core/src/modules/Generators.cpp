@@ -37,6 +37,9 @@ void EuclidState::onClock(const EuclidParams& p, const Tick& tick, ModuleHost& h
     {
         if (rng.next() >= p.prob) return; // (drawn on hits only)
         host.emitNotePort(handle, 0, ev); // TRIG
+        bool first = true;
+        for (int i = 0; i < s && first; ++i) first = !hit(p, i);
+        if (first) host.emitNotePort(handle, 2, ev); // ACC: the first hit of the round
         host.activity(handle, ev.time, (float) s);
     }
     else host.emitNotePort(handle, 1, ev); // INV

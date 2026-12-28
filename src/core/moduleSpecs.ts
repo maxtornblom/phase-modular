@@ -467,7 +467,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     category: 'effect',
     color: '#8ecae6',
     width: 230,
-    ports: [audioIn, audioOut, ...lrOuts, { id: 'gr', label: 'GR', type: 'mod', dir: 'out', aux: true }],
+    ports: [audioIn, { id: 'sc', label: 'SC', type: 'audio', dir: 'in', aux: true }, audioOut, ...lrOuts, { id: 'gr', label: 'GR', type: 'mod', dir: 'out', aux: true }],
     params: [
       knob('threshold', 'THRESH', -60, 0, -18, { unit: 'dB' }),
       knob('ratio', 'RATIO', 1, 20, 4),
@@ -869,7 +869,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     color: '#e0a458',
     width: 250,
     ports: [noteIn, { id: 'pitch', label: 'FM', type: 'mod', dir: 'in' }, { id: 'pwm', label: 'PWM', type: 'mod', dir: 'in' }, { id: 'sync', label: 'SYNC', type: 'audio', dir: 'in', aux: true }, audioOut,
-      ...(['sin', 'tri', 'saw', 'sqr'] as const).map((id): PortDef => ({ id, label: id.toUpperCase(), type: 'audio', dir: 'out' }))],
+      ...(['sin', 'tri', 'saw', 'sqr'] as const).map((id): PortDef => ({ id, label: id.toUpperCase(), type: 'audio', dir: 'out' })), { id: 'subout', label: 'SUB', type: 'audio', dir: 'out', aux: true }],
     params: [
       knob('coarse', 'COARSE', -24, 24, 0, { int: true }),
       sel('wave', 'WAVE', optsL(['sine', 'Sine'], ['triangle', 'Tri'], ['saw', 'Saw'], ['square', 'Sqr']), 'saw'),
@@ -920,7 +920,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     category: 'source',
     color: '#ffd166',
     width: 250,
-    ports: [clkIn, rstIn, gateOut('hit', 'TRIG'), gateOut('inv', 'INV')],
+    ports: [clkIn, rstIn, gateOut('hit', 'TRIG'), gateOut('inv', 'INV'), { ...gateOut('acc', 'ACC'), aux: true }],
     params: [
       knob('pulses', 'PULSES', 0, 16, 3, { int: true }),
       knob('steps', 'STEPS', 1, 16, 8, { int: true }),
@@ -1524,7 +1524,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     category: 'source',
     color: '#ff9a3c',
     width: 300,
-    ports: [{ id: 'gate', label: 'GATE', type: 'gate', dir: 'in' }, { id: 'cv', label: 'PITCH', type: 'note', dir: 'in' }, cutMod, audioOut],
+    ports: [{ id: 'gate', label: 'GATE', type: 'gate', dir: 'in' }, { id: 'cv', label: 'PITCH', type: 'note', dir: 'in' }, cutMod, { id: 'acc', label: 'ACC', type: 'gate', dir: 'in', aux: true }, { id: 'slide', label: 'SLIDE', type: 'gate', dir: 'in', aux: true }, audioOut],
     params: [
       sel('wave', 'WAVE', optsL(['saw', 'Saw'], ['square', 'Sqr']), 'saw'),
       knob('cutoff', 'CUTOFF', 40, 8000, 600, { curve: 'exp', unit: 'Hz' }),

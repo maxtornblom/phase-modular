@@ -55,14 +55,45 @@ void BassState::onClock(const BassParams& p, const Harmony& h, const Tick& tick,
     host.activity(handle, hz.time, (float) s);
 }
 
-void BassState::onNote(const BassParams& p, const NoteEvent& ev, ModuleHost& host) noexcept
+void BassState::onNote(const BassParams& p, const NoteEvent& ev, ModuleHost& host) noexcept { sound(p, ev, host.now(), host); }
+
+void BassState::sound(const BassParams& p, const NoteEvent& ev, double now, ModuleHost& host) noexcept
 {
     NoteEvent e = ev;
     e.midi = ev.midi + 12 * (p.octave - 1);
-    play(p, e.time, e.midi, e.vel, e.dur, e.slide, e.accent, host.now());
+    play(p, e.time, e.midi, e.vel, e.dur, e.slide, e.accent, now);
     host.note(handle, e.time, (uint8_t) std::clamp(std::round(e.midi), 0.0, 127.0), (float) e.vel, (float) e.dur);
     host.emitNote(handle, e);
     host.activity(handle, ev.time, -1);
+}
+
+void BassState::hold(const NoteEvent& ev) noexcept
+{
+    if (nHeld == kHeld) std::move(held + 1, held + kHeld, held), --nHeld;
+    queueInsert(held, nHeld, ev, &NoteEvent::time);
+}
+
+void BassState::mark(const NoteEvent& gate, bool slide) noexcept
+{
+    if (nMarks == kHeld) std::move(marks + 1, marks + kHeld, marks), --nMarks;
+    queueInsert(marks, nMarks, Mark { gate.time, gate.time + std::max(0.002, gate.dur), slide }, &Mark::on);
+}
+
+void BassState::playHeld(const BassParams& p, double until, ModuleHost& host) noexcept
+{
+    int k = 0;
+    for (; k < nHeld && held[k].time < until; ++k)
+    {
+        NoteEvent ev = held[k];
+        for (int m = 0; m < nMarks; ++m)
+            if (marks[m].on < ev.time + 0.001 && marks[m].off > ev.time + 0.0005) (marks[m].slide ? ev.slide : ev.accent) = true;
+        sound(p, ev, std::max(ev.time, host.now()), host); // (its own time, not that of the chunk: the same at every block size)
+    }
+    if (k) std::move(held + k, held + nHeld, held), nHeld -= k;
+    int left = 0;
+    for (int m = 0; m < nMarks; ++m)
+        if (marks[m].off > until - 0.05) marks[left++] = marks[m];
+    nMarks = left;
 }
 
 void BassState::stopAt(BassVoice& v, double t) noexcept
@@ -207,6 +238,7 @@ void BassState::render(const BassParams& p, float* out, int count, const TimeGri
 
 void BassState::stopVoices(double now) noexcept
 {
+    nHeld = nMarks = 0;
     nowT = now;
     pool.forEachActive([&](BassVoice& v) {
         if (v.start > now)

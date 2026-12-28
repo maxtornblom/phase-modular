@@ -37,7 +37,7 @@ describe('modular specs', () => {
       expect(ports(t, 'out')).toEqual(['out']);
     }
     expect(ports('mixer', 'in')).toEqual(['in1', 'in2', 'in3', 'in4', 'in5', 'in6']);
-    expect(ports('acid', 'in')).toEqual(['gate', 'cv', 'cut']);
+    expect(ports('acid', 'in')).toEqual(['gate', 'cv', 'cut', 'acc', 'slide']);
     expect(SPECS.clock.params.map((p) => p.id)).toEqual(['rate', 'run', 'resetEvery']);
     expect(SPECS.mixer.params.map((p) => p.id)).toEqual(['level1', 'level2', 'level3', 'level4', 'level5', 'level6', 'master', 'pan1', 'pan2', 'pan3', 'pan4', 'pan5', 'pan6', 'part']);
     expect(SPECS.acid.params.map((p) => p.id)).toEqual(['wave', 'cutoff', 'res', 'envAmt', 'decay', 'drive', 'glide', 'tune', 'sub', 'accent', 'accdec', 'vcadec', 'tracking', 'filterfm', 'fsweep', 'accsweep', 'muffler', 'softatk', 'level', 'pan']);

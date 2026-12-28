@@ -25,8 +25,12 @@ void NoteRouter::emit(CompiledGraph& g, uint32_t fromHandle, uint8_t srcPort, co
         {
             // acid: events on `gate` play; events on `cv` play only while `gate` is unpatched (every event
             // carries its own pitch, so a sequencer's cv + gate pair plays each note once)
-            if (d.bass && (r.dstPort == kNoteDstGate || (r.dstPort == kNoteDstCv && !d.gateCabled)))
-                d.bass->onNote(*d.bassParams, ev, host);
+            if (d.bass && (r.dstPort == kNoteDstAcc || r.dstPort == kNoteDstTrig1)) d.bass->mark(ev, r.dstPort == kNoteDstTrig1);
+            else if (d.bass && (r.dstPort == kNoteDstGate || (r.dstPort == kNoteDstCv && !d.gateCabled)))
+            {
+                if (d.marksCabled) d.bass->hold(ev);
+                else d.bass->onNote(*d.bassParams, ev, host);
+            }
         }
         else if (d.bass) d.bass->onNote(*d.bassParams, ev, host);
         else if (d.lead) d.lead->onNote(*d.leadParams, ev, host);

@@ -51,7 +51,7 @@ const DRUM_SEQ_OUTS = '| bd@4 sd@5 cp@6 ch@7 oh@8 pc@9 acc@10';
 const D: Partial<Record<ModuleType, Def>> = {
   // sequencers, clocks
   clock: { n: 4, d: '{_bpm} BPM', rows: ['*_bpm@0.3 run@2 _swing@3', 'rate@2 resetEvery@3'], jacks: ['| s16 s8 s4 bar', '| t16 t8 bar2 bar4', '| rst out'] },
-  euclid: { n: 3, widget: ['euclid', 44], rows: ['steps pulses rotate', 'prob@0'], jacks: ['clk rst', '| hit inv'] },
+  euclid: { n: 3, widget: ['euclid', 44], rows: ['steps pulses rotate', 'prob@0'], jacks: ['clk rst', '| hit inv acc'] },
   random: { n: 3, d: 'LEN {length}', rows: ['change range gatePct', 'length octave quant'], jacks: ['clk rst', '| cv gate smth'] },
   chanceseq: { title: 'maybe seq', n: 4, d: 'LOOP {loop} %  ·  {chanceScale}', rows: ['loop length tbias jitter', 'xspread xbias chanceScale'], jacks: ['clk | t1@1 t2@2 t3@3', 'rst | x1@1 x2@2 x3@3'] },
   randmem: { title: 'memory dice', n: 7, d: '{tmode}  ·  {rscale}', rows: ['rmrate tbias jitter tmode trange memory length', 'xspread xbias rsteps xrange rscale xmode gwidth'], jacks: ['tclk xclk rmratecv rmbiascv rmsprcv rmstpcv rmmemcv', '| t1 t2 t3 x1 x2 x3 ry', '| xm1@3 xm2@4 xm3@5'] },
@@ -67,7 +67,7 @@ const D: Partial<Record<ModuleType, Def>> = {
   metroseq: { title: 'stage seq', n: 5, rows: ['stages gatelen octave'], from: 318, jacks: ['clk rst | cv@2 gate@3 stage@4'] },
   harmony: { n: 9, d: '{hkey} {hscale}  ·  {hbars} BAR/CHORD  ·  {hcolor}', rows: ['hkey@5 hscale@6 hbars@7 hlen@8', 'hpush@5 hcolor@6 hbassin@7 hlead@8'], jacks: ['| hout1@5 hout2@6 hout3@7 hout4@8', 'hin1 hin2 hin3 hin4 | hroot@5 h3rd@6 h5th@7 h7th@8', 'clk rst | hbass@5 hchg@6'] },
   // sound sources
-  vco: { n: 5, rows: ['*coarse@0.4 fine@2 glide@3 age@4', 'wave +pw@1 linfm@2 +fm@3 level@4'], jacks: ['note ~pw:pwm sync@2 ~fm:pitch', '| sin tri saw sqr out'] },
+  vco: { n: 6, rows: ['*coarse@0.4 fine@2.5 glide@3.75 age@5', 'wave +pw@1.25 linfm@2.5 +fm@3.75 level@5'], jacks: ['note ~pw:pwm sync@2.5 ~fm:pitch', '| subout sin tri saw sqr out'] },
   osc: { title: 'oscillator', n: 2, p: 80, d: '{wave}  {freq}', rows: ['*freq@0.5', 'fine level', 'wave@0.5'], jacks: ['pitch | out@1'] },
   noise: { n: 3, d: '{colour}', widget: ['shape', 86], at: '*tone@56,210 colour@126,227 level@174,227', jacks: ['in trig cut', '| white pink red', '| sh@1 out@2'] },
   drone: { n: 3, d: '{interval}  ·  {wave}', widget: ['shape', 90], at: '*cutoff@62,229 interval@150,196 octave@150,266 wave@40,344 detune@100,344 level@160,344', jacks: ['cut | out@2'] },
@@ -140,7 +140,7 @@ const D: Partial<Record<ModuleType, Def>> = {
   tremolo: { n: 2, p: 80, widget: ['shape', 100], at: '*depth@48,236 +rate@122,245', jacks: ['in', '| out l@0.5 r@1'] },
   width: { n: 3, d: '{width} %  ·  <{bassHz} MONO', rows: ['*width@1', 'haas@0 bassHz@2'], jacks: ['in', '| out l r'] },
   eq: { n: 4, widget: ['eq', 72], rows: ['low@0.5 mid@1.5 high@2.5', 'lowfreq@0.5 freq@1.5 highfreq@2.5', 'lowcut@0.5 q@1.5 highcut@2.5'], jacks: ['in | out@1 l@2 r@3'] },
-  compressor: { n: 5, widget: ['reduction', 100], at: '*threshold@70,239 ratio@160,206 knee@220,206 makeup@280,206 attack@160,280 release@220,280 cmix@280,280', jacks: ['in', '| gr@1 out@2 l@3 r@4'] },
+  compressor: { n: 5, widget: ['reduction', 100], at: '*threshold@70,239 ratio@160,206 knee@220,206 makeup@280,206 attack@160,280 release@220,280 cmix@280,280', jacks: ['in sc', '| gr@1 out@2 l@3 r@4'] },
   duck: { n: 4, d: '{every}  ·  -{depth} %', widget: ['shape', 100], at: '*depth@70,239 release@160,206 shape@220,206 every@160,280 thresh@220,280', jacks: ['in sc trig', '| env out l r'] },
   transient: { n: 2, p: 80, rows: ['+attack +sustain', 'speed outdb'], jacks: ['in', '| out l@0.5 r@1'] },
   hertz: { title: 'hertz shift', n: 5, d: 'SHIFT {shift}', rows: ['ingain *shift@2 feedback@4', 'dry up down lin@4'], jacks: ['in octcv shiftcv', '| out upout downout sinout cosout'] },
@@ -286,7 +286,7 @@ const OWN: Partial<Record<ModuleType, PanelFace>> = {
       softatk: dial(59, 314, 16), vcadec: dial(131, 314, 16), accdec: dial(203, 314, 16), fsweep: dial(59, 382, 16), muffler: dial(131, 382, 16), accsweep: dial(203, 382, 16),
       glide: dial(349, 314, 16), filterfm: dial(421, 314, 16), tracking: dial(493, 314, 16), wave: { x: 349, y: 382, r: 16, k: 'wave' }, sub: dial(421, 382, 16), level: dial(493, 382, 16),
     },
-    jacks: { cv: [95, 446], gate: [167, 446], cut: [276, 446], out: [493, 446] },
+    jacks: { cv: [59, 446], gate: [131, 446], acc: [203, 446], cut: [276, 446], slide: [349, 446], out: [493, 446] },
   }, 4),
   acidseq: moved({
     width: 640, title: 'acid seq', dark: true, plate: null, lines: [], rule: 0, display: '', caption: '', banks: null,

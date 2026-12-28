@@ -26,7 +26,7 @@ void CompressorState::adopt(const CompressorParams& p, double now) noexcept
     makeup.setTargetAtTime(g, now, 0.015);
 }
 
-void CompressorState::process(float* buf, int count, const TimeGrid& grid, int64_t f0) noexcept
+void CompressorState::process(float* buf, int count, const TimeGrid& grid, int64_t f0, const float* key) noexcept
 {
     if (sr != grid.sr)
     {
@@ -50,7 +50,7 @@ void CompressorState::process(float* buf, int count, const TimeGrid& grid, int64
                         (float) release.foldValueAt(t) };
         }
         const int n = std::min(count - done, comp.framesToQuantumEnd());
-        comp.process(buf + done, buf + done, n, quantum);
+        comp.process(buf + done, buf + done, n, quantum, key ? key + done : nullptr);
         done += n;
     }
     for (int i = 0; i < count; ++i) buf[i] *= mb[i];
@@ -60,7 +60,7 @@ void CompressorState::process(float* buf, int count, const TimeGrid& grid, int64
     reductionDb.store(comp.reduction(), std::memory_order_relaxed);
 }
 
-void CompressorState::processStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0) noexcept
+void CompressorState::processStereo(float* l, float* r, int count, const TimeGrid& grid, int64_t f0, const float* key) noexcept
 {
     if (sr != grid.sr)
     {
@@ -85,7 +85,7 @@ void CompressorState::processStereo(float* l, float* r, int count, const TimeGri
                         (float) release.foldValueAt(t) };
         }
         const int n = std::min(count - done, comp.framesToQuantumEnd());
-        comp.processStereo(l + done, r + done, l + done, r + done, n, quantum);
+        comp.processStereo(l + done, r + done, l + done, r + done, n, quantum, key ? key + done : nullptr);
         done += n;
     }
     for (int i = 0; i < count; ++i) l[i] *= mb[i];

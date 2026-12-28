@@ -65,13 +65,14 @@ public:
      * Renders `count` frames. Calls may split quanta anywhere: `p` is latched at each quantum start, the envelope
      * rate at each division start, and reduction() updates at each quantum end.
      */
-    void process(const float* in, float* out, int count, const CompressorParams& p) noexcept
+    /** `key`: what the detector hears instead of the input (a sidechain), or nullptr. */
+    void process(const float* in, float* out, int count, const CompressorParams& p, const float* key = nullptr) noexcept
     {
         for (int i = 0; i < count; ++i)
         {
             if (pos == 0) beginQuantum(p);
             if (pos % kDivision == 0) beginDivision();
-            out[i] = tick(in[i]);
+            out[i] = tick(in[i], key ? std::fabs(key[i]) : std::fabs(in[i]));
             if (++pos % kDivision == 0)
             {
                 detectorAverage = flushDenormal(detectorAverage);
@@ -87,13 +88,13 @@ public:
 
     /** Linked stereo: as process(), one detector over max(|L|, |R|) and one gain applied to both channels. */
     void processStereo(const float* inL, const float* inR, float* outL, float* outR, int count,
-                       const CompressorParams& p) noexcept
+                       const CompressorParams& p, const float* key = nullptr) noexcept
     {
         for (int i = 0; i < count; ++i)
         {
             if (pos == 0) beginQuantum(p);
             if (pos % kDivision == 0) beginDivision();
-            tickStereo(inL[i], inR[i], outL[i], outR[i]);
+            tickStereo(inL[i], inR[i], outL[i], outR[i], key ? std::fabs(key[i]) : std::max(std::fabs(inL[i]), std::fabs(inR[i])));
             if (++pos % kDivision == 0)
             {
                 detectorAverage = flushDenormal(detectorAverage);
@@ -208,10 +209,9 @@ private:
         }
     }
 
-    float tick(float x) noexcept
+    float tick(float x, float absIn) noexcept
     {
         preDelay[(size_t) writeIndex] = x;
-        const float absIn = x > 0 ? x : -x;
         const float shaped = saturate(absIn, k);
         const float attenuation = absIn <= 0.0001f ? 1 : shaped / absIn;
         const float attenuationDb = std::max(2.0f, -linearToDb(attenuation));
@@ -236,13 +236,10 @@ private:
     }
 
     // tick() with a second delay line and the max-abs detector (Chromium's multi-channel path).
-    void tickStereo(float xL, float xR, float& yL, float& yR) noexcept
+    void tickStereo(float xL, float xR, float& yL, float& yR, float absIn) noexcept
     {
         preDelay[(size_t) writeIndex] = xL;
         preDelayR[(size_t) writeIndex] = xR;
-        const float absL = xL > 0 ? xL : -xL;
-        const float absR = xR > 0 ? xR : -xR;
-        const float absIn = absR > absL ? absR : absL;
         const float shaped = saturate(absIn, k);
         const float attenuation = absIn <= 0.0001f ? 1 : shaped / absIn;
         const float attenuationDb = std::max(2.0f, -linearToDb(attenuation));

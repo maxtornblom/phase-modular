@@ -39,7 +39,7 @@ public:
      *  `sync` may be `out` (each sample is read before it is written). */
     void render(const VcoParams& p, float* out, int count, const TimeGrid& grid, int64_t f0, const float* pitchCents, const float* pwm,
                 const float* sync = nullptr) noexcept;
-    /** The last render's waves for the separate outputs: 0 sine, 1 triangle, 2 saw, 3 square (x LEVEL). */
+    /** The last render's waves for the separate outputs: 0 sine, 1 triangle, 2 saw, 3 square, 4 a square an octave down (x LEVEL). */
     const float* wave(int k) const noexcept { return waves[k]; }
 
 private:
@@ -51,7 +51,8 @@ private:
     double target = 48, cur = 48;
     double phase = 0;
     float prevSync = 0;
-    float waves[4][kChunk] {};
+    float waves[5][kChunk] {};
+    bool odd = false; // SUB: which half of its wave (it turns each time the wave comes round)
 };
 
 struct AdsrParams

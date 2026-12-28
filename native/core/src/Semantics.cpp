@@ -35,7 +35,7 @@ constexpr PortDef pStereoMix[] = { { "in1l", S::audio, D::in }, { "in1r", S::aud
 constexpr PortDef pOneKnob[] = { { "turncv", S::mod, D::in }, { "out", S::mod, D::out }, { "b", S::mod, D::out }, { "c", S::mod, D::out }, { "d", S::mod, D::out } };
 constexpr PortDef pMixer[] = { { "in1", S::audio, D::in }, { "in2", S::audio, D::in }, { "in3", S::audio, D::in },
                                { "in4", S::audio, D::in }, { "in5", S::audio, D::in }, { "in6", S::audio, D::in }, audioOut };
-constexpr PortDef pAcid[] = { { "gate", S::gate, D::in }, { "cv", S::note, D::in }, cutMod, audioOut };
+constexpr PortDef pAcid[] = { { "gate", S::gate, D::in }, { "cv", S::note, D::in }, cutMod, { "acc", S::gate, D::in }, { "slide", S::gate, D::in }, audioOut };
 constexpr PortDef pDrums[] = { clkIn, { "trig", S::note, D::in }, audioOut };
 constexpr PortDef pBass[] = { clkIn, noteIn, cutMod, audioOut, noteOut };
 constexpr PortDef pLead[] = { clkIn, noteIn, cutMod, { "pitch", S::mod, D::in }, audioOut, noteOut };
@@ -54,14 +54,14 @@ constexpr PortDef pLowpass[] = { audioIn, cutMod, audioOut, { "bp", S::audio, D:
 constexpr PortDef pNoise[] = { cutMod, audioOut, { "white", S::audio, D::out }, { "pink", S::audio, D::out }, { "red", S::audio, D::out }, { "in", S::audio, D::in }, { "trig", S::gate, D::in }, { "sh", S::mod, D::out } };
 constexpr PortDef pRing[] = { audioIn, { "y", S::audio, D::in }, audioOut, { "rect", S::audio, D::out } };
 constexpr PortDef pDuck[] = { audioIn, { "sc", S::audio, D::in }, { "trig", S::gate, D::in }, audioOut, lOut, rOut, { "env", S::mod, D::out } };
-constexpr PortDef pComp[] = { audioIn, audioOut, lOut, rOut, { "gr", S::mod, D::out } };
+constexpr PortDef pComp[] = { audioIn, { "sc", S::audio, D::in }, audioOut, lOut, rOut, { "gr", S::mod, D::out } };
 constexpr PortDef pFilter[] = { audioIn, cutMod, audioOut, { "cv2", S::mod, D::in }, { "cv3", S::mod, D::in } };
 constexpr PortDef pTone[] = { cutMod, audioOut };                         // noise, drone
 constexpr PortDef pOsc[] = { { "pitch", S::mod, D::in }, audioOut };
 constexpr PortDef pVco[] = { { "note", S::note, D::in }, { "pitch", S::mod, D::in }, { "pwm", S::mod, D::in }, { "sync", S::audio, D::in }, audioOut,
-                             { "sin", S::audio, D::out }, { "tri", S::audio, D::out }, { "saw", S::audio, D::out }, { "sqr", S::audio, D::out } };
+                             { "sin", S::audio, D::out }, { "tri", S::audio, D::out }, { "saw", S::audio, D::out }, { "sqr", S::audio, D::out }, { "subout", S::audio, D::out } };
 constexpr PortDef pVca[] = { audioIn, { "amp", S::mod, D::in }, { "amp2", S::mod, D::in }, audioOut };
-constexpr PortDef pEuclid[] = { clkIn, rstIn, { "hit", S::gate, D::out }, { "inv", S::gate, D::out } };
+constexpr PortDef pEuclid[] = { clkIn, rstIn, { "hit", S::gate, D::out }, { "inv", S::gate, D::out }, { "acc", S::gate, D::out } };
 constexpr PortDef pRandom[] = { clkIn, rstIn, { "cv", S::note, D::out }, { "gate", S::gate, D::out }, { "smth", S::mod, D::out } };
 constexpr PortDef pAcidSeq[] = { clkIn, rstIn, { "cv", S::note, D::out }, { "gate", S::gate, D::out }, { "acc", S::gate, D::out }, { "slide", S::gate, D::out }, { "key", S::note, D::in } };
 constexpr PortDef pChordArp[] = { clkIn, rstIn, { "cv", S::note, D::out }, { "gate", S::gate, D::out }, { "c1", S::note, D::out }, { "c2", S::note, D::out },

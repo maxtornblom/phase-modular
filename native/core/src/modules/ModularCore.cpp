@@ -62,7 +62,7 @@ void VcoState::render(const VcoParams& p, float* out, int count, const TimeGrid&
         }
         if (p.noteConnected && !started)
         {
-            out[i] = waves[0][i] = waves[1][i] = waves[2][i] = waves[3][i] = 0;
+            out[i] = waves[0][i] = waves[1][i] = waves[2][i] = waves[3][i] = waves[4][i] = 0;
             continue;
         }
         cur += (target - cur) * glideK;
@@ -79,8 +79,10 @@ void VcoState::render(const VcoParams& p, float* out, int count, const TimeGrid&
         const double w[4] = { std::sin(2 * std::numbers::pi * phase), 2 * std::fabs(2 * phase - 1) - 1, 2 * phase - 1 - blep(phase, adt),
                               (phase < pw ? 1.0 : -1.0) + blep(phase, adt) - blep(t2, adt) };
         for (int k = 0; k < 4; ++k) waves[k][i] = (float) (w[k] * p.level);
+        const double sub = 0.5 * (phase + odd), sub2 = sub < 0.5 ? sub + 0.5 : sub - 0.5;
+        waves[4][i] = (float) (((odd ? -1.0 : 1.0) + blep(sub, adt / 2) - blep(sub2, adt / 2)) * p.level);
         phase += dt;
-        phase -= std::floor(phase);
+        if (const double turns = std::floor(phase); turns != 0) phase -= turns, odd = !odd;
         out[i] = waves[(int) p.wave][i];
     }
 }
