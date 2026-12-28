@@ -72,6 +72,8 @@ function multiseqTrackParams(t: string): ParamDef[] {
 }
 const lrOuts: PortDef[] = [{ id: 'l', label: 'L', type: 'audio', dir: 'out', aux: true }, { id: 'r', label: 'R', type: 'audio', dir: 'out', aux: true }];
 
+/** What ROBOT TALK can say (PlugSpeech.cpp has the sounds of each word, in the same order). */
+export const ROBOT_WORDS = optsL(['one', 'One'], ['two', 'Two'], ['three', 'Three'], ['four', 'Four'], ['five', 'Five'], ['six', 'Six'], ['seven', 'Seven'], ['eight', 'Eight'], ['yes', 'Yes'], ['no', 'No'], ['go', 'Go'], ['stop', 'Stop'], ['hello', 'Hello'], ['we', 'We'], ['you', 'You'], ['are', 'Are'], ['the', 'The'], ['and', 'And'], ['robot', 'Robot'], ['machine', 'Machine'], ['human', 'Human'], ['computer', 'Computer'], ['music', 'Music'], ['dance', 'Dance'], ['move', 'Move'], ['rhythm', 'Rhythm'], ['sound', 'Sound'], ['body', 'Body'], ['electric', 'Electric'], ['energy', 'Energy'], ['system', 'System'], ['future', 'Future'], ['night', 'Night'], ['light', 'Light'], ['time', 'Time'], ['space', 'Space']);
 const SEND_STEPS = Array.from({ length: 16 }, (_, i) => i + 1);
 
 const waves = optsL(['saw', 'Saw'], ['square', 'Sqr'], ['triangle', 'Tri'], ['sine', 'Sine']);
@@ -1719,6 +1721,17 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     ],
     description: 'Brings four stereo sounds together and keeps left and right apart. With a cable in one of the two jacks only, that sound goes to both sides.',
   },
+  robottalk: {
+    type: 'robottalk', label: 'Robot Talk', short: 'TLK', category: 'source', color: '#e0a458', width: 300,
+    ports: [noteIn, { ...gateIn, id: 'say', label: 'SAY' }, modIn('wordcv', 'WORD'), modIn('headcv', 'HEAD'), audioOut, { ...gateOut('done', 'DONE'), aux: true }],
+    params: [
+      ...(['music', 'machine', 'dance', 'energy'] as const).map((w, i) => sel(`word${i + 1}`, `WORD ${i + 1}`, ROBOT_WORDS, w)),
+      sel('worder', 'ORDER', optsL(['next', 'Next'], ['random', 'Random'], ['first', 'First']), 'next'),
+      knob('tspeed', 'SPEED', 0.4, 2.5, 1, { curve: 'exp' }), knob('head', 'HEAD', 0, 1, 0.5), knob('lilt', 'LILT', 0, 1, 0.3), knob('hoarse', 'HOARSE', 0, 1, 0), knob('mellow', 'MELLOW', 0, 1, 0),
+      knob('vtune', 'TUNE', -24, 24, 0, { int: true }), tog('sing', 'SING', false), level,
+    ],
+    description: 'A robot that speaks. Choose four words; each note or gate says the next one, at the pitch of the note.',
+  },
   oneknob: {
     type: 'oneknob', label: 'One Knob', short: 'ONE', category: 'utility', color: '#b388ff', width: 150,
     ports: [modIn('turncv', 'TURN'), modOut('out', 'A'), modOut('b', 'B'), modOut('c', 'C'), modOut('d', 'D')],
@@ -1852,7 +1865,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
   },
 };
 
-export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'risefall', 'roamer', 'oneknob', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair', 'howl', 'chimebox', 'threemoons'];
+export const SOURCE_TYPES: ModuleType[] = ['clock', 'drums', 'bass', 'lead', 'pad', 'sequencer', 'lfo', 'noise', 'osc', 'drone', 'drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'acid', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'risefall', 'roamer', 'oneknob', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair', 'howl', 'robottalk', 'chimebox', 'threemoons'];
 export const EFFECT_TYPES: ModuleType[] = ['reverb', 'delay', 'chorus', 'flanger', 'distortion', 'lowpass', 'highpass', 'compressor', 'bitcrusher', 'fold', 'eq', 'duck', 'tremolo', 'ringmod', 'transient', 'mixer', 'mix8', 'mix16', 'stereomix', 'width', 'vca', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'voiceprint', 'stairwell', 'frost', 'bigair', 'pitchdust', 'warmwash', 'roundtape', 'binder', 'cloudlab', 'stumble', 'sendsteps'];
 
 export function defaultParams(type: ModuleType): Record<string, ParamValue> {

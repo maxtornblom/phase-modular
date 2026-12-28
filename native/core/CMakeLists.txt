@@ -63,6 +63,7 @@ add_library(phase_core STATIC
   src/modules/PlugHits.cpp
   src/modules/PlugTape.cpp
   src/modules/PlugLab.cpp
+  src/modules/PlugSpeech.cpp
   src/modules/Sequencers2.cpp
   src/modules/Sequencers3.cpp
   src/modules/ToneGen.cpp
@@ -135,6 +136,7 @@ if(PHASE_CORE_TESTS)
     tests/test_filters2.cpp
     tests/test_mixers.cpp
     tests/test_more_jacks.cpp
+    tests/test_robot_talk.cpp
     tests/test_sequencers2.cpp
     tests/test_sequencers3.cpp
     tests/test_mixer_acid.cpp

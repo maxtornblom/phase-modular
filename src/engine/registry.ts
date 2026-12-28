@@ -8,7 +8,7 @@ import { LeadModule } from './modules/lead';
 import { PadModule } from './modules/pad';
 
 /** Modular-workflow modules that only the native engine implements. */
-export const MODULAR_NATIVE_ONLY: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'mix8', 'mix16', 'stereomix', 'oneknob', 'acid', 'width', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'vca', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'risefall', 'roamer', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair', 'voiceprint', 'stairwell', 'frost', 'bigair', 'howl', 'chimebox', 'pitchdust', 'warmwash', 'roundtape', 'threemoons', 'binder', 'cloudlab', 'stumble', 'sendsteps'];
+export const MODULAR_NATIVE_ONLY: ModuleType[] = ['drumseq', 'kick', 'snare', 'clap', 'hat', 'perc', 'mixer', 'mix8', 'mix16', 'stereomix', 'oneknob', 'robottalk', 'acid', 'width', 'hardkick', 'deepkick', 'asnare', 'aclap', 'metal', 'fmdrum', 'vco', 'vca', 'adsr', 'euclid', 'random', 'acidseq', 'chordarp', 'chanceseq', 'perc4', 'resonator', 'fracture', 'rawvcf', 'lpg', 'multifold', 'carve', 'dualfilter', 'morphfilter', 'morphxy', 'sieve', 'xmod', 'stepseq', 'seq16', 'sliderseq', 'metroseq', 'quantizer', 'coin', 'twindrum', 'randmem', 'harmony', 'multiseq', 'swarm', 'waveshelf', 'choir', 'weather', 'hertz', 'ceiling', 'fourheads', 'graincloud', 'risefall', 'roamer', 'funnel', 'gaterule', 'fourhills', 'stagepath', 'gargle', 'foldpair', 'voiceprint', 'stairwell', 'frost', 'bigair', 'howl', 'chimebox', 'pitchdust', 'warmwash', 'roundtape', 'threemoons', 'binder', 'cloudlab', 'stumble', 'sendsteps'];
 
 export function createEngineModule(type: ModuleType, id: string, env: EngineEnv): EngineModule {
   switch (type) {
@@ -67,6 +67,7 @@ export function createEngineModule(type: ModuleType, id: string, env: EngineEnv)
     case 'mix16':
     case 'stereomix':
     case 'oneknob':
+    case 'robottalk':
     case 'acid':
     case 'width':
     case 'hardkick':

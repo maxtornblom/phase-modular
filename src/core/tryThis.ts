@@ -75,6 +75,7 @@ export const TRY_THIS: Record<ModuleType, string> = {
   mix8: 'Give every drum its own channel, then pull single hits up and down.',
   mix16: 'Bring the whole rack in here and mix the track on one panel.',
   stereomix: 'Patch the L and R of a reverb into channel 1 and a dry sound into channel 2.',
+  robottalk: 'Patch an Euclid into SAY and a Lead line into NOTE, so the robot sings along.',
   oneknob: 'Patch A into the CUT of a bass and D into the CUT of a pad: one turn swaps them.',
   mixer: 'Patch the drums into one and the synths into another, so each group has one fader.',
   acid: 'Patch an Acid Seq into PITCH and GATE, then turn CUTOFF and RES while it plays.',

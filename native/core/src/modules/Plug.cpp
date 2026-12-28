@@ -631,6 +631,10 @@ constexpr PlugParamDef kCeiling[] = { { "drivedb", 6 }, { "knee", 0.4 }, { "ceil
 constexpr PlugParamDef kHeads[] = { { "echo", 0.6 }, { "rec", 0.6 }, { "speed", 0.75 }, { "long", 0 }, { "sync", 1 }, { "head1", 1 }, { "head2", 0 }, { "head3", 1 }, { "head4", 0 }, { "feedback", 0.4 }, { "swell", 0 }, { "tone", 0.5 }, { "wow", 0.3 } };
 constexpr PlugParamDef kCloud[] = { { "position", 0.1 }, { "size", 0.12 }, { "grate", 18 }, { "gpitch", 0 }, { "spread", 0.6 }, { "texture", 0.2 }, { "mix", 0.6 }, { "freeze", 0 } };
 constexpr PlugParamDef kRise[] = { { "rise", 0.05 }, { "fall", 0.4 }, { "slope", 1, "log|lin|exp" }, { "cycle", 0 }, { "depth", 1 } };
+constexpr const char* kWordList = "one|two|three|four|five|six|seven|eight|yes|no|go|stop|hello|we|you|are|the|and|"
+                                    "robot|machine|human|computer|music|dance|move|rhythm|sound|body|electric|energy|system|future|night|light|time|space"; // (as in PlugSpeech.cpp)
+constexpr PlugParamDef kRobotTalk[] = { { "word1", 22, kWordList }, { "word2", 19, kWordList }, { "word3", 23, kWordList }, { "word4", 29, kWordList }, { "worder", 0, "next|random|first" }, { "tspeed", 1 }, { "head", 0.5 }, { "lilt", 0.3 },
+                                        { "hoarse", 0 }, { "mellow", 0 }, { "vtune", 0 }, { "sing", 0 }, { "level", 0.8 } };
 constexpr PlugParamDef kOneKnob[] = { { "turn", 0 }, { "amta", 1 }, { "amtb", 0.5 }, { "amtc", -0.5 }, { "amtd", -1 }, { "lag", 0.1 } };
 constexpr PlugParamDef kRoam[] = { { "roam", 0.45 }, { "depth", 0.5 }, { "steps", 0 }, { "slow", 0 } };
 constexpr PlugParamDef kFunnel[] = { { "pick", 0, "last|first|low|high|add" }, { "gap", 2 }, { "glide", 0 } };
@@ -674,7 +678,7 @@ constexpr PlugDef kDefs[] = {
     row(ModuleType::swarm, false, true, kSwarm),       row(ModuleType::waveshelf, false, false, kShelf), row(ModuleType::choir, false, true, kChoir),
     row(ModuleType::weather, false, true, kWeather),   row(ModuleType::hertz, false, false, kHertz),     row(ModuleType::ceiling, false, true, kCeiling),
     row(ModuleType::fourheads, false, true, kHeads),   row(ModuleType::graincloud, false, true, kCloud), row(ModuleType::risefall, true, false, kRise),
-    row(ModuleType::roamer, true, false, kRoam), row(ModuleType::oneknob, true, false, kOneKnob),
+    row(ModuleType::roamer, true, false, kRoam), row(ModuleType::oneknob, true, false, kOneKnob), row(ModuleType::robottalk, false, false, kRobotTalk),
     row(ModuleType::funnel, true, false, kFunnel),        row(ModuleType::gaterule, true, false, kGateRule),  row(ModuleType::fourhills, true, false, kHills),
     row(ModuleType::stagepath, true, false, kStagePath),  row(ModuleType::gargle, false, false, kGargle),     row(ModuleType::foldpair, false, false, kFoldPair),
     row(ModuleType::voiceprint, false, false, kVoicePrint), row(ModuleType::stairwell, false, true, kStairwell), row(ModuleType::frost, false, false, kFrost),
@@ -745,6 +749,7 @@ std::shared_ptr<PlugState> makePlug(ModuleType t, uint32_t h)
         case ModuleType::risefall: return std::make_shared<RiseFall>(h);
         case ModuleType::roamer: return std::make_shared<Roamer>(h);
         case ModuleType::oneknob: return std::make_shared<OneKnob>(h);
+        case ModuleType::robottalk: return makeRobotTalk(h);
         case ModuleType::funnel: return makeFunnel(h);
         case ModuleType::gaterule: return makeGateRule(h);
         case ModuleType::fourhills: return makeFourHills(h);

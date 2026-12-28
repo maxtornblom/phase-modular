@@ -105,6 +105,7 @@ const D: Partial<Record<ModuleType, Def>> = {
   lfo: { n: 2, p: 80, d: '{rate}', widget: ['shape', 66], at: '*rate@48,199 shape@124,170 depth@124,234', jacks: ['rst ratein', '| out@0 sin@0.5 tri@1', '| saw@0.5 sqr@1'] },
   adsr: { n: 4, p: 48, widget: ['shape', 46], at: '|attack@48,197 |decay@96,197 |sustain@144,197 |release@192,197 long@144,295 depth@192,295', jacks: ['~attack:acv ~decay:dcv gate@3', '| out@3'] },
   risefall: { title: 'rise fall', n: 2, p: 80, widget: ['shape', 60], at: 'rise@36,162 depth@36,226 *fall@112,191 slope@36,298 cycle@112,298', jacks: ['trig slew', '| eoc@0 out@1'] },
+  robottalk: { title: 'robot talk', n: 5, p: 62, d: '{word1}  {word2}  {word3}  {word4}', rows: ['word1 word2 word3 word4 worder', 'tspeed *head@2 lilt@4', 'vtune hoarse mellow sing level'], jacks: ['note say wordcv headcv', '| done@3 out@4'] },
   oneknob: { title: 'one knob', n: 4, p: 46, rows: ['*turn@1.5', 'amta amtb amtc amtd', 'lag@1.5'], jacks: ['turncv@1.5', '| out b c d'] },
   roamer: { n: 2, p: 80, rows: ['roam slow', 'depth steps'], jacks: ['roamcv', '| chaos wowout', '| out@0 b@0.5 c@1'] },
   funnel: { n: 3, d: '{pick}', widget: ['shape', 130], at: '*pick@66,262 gap@146,234 glide@146,296', jacks: ['note note2 note3', '| out nout hit'] },

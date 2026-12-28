@@ -69,6 +69,7 @@ export type ModuleType =
   | 'mix16'
   | 'stereomix'
   | 'oneknob'
+  | 'robottalk'
   | 'acid'
   | 'width'
   | 'hardkick'

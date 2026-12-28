@@ -131,6 +131,10 @@ std::shared_ptr<PlugState> makeBinder(uint32_t handle);
 std::shared_ptr<PlugState> makeCloudLab(uint32_t handle);
 std::shared_ptr<PlugState> makeStumble(uint32_t handle);
 std::shared_ptr<PlugState> makeSendSteps(uint32_t handle);
+std::shared_ptr<PlugState> makeRobotTalk(uint32_t handle);
+/** The words ROBOT TALK knows, in the order of its selects. */
+int robotTalkWords() noexcept;
+const char* robotTalkWord(int k) noexcept;
 
 /** For tests: when set, sees every event that reaches a plug module (called where the event is scheduled). */
 extern void (*plugEventProbe)(int port, const NoteEvent& ev);

@@ -35,7 +35,7 @@ enum class ModuleType : uint8_t
     funnel, gaterule, fourhills, stagepath, gargle, foldpair, voiceprint, stairwell, frost, bigair,
     howl, chimebox, pitchdust, warmwash, roundtape, threemoons, binder, cloudlab, stumble, sendsteps,
     mix8, mix16, stereomix, // bigger mixers (modules/Mixer.h)
-    oneknob, // plug module
+    oneknob, robottalk, // plug modules
     strip, // a channel strip of the app's Mixer (modules/Strip.h); no module of the rack, so not in types.ts
     unknown
 };

@@ -230,6 +230,7 @@ describe('second batch of ten plug modules', () => {
   // the order Semantics.cpp numbers them in: inputs, then outputs
   const ORDER: Partial<Record<ModuleType, [string, string]>> = {
     howl: ['note gate acc cutcv', 'out'],
+    robottalk: ['note say wordcv headcv', 'out done'],
     chimebox: ['in strum note fmcv structcv brightcv dampcv poscv', 'out aux'],
     pitchdust: ['in voct chaoscv sizecv', 'out'],
     warmwash: ['in', 'out l r'],

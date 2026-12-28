@@ -29,7 +29,7 @@ const ROLE_OF: Partial<Record<ModuleType, MixRole>> = {
   hat: 'hats', metal: 'hats',
   perc: 'perc', fmdrum: 'perc', perc4: 'perc',
   bass: 'bass', acid: 'bass',
-  lead: 'lead', vco: 'lead',
+  lead: 'lead', vco: 'lead', robottalk: 'lead',
   pad: 'pad',
   noise: 'atmos', drone: 'atmos', osc: 'atmos', weather: 'atmos',
 };
