@@ -67,7 +67,7 @@ const D: Partial<Record<ModuleType, Def>> = {
   metroseq: { title: 'stage seq', n: 5, rows: ['stages gatelen octave'], from: 318, jacks: ['clk rst | cv@2 gate@3 stage@4'] },
   harmony: { n: 9, d: '{hkey} {hscale}  ·  {hbars} BAR/CHORD  ·  {hcolor}', rows: ['hkey@5 hscale@6 hbars@7 hlen@8', 'hpush@5 hcolor@6 hbassin@7 hlead@8'], jacks: ['| hout1@5 hout2@6 hout3@7 hout4@8', 'hin1 hin2 hin3 hin4 | hroot@5 h3rd@6 h5th@7 h7th@8', 'clk rst | hbass@5 hchg@6'] },
   // sound sources
-  vco: { n: 6, rows: ['*coarse@0.4 fine@2.5 glide@3.75 age@5', 'wave +pw@1.25 linfm@2.5 +fm@3.75 level@5'], jacks: ['note ~pw:pwm sync@2.5 ~fm:pitch', '| subout sin tri saw sqr out'] },
+  vco: { n: 6, p: 48, rows: ['*coarse@0.4 fine@2.5 glide@3.75 age@5', 'wave +pw@1.25 linfm@2.5 +fm@3.75 level@5'], jacks: ['note ~pw:pwm sync@2.5 ~fm:pitch', '| subout sin tri saw sqr out'] },
   osc: { title: 'oscillator', n: 2, p: 80, d: '{wave}  {freq}', rows: ['*freq@0.5', 'fine level', 'wave@0.5'], jacks: ['pitch | out@1'] },
   noise: { n: 3, d: '{colour}', widget: ['shape', 86], at: '*tone@56,210 colour@126,227 level@174,227', jacks: ['in trig cut', '| white pink red', '| sh@1 out@2'] },
   drone: { n: 3, d: '{interval}  ·  {wave}', widget: ['shape', 90], at: '*cutoff@62,229 interval@150,196 octave@150,266 wave@40,344 detune@100,344 level@160,344', jacks: ['cut | out@2'] },
