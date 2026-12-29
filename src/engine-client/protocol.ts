@@ -1,4 +1,5 @@
 // Engine wire protocol: JSON-serializable messages shared by every engine (Web Audio, native JUCE).
+import { textSounds } from '../core/speech';
 import type { Cable, MasterState, ModuleType, ParamValue, Patch, Pattern, SongPart } from '../core/types';
 import { loopSong } from '../core/arrangement';
 import { automationValueAt } from '../core/automation';
@@ -136,7 +137,9 @@ export function toEnginePatch(whole: Patch, held?: ReadonlySet<string>, strips?:
   // the mixer of a part (core/parts.ts) is silent when all that play into it are
   const owners = desks(p);
   const byId = new Map(p.modules.map((m) => [m.id, m]));
-  const hush = <M extends EngineModuleState>(m: M): M => (owners.get(m.id)?.every((id) => silenced(byId.get(id)!)) ? { ...m, params: { ...m.params, master: 0 } } : quiet(m));
+  // Robot Talk: what is typed into it goes to the engine as speech sounds
+  const voiced = <M extends EngineModuleState>(m: M): M => (m.type === 'robottalk' && typeof m.params.text === 'string' && m.params.text ? { ...m, params: { ...m.params, sounds: textSounds(m.params.text) } } : m);
+  const hush = <M extends EngineModuleState>(m: M): M => voiced(owners.get(m.id)?.every((id) => silenced(byId.get(id)!)) ? { ...m, params: { ...m.params, master: 0 } } : quiet(m));
   const lanes: EngineAutomation[] = !p.song.enabled
     ? []
     : (p.song.automation ?? [])

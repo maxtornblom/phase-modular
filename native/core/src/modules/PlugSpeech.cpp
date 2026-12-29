@@ -37,6 +37,7 @@ constexpr Sound kSounds[] = {
     { "hh", 0, 0, 0, 0, 0.55f, 0, 0, 1, 70, 'c' },
     { "s", 320, 1700, 2600, 0, 0, 0.5f, 6300, 1.6f, 115, 'c' },  { "sh", 320, 1900, 2600, 0, 0, 0.55f, 2900, 1.8f, 115, 'c' },
     { "f", 320, 1100, 2100, 0, 0.05f, 0.14f, 5000, 0.5f, 100, 'c' }, { "th", 320, 1400, 2500, 0, 0.05f, 0.12f, 6000, 0.6f, 90, 'c' },
+    { "zh", 300, 1900, 2600, 0.45f, 0, 0.3f, 2900, 1.8f, 80, 'c' },
     { "z", 300, 1700, 2600, 0.4f, 0, 0.3f, 6300, 1.6f, 85, 'c' }, { "v", 280, 1150, 2150, 0.4f, 0, 0.13f, 5000, 0.5f, 80, 'c' },
     { "dh", 290, 1300, 2500, 0.45f, 0, 0.06f, 5000, 0.5f, 60, 'c' },
     { "p", 250, 900, 2200, 0, 0.4f, 0.25f, 900, 0.8f, 105, 'p' },  { "t", 300, 1750, 2650, 0, 0.3f, 0.6f, 4600, 1.0f, 100, 'p' },
@@ -55,7 +56,7 @@ constexpr Word kWords[] = {
     { "body", "b 'aa d iy" }, { "electric", "ih l 'eh k t r ih k" }, { "energy", "'eh n er jh iy" }, { "system", "s 'ih s t ax m" },
     { "future", "f y 'uw ch er" }, { "night", "n 'aa iy t" }, { "light", "l 'aa iy t" }, { "time", "t 'aa iy m" }, { "space", "s p 'eh iy s" },
 };
-constexpr int kWordCount = (int) std::size(kWords), kMostSounds = 12;
+constexpr int kWordCount = (int) std::size(kWords), kMostSounds = 16;
 
 struct Spoken { const Sound* s[kMostSounds] {}; int n = 0, held = 0; };
 Spoken spell(int word) noexcept
@@ -69,6 +70,18 @@ Spoken spell(int word) noexcept
         rest.remove_prefix(std::min(end + 1, rest.size()));
         if (id.front() == '\'') id.remove_prefix(1), w.held = w.n;
         for (const Sound& s : kSounds) if (id == s.id) { w.s[w.n++] = &s; break; }
+    }
+    return w;
+}
+
+Spoken spell(const SpokenText& text, int word) noexcept
+{
+    Spoken w;
+    for (int at = text.start[(size_t) word]; text.bytes[(size_t) at] && w.n < kMostSounds; ++at)
+    {
+        const uint8_t b = text.bytes[(size_t) at];
+        if (b & 128) w.held = w.n;
+        w.s[w.n++] = &kSounds[(b & 127) - 1];
     }
     return w;
 }
@@ -150,12 +163,13 @@ public:
             }
             if (say)
             {
-                int k = slot;
-                if (io.cv[0]) k = std::clamp((int) (cvAt(io, 0, i) * 4), 0, 3); // WORD CV picks
+                const int words = p.text ? p.text->words : 4; // a typed text, or the four words of the knobs
+                int k = slot % words;
+                if (io.cv[0]) k = std::clamp((int) (cvAt(io, 0, i) * (float) words), 0, words - 1); // WORD CV picks
                 else if (v[4] > 1.5) k = 0;
-                else if (v[4] > 0.5) k = (int) (unit() * 3.999);
-                slot = (k + 1) % 4;
-                word = spell((int) v[(size_t) k]);
+                else if (v[4] > 0.5) k = std::min(words - 1, (int) (unit() * words));
+                slot = (k + 1) % words;
+                word = p.text ? spell(*p.text, k) : spell((int) v[(size_t) k]);
                 phrase = 1;
                 fresh = at < 0 || now.buzz + now.breath + now.hiss < 0.05;
                 enter(0, speed);
@@ -205,6 +219,33 @@ public:
     }
 };
 } // namespace
+
+SpokenText readSpeech(std::string_view text) noexcept
+{
+    SpokenText t;
+    int n = 0;
+    while (! text.empty() && t.words < SpokenText::kWords)
+    {
+        const size_t end = std::min(text.find('/'), text.size());
+        std::string_view word = text.substr(0, end);
+        text.remove_prefix(std::min(end + 1, text.size()));
+        const int from = n;
+        while (! word.empty() && n - from < kMostSounds)
+        {
+            const size_t stop = std::min(word.find(' '), word.size());
+            std::string_view id = word.substr(0, stop);
+            word.remove_prefix(std::min(stop + 1, word.size()));
+            const bool held = ! id.empty() && id.front() == '\'';
+            if (held) id.remove_prefix(1);
+            for (size_t k = 0; k < std::size(kSounds); ++k)
+                if (id == kSounds[k].id) { t.bytes[(size_t) n++] = (uint8_t) ((k + 1) | (held ? 128 : 0)); break; }
+        }
+        if (n == from) continue; // (nothing in it that can be said)
+        t.start[(size_t) t.words++] = (uint16_t) from;
+        t.bytes[(size_t) n++] = 0;
+    }
+    return t;
+}
 
 std::shared_ptr<PlugState> makeRobotTalk(uint32_t h) { return std::make_shared<RobotTalk>(h); }
 int robotTalkWords() noexcept { return kWordCount; }

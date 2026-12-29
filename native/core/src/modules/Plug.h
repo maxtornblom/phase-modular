@@ -16,6 +16,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 namespace phase
 {
@@ -38,9 +39,21 @@ struct PlugDef
 /** The table row of a plug module, null for every other type. */
 const PlugDef* plugDef(ModuleType t) noexcept;
 
+/** ROBOT TALK: a typed text. One byte a sound (its place in the table of PlugSpeech.cpp plus 1; +128 = held), 0 after each word. */
+struct SpokenText
+{
+    static constexpr int kBytes = 288, kWords = 16; // (16 words of 16 sounds)
+    std::array<uint8_t, kBytes> bytes {};
+    std::array<uint16_t, kWords> start {};
+    int words = 0;
+};
+/** Sounds as src/core/speech.ts writes them: "hh ax l 'oh ow/r 'oh ow b aa t". What is not a sound is left out. */
+SpokenText readSpeech(std::string_view text) noexcept;
+
 struct PlugParams
 {
     std::array<float, kPlugParams> v {};
+    std::shared_ptr<const SpokenText> text; // null for all but ROBOT TALK with a text
     uint32_t patched = 0; // bit per note / gate / clock input with a cable
 };
 

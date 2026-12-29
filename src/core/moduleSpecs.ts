@@ -1730,7 +1730,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
       knob('tspeed', 'SPEED', 0.4, 2.5, 1, { curve: 'exp' }), knob('head', 'HEAD', 0, 1, 0.5), knob('lilt', 'LILT', 0, 1, 0.3), knob('hoarse', 'HOARSE', 0, 1, 0), knob('mellow', 'MELLOW', 0, 1, 0),
       knob('vtune', 'TUNE', -24, 24, 0, { int: true }), tog('sing', 'SING', false), level,
     ],
-    description: 'A robot that speaks. Choose four words; each note or gate says the next one, at the pitch of the note.',
+    description: 'A robot that speaks. Choose four words, or click the display and type your own; each note or gate says the next one.',
   },
   oneknob: {
     type: 'oneknob', label: 'One Knob', short: 'ONE', category: 'utility', color: '#b388ff', width: 150,

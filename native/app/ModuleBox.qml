@@ -456,6 +456,7 @@ Rectangle {
         const v = vals[k] !== undefined ? vals[k] : c.def, o = c.options.find(q => q.value === v)
         return (o ? o.label : String(v)).toUpperCase()
     }
+    readonly property bool talks: info.type === "robottalk"   // its display is a field to type in
     /** The words of a display with the settings filled in. */
     function told(words) { root.vals; return Lettering.sentence(words.replace(/\{(\w+)\}/g, (m, id) => root.shown(id)).replace("PATCH PATCH", "SONG KEY").replace("PATCH", "SONG KEY")) }
     Rectangle { // the display: the setting that says most about the module
@@ -465,8 +466,42 @@ Rectangle {
         RackText {
             anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-            text: root.told(root.face.display)
+            visible: !writing.open
+            text: root.talks && root.vals.text ? root.vals.text : root.told(root.face.display)
             color: Skin.led; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 0.3
+        }
+        Loader { // Robot Talk: a click on the display, and it is a field to type in
+            id: writing
+            readonly property bool open: item !== null && item.open
+            active: root.talks; anchors.fill: parent
+            sourceComponent: Item {
+                readonly property bool open: spoken.visible
+                HoverHandler { id: overDisplay; cursorShape: Qt.IBeamCursor }
+                Rectangle { visible: overDisplay.hovered || spoken.visible; anchors.fill: parent; radius: 3; color: "transparent"; border.width: 1; border.color: Skin.led }
+                Tip { text: root.vals.text ? "Click to change what it says. Empty: the four words again" : "Click and type your own words"; shown: overDisplay.hovered && !spoken.visible }
+                MouseArea { anchors.fill: parent; enabled: !spoken.visible; onClicked: { root.rack.selectedId = root.info.id; spoken.start() } }
+                TextInput { // Robot Talk: words of the user's own
+                    id: spoken
+                    objectName: "spokenText"
+                    visible: false
+                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+                    verticalAlignment: TextInput.AlignVCenter; clip: true
+                    color: Skin.led; selectionColor: Skin.led; selectedTextColor: Skin.ink
+                    font.pixelSize: 12; font.weight: Font.DemiBold
+                    maximumLength: 80
+                    function start() { text = root.vals.text || ""; visible = true; forceActiveFocus(); selectAll() }
+                    function finish(keep) {
+                        if (!visible) return
+                        visible = false
+                        const said = text.trim()
+                        if (keep && said !== (root.vals.text || "")) root.engine.setParam(root.info.id, "text", said)
+                        root.rack.forceActiveFocus()
+                    }
+                    onAccepted: finish(true)
+                    onActiveFocusChanged: if (!activeFocus) finish(true)
+                    Keys.onEscapePressed: finish(false)
+                }
+            }
         }
     }
     Loader { // eight steps of sliders and cells

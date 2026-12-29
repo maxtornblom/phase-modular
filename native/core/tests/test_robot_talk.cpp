@@ -123,5 +123,61 @@ TEST_CASE("ROBOT TALK: SING holds the vowel as long as the note; the block size 
     CHECK(spoken(word(0, 2)) == doctest::Approx(spoken(word(0, 0.1))).epsilon(0.02));
     CHECK(spoken(word(1, 2)) > 1.8);
     CHECK(spoken(word(1, 2)) < 2.5);
-    CHECK(word(1, 1, 128) == word(1, 1, 37));
+    CHECK((word(1, 1, 128) == word(1, 1, 37)));
+}
+
+TEST_CASE("ROBOT TALK: a typed text is said word by word in place of the four words")
+{
+    const SpokenText none = readSpeech(""), junk = readSpeech("// xx ?/ 'q/");
+    CHECK(none.words == 0);
+    CHECK(junk.words == 0);
+    const SpokenText two = readSpeech("hh ax l 'oh ow/what m 'iy");
+    REQUIRE(two.words == 2);
+    CHECK(two.start[1] == 6);
+    CHECK(two.bytes[5] == 0);
+    CHECK((two.bytes[3] & 128) != 0);
+    CHECK(two.bytes[8] == 0); // (m, iy: what is no sound is left out)
+    std::string much;
+    for (int w = 0; w < 40; ++w) for (int s = 0; s < 40; ++s) much += s < 39 ? "aa " : "aa/";
+    CHECK(readSpeech(much).words == SpokenText::kWords); // more than fits: cut, not overrun
+
+    auto text = [](Voice& v, const char* s) { v.p.text = std::make_shared<const SpokenText>(readSpeech(s)); };
+    // the module's own spelling of a word sounds the same as the word on a knob
+    Voice knob, typed;
+    knob.set("word1", 18), text(typed, "r 'oh ow b aa t");
+    knob.note(), typed.note();
+    CHECK((knob.run(2) == typed.run(2)));
+    // three words in turn, then from the top; WORD CV reaches the last
+    Voice v;
+    text(v, "g 'oh ow/ih l 'eh k t r ih k/n 'oh ow");
+    std::vector<double> len;
+    for (int k = 0; k < 6; ++k) v.note(), len.push_back(spoken(v.run(2)));
+    CHECK(len[1] > 1.4 * len[0]);
+    for (int k = 0; k < 3; ++k) CHECK(len[(size_t) k + 3] == doctest::Approx(len[(size_t) k]).epsilon(0.05));
+    v.cvPatched = true, v.cv = 0.5f, v.note();
+    CHECK(spoken(v.run(2)) == doctest::Approx(len[1]).epsilon(0.05));
+    // a shorter text while the turn is further on
+    v.cvPatched = false, v.note(), v.run(2), text(v, "g 'oh ow"), v.note();
+    CHECK(level(v.run(2)) > 0.004);
+}
+
+TEST_CASE("ROBOT TALK in the engine: a clocked text, the same at any block size")
+{
+    auto render = [](const std::string& sounds, int block) {
+        ModuleSnapshot r;
+        r.id = "r", r.type = ModuleType::robottalk;
+        if (! sounds.empty()) r.params.emplace_back("sounds", sounds);
+        PatchSnapshot s;
+        s.bpm = 120;
+        ModuleSnapshot e;
+        e.id = "e", e.type = ModuleType::euclid, e.params = { { "steps", 16.0 }, { "pulses", 2.0 } };
+        s.modules = { clockModule("clk", "1"), e, r, outputModule() };
+        s.cables = { cable("0", "clk", "s16", "e", "clk"), cable("1", "e", "hit", "r", "say"), cable("2", "r", "out", "out", "in") };
+        return renderLive(s, 2.0, 3, block);
+    };
+    const Render a = render("ih l 'eh k t r ih k", 256), b = render("ih l 'eh k t r ih k", 64), c = render("", 256);
+    CHECK(level(a.left) > 0.002);
+    const size_t n = std::min(a.left.size(), b.left.size());
+    CHECK(std::equal(a.left.begin(), a.left.begin() + (long) n, b.left.begin()));
+    CHECK((a.left != c.left));
 }

@@ -1912,6 +1912,32 @@ int main(int argc, char* argv[])
                 check(count() == 128 && steps(64) != was && steps(0) == was && steps(69) == cell, QString("a click in bar 2 changes bar 2 alone: %1 steps, %2 and %3 (was %4)").arg(count()).arg(steps(64)).arg(steps(0)).arg(was));
                 for (const QString& f : args) if (f.startsWith("--shot-quad=")) w->grabWindow().save(f.mid(12));
             }
+            // Robot Talk: a click on its display and typing gives it words of the user's own
+            ctrl->run("phase.actions.newPatch()");
+            ctrl->run("phase.actions.addModule('robottalk', 48, 48)");
+            QTest::qWait(150);
+            if (auto* rack = findItem(w->contentItem(), "rack")) QMetaObject::invokeMethod(rack, "fit");
+            QTest::qWait(150);
+            auto text = [&] { return ctrl->eval("phase.store.get().patch.modules.filter(m => m.type === 'robottalk')[0].params.text || ''").toString(); };
+            auto* field = findItem(w->contentItem(), "spokenText");
+            check(field && !field->isVisible(), "Robot Talk shows its four words");
+            if (field)
+            {
+                const QPoint at2 = field->mapToScene(QPointF(field->width() / 2, field->height() / 2)).toPoint();
+                const int modules = (int) ctrl->layout().size();
+                auto type = [&](const QString& s) { for (const QChar c : s) QTest::keyClick(w, c.toLatin1()); };
+                QTest::mouseClick(w, Qt::LeftButton, {}, at2); QTest::qWait(80);
+                check(field->isVisible(), "a click opens the field");
+                type("rock now"); QTest::keyClick(w, Qt::Key_Return); QTest::qWait(80);   // (R, K, N and the space are also keys of the window)
+                check(text() == "rock now" && !field->isVisible() && !ctrl->playing() && (int) ctrl->layout().size() == modules, "typing goes into the field and nowhere else: " + text());
+                QTest::mouseClick(w, Qt::LeftButton, {}, at2); QTest::qWait(80);
+                type("no"); QTest::keyClick(w, Qt::Key_Escape); QTest::qWait(80);
+                check(text() == "rock now", "Escape leaves it as it was");
+                for (const QString& f : args) if (f.startsWith("--shot-talk=")) w->grabWindow().save(f.mid(12));
+                QTest::mouseClick(w, Qt::LeftButton, {}, at2); QTest::qWait(80);
+                QTest::keyClick(w, Qt::Key_Backspace); QTest::keyClick(w, Qt::Key_Return); QTest::qWait(80);
+                check(text().isEmpty(), "an emptied field brings the four words back");
+            }
             out << (ok ? "acid panel: all ok\n" : "acid panel: FAILED\n");
             out.flush();
             app.exit(ok ? 0 : 1);

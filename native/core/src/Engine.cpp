@@ -1334,6 +1334,9 @@ struct Engine::Impl final : ModuleHost
                 else v = num(ms, k.id, k.def);
                 pp->v[(size_t) i] = (float) v;
             }
+            if (ms.type == ModuleType::robottalk)
+                if (const std::string said = str(ms, "sounds", ""); !said.empty())
+                    if (SpokenText t = readSpeech(said); t.words > 0) pp->text = std::make_shared<const SpokenText>(t);
             cm.plugParams = std::move(pp);
             cm.plug = lv.plug;
         }
