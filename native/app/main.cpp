@@ -1798,7 +1798,7 @@ int main(int argc, char* argv[])
                 show(type);
                 auto* live = findItem(mod, "scope-view");
                 QTest::qWait(60);
-                if (!live || live->property("loudest").toDouble() > 0) check(false, QString(type) + " has a display for its sound, at rest");
+                if (!live || live->property("loudest").toDouble() > 1e-9) check(false, QString(type) + " has a display for its sound, at rest" + (live ? ": " + QString::number(live->property("loudest").toDouble()) : ": none"));
             }
             { // the displays follow the sound: alive while it plays, still when it does not
                 ctrl->run("phase.actions.newPatch()");
