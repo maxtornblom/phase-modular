@@ -1,6 +1,6 @@
 # PHASE modular
 
-**[Visit the PHASE site](https://maxtornblom.github.io/phase-modular/)** to hear it and download it free.
+**[Visit the PHASE site](https://maxtornblom.github.io/phase-modular/)** 
 
 ![A random acid techno rack playing in PHASE](docs/screenshot.png)
 
